@@ -129,6 +129,10 @@ jobs:
   # ── Real compile of every component on a current Arch toolchain ─
   build:
     runs-on: ubuntu-latest
+    # 40 green runs to 2026-11-29 took 6–11 min. Without a limit, a step that
+    # hangs holds the job for GitHub's 6 h default, and its log cannot be read
+    # until the job ends.
+    timeout-minutes: 45
     # Plain container: no --privileged, no device or module mounts. Those were
     # added to hand the smoke test a udmabuf DMA-BUF allocator so it could run on
     # llvmpipe, which turned out to be a dead end — mesa's software rasterizer
@@ -321,6 +325,11 @@ jobs:
       # sound chain and the delivery path, and CI had no idea whether any of
       # it worked.
       - name: Build and test synstudio
+        # 147 s on the last green run. Its suite has no per-case timeout and
+        # drives real ffmpeg, so an ffmpeg that hangs hangs the step: synui
+        # 645–647's builds all sat here for over 40 min on 2026-11-29, the day
+        # after Arch moved ffmpeg 9.0.2 → 9.1.
+        timeout-minutes: 15
         run: |
           set -e
           meson setup synstudio/_ci synstudio --buildtype=release
@@ -336,6 +345,8 @@ jobs:
       # UBSAN_OPTIONS matches meson's own injected default rather than
       # weakening it — see the note on the daemon sanitizer step above.
       - name: synstudio suite (ASan + UBSan)
+        # 212 s on the last green run; see the step above.
+        timeout-minutes: 15
         env:
           UBSAN_OPTIONS: halt_on_error=1:abort_on_error=1:print_stacktrace=1:print_summary=1
         run: |
