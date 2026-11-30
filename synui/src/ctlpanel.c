@@ -2814,6 +2814,7 @@ static const struct { const char *action, *desc; } action_tbl[] = {
         { "aimodel",           N_("AI model") },
         { "network",           N_("Network / Wi-Fi") },
         { "game",              N_("Game mode") },
+        { "pointer_lock",      N_("Mouse lock on/off") },
         { "lock",              N_("Lock screen") },
         { "ai_backend",        N_("AI backend (GPU/CPU/off)") },
     { "move_output",       N_("Move window to next output") },

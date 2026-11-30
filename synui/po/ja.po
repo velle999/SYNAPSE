@@ -1773,6 +1773,10 @@ msgstr "省電力パネル"
 msgid "Screensaver + lock screen"
 msgstr "スクリーンセーバーとロック画面"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "マウスロックのオン/オフ"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "AI バックエンド (GPU/CPU/オフ)"

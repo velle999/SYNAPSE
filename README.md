@@ -620,6 +620,7 @@ Defaults (override in `~/.config/synui/synuirc` or `/etc/synui/synuirc`):
 | `Super`+`Z` | Screensaver and lock-screen appearance |
 | `Ctrl`+`Alt`+`Delete` | Task manager (processes, CPU/RAM/GPU) |
 | `Super`+`G` | Game mode |
+| `Super`+`Ctrl`+`G` | Mouse lock on / off — lets go of a mouse a game is holding, with the game still focused (the bar's mouse button, as a key). Works even while the game has the keyboard |
 | `Super`+`F10` | Big screen mode — the ten-foot interface for a television (see [Gaming](#gaming)) |
 | `Super`+`F11` / `Super`+`F12` | MangoHud overlay: toggle / move it, inside a game that is already running |
 | `Super`+`L` | Lock screen |

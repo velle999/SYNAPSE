@@ -1827,6 +1827,10 @@ msgstr "Paneel voor energiebesparing"
 msgid "Screensaver + lock screen"
 msgstr "Schermbeveiliging + vergrendelscherm"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "Muisvergrendeling aan/uit"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "AI-motor (GPU/CPU/uit)"

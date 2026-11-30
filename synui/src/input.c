@@ -1729,6 +1729,18 @@ bool synui_binding_execute(syn_server_t *s, const char *action, const char *arg)
         news_toggle(s);
     } else if (strcmp(action, "game") == 0) {
         game_toggle(s);
+    } else if (strcmp(action, "pointer_lock") == 0) {
+        /* The mouse lock (constraints_set_lock), the same switch as the bar's
+         * mouse button and `synctl pointer lock`. A key because the button is
+         * exactly what a locked pointer cannot reach. `on`/`off` set it, and
+         * anything else — the default bind passes nothing — flips it. It runs
+         * even while the focused window holds the keys: see
+         * bind_escapes_inhibit(). */
+        int on = !s->pointer_lock_off;
+        if (arg && strcmp(arg, "on") == 0)       on = 1;
+        else if (arg && strcmp(arg, "off") == 0) on = 0;
+        else                                     on = !on;
+        constraints_set_lock(s, on);
     } else if (strcmp(action, "cat") == 0) {
         cat_toggle(s);
     } else if (strcmp(action, "solid") == 0) {
@@ -2139,11 +2151,29 @@ static bool is_screenshot_key(xkb_keysym_t sym)
 }
 
 /* Run the first bind whose (mods, sym) matches. */
-static bool bind_dispatch(syn_server_t *s, xkb_keysym_t sym, uint32_t mods)
+/* The binds a window holding the keys (keyboard-shortcuts-inhibit, below)
+ * does NOT get. Only the mouse lock: a game holding the pointer is the one
+ * window you cannot click away from, the bar's button is out of reach for the
+ * same reason, and a game that grabs the keyboard — Xwayland asks for the keys
+ * on an X11 keyboard grab — would otherwise keep the only key that frees the
+ * mouse as well. The cost is that key's chord never reaches a streamed desktop
+ * (Moonlight, a VNC viewer); every other bind still does. Matched on the
+ * ACTION, so a rebind keeps it. */
+static bool bind_escapes_inhibit(const char *action)
+{
+    return strcmp(action, "pointer_lock") == 0;
+}
+
+/* `escapes_only`: the focused window holds the keys, so only the binds above
+ * may run; anything else goes to the window. */
+static bool bind_dispatch(syn_server_t *s, xkb_keysym_t sym, uint32_t mods,
+                          bool escapes_only)
 {
     for (int i = 0; i < s->config.bind_count; i++) {
         syn_bind_t *b = &s->config.binds[i];
         if (b->mods == mods && b->sym == sym) {
+            if (escapes_only && !bind_escapes_inhibit(b->action))
+                return false;
             synui_binding_execute(s, b->action, b->arg);
             return true;
         }
@@ -2163,7 +2193,8 @@ static bool bind_dispatch(syn_server_t *s, xkb_keysym_t sym, uint32_t mods)
  *
  * ⛔ WHAT STAYS synui's WHATEVER IS ASKED: VT switching and the lock screen are
  * handled above handle_keybinding and are never gated here, so an inhibiting
- * window cannot trap anybody. Clicking another window moves focus, which ends
+ * window cannot trap anybody; and the mouse lock's bind is dispatched anyway
+ * (bind_escapes_inhibit()), so it cannot keep the mouse either. Clicking another window moves focus, which ends
  * the inhibition; Moonlight releases its own on Ctrl+Alt+Shift+Z.
  *
  * wlroots keeps the inhibitors in the manager's own list, so there is no
@@ -2222,7 +2253,7 @@ static void server_kbd_inhibit_mgr_destroy(struct wl_listener *listener, void *d
 }
 
 static bool handle_keybinding(syn_server_t *s, xkb_keysym_t sym,
-                               uint32_t modifiers)
+                               uint32_t modifiers, bool escapes_only)
 {
     uint32_t mods = modifiers & (WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT |
                                  WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT);
@@ -2246,14 +2277,14 @@ static bool handle_keybinding(syn_server_t *s, xkb_keysym_t sym,
     if (sym == XKB_KEY_Sys_Req)
         sym = XKB_KEY_Print;
 
-    if (bind_dispatch(s, xkb_keysym_to_lower(sym), mods))
+    if (bind_dispatch(s, xkb_keysym_to_lower(sym), mods, escapes_only))
         return true;
 
     /* Nothing bound to the key itself — if it was a keypad key, try the digit it
      * stands for, so the numpad drives Super+1..9 like the number row. Second,
      * not first, so an explicit "super+kp_1" bind still wins over the fallback. */
     xkb_keysym_t digit = numpad_digit(sym);
-    if (digit != XKB_KEY_NoSymbol && bind_dispatch(s, digit, mods))
+    if (digit != XKB_KEY_NoSymbol && bind_dispatch(s, digit, mods, escapes_only))
         return true;
 
     return false;
@@ -2392,7 +2423,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data)
      */
     if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         for (int i = 0; i < nsyms; i++)
-            if (is_volume_key(syms[i]) && bind_dispatch(s, syms[i], 0))
+            if (is_volume_key(syms[i]) && bind_dispatch(s, syms[i], 0, false))
                 return;
 
         /* Screenshots, ahead of the modal panels, so that an open menu can be
@@ -2401,7 +2432,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data)
         uint32_t shot_mods = modifiers & (WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT |
                                           WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT);
         for (int i = 0; i < nsyms; i++)
-            if (is_screenshot_key(syms[i]) && bind_dispatch(s, syms[i], shot_mods))
+            if (is_screenshot_key(syms[i]) && bind_dispatch(s, syms[i], shot_mods, false))
                 return;
     }
 
@@ -2676,12 +2707,13 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data)
          * keyboard the ordinary way. See the welcome-guide block further down. */
     }
 
-    /* ⚠ Not while the focused window has asked for the keys — see
-     * kbd_shortcuts_inhibited(). They go to it, below, like any other key. */
-    if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-        !kbd_shortcuts_inhibited(s)) {
+    /* ⚠ While the focused window has asked for the keys (see
+     * kbd_shortcuts_inhibited()) they go to it, below, like any other key —
+     * all but the mouse lock's, see bind_escapes_inhibit(). */
+    if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        bool inhibited = kbd_shortcuts_inhibited(s);
         for (int i = 0; i < nsyms; i++) {
-            if (handle_keybinding(s, syms[i], modifiers)) {
+            if (handle_keybinding(s, syms[i], modifiers, inhibited)) {
                 handled = true;
                 break;
             }

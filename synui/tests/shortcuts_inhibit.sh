@@ -17,6 +17,12 @@
 #   3. THE GRANT FOLLOWS FOCUS. Another window takes the keyboard: the first is
 #      told it is inactive, and the same Super+Y runs the bind again — an
 #      inhibiting window cannot hold synui's keys once it has lost focus.
+#   4. THE MOUSE LOCK'S KEY IS NEVER THE WINDOW'S. Super+Ctrl+G, a default
+#      bind, turns the mouse lock off and on with an ordinary window focused
+#      AND with the window that asked for the keys: a game holding the mouse
+#      is the window that cannot be clicked away from, and a game that grabs
+#      the keyboard (Xwayland asks for the keys for an X11 keyboard grab) would
+#      otherwise keep the mouse and the only key that frees it.
 #
 # Headless and hermetic; skips (77) without a render node or wtype.
 #
@@ -94,6 +100,12 @@ wait_for() {   # wait_for <file> <line> — up to 5s
     return 1
 }
 super_y() { wtype -M logo -k y -m logo || fail "wtype could not type Super+Y"; sleep 0.5; }
+super_ctrl_g() {
+    wtype -M logo -M ctrl -k g -m ctrl -m logo || fail "wtype could not type Super+Ctrl+G"
+    sleep 0.5
+}
+# The mouse lock as synui reports it: {"lock":true} or {"lock":false}.
+lockstate() { SYNUI_SOCKET="$TMP/synui-$SOCK.sock" "$SYNCTL" pointer lock 2>/dev/null; }
 
 # ⚠ A KEYBOARD THAT OUTLIVES EACH KEYSTROKE. A headless synui has no keyboard
 # until a virtual one connects, and each `wtype` takes its own away again when
@@ -120,11 +132,18 @@ super_y
 [ -e "$BOUND" ] || fail "Super+Y did not run the bind with an ordinary window focused — the control proves nothing"
 [ "$(presses "$TMP/c0")" -eq "$n0" ] || fail "the plain window saw Super+Y as well as the bind running"
 ok "with an ordinary window focused, Super+Y runs synui's bind"
+[ "$(lockstate)" = '{"lock":true}' ] || fail "the mouse lock was not on at start: [$(lockstate)]"
+super_ctrl_g
+[ "$(lockstate)" = '{"lock":false}' ] || fail "Super+Ctrl+G did not turn the mouse lock off: [$(lockstate)]"
+super_ctrl_g
+[ "$(lockstate)" = '{"lock":true}' ] || fail "a second Super+Ctrl+G did not turn the mouse lock back on: [$(lockstate)]"
+[ "$(presses "$TMP/c0")" -eq "$n0" ] || fail "the plain window saw Super+Ctrl+G as well as the lock changing"
+ok "Super+Ctrl+G turns the mouse lock off, and again on"
 kill "$C1" 2>/dev/null; wait "$C1" 2>/dev/null; C1=
 rm -f "$BOUND"
 
 # ── 2. a window that asked gets the key, and the bind does not run ───────
-"$CLIENT" inhibit 8 > "$TMP/c1" 2>&1 &
+"$CLIENT" inhibit 10 > "$TMP/c1" 2>&1 &
 C1=$!
 wait_for "$TMP/c1" active || fail "the inhibiting window was never told it is active: $(cat "$TMP/c1")"
 ok "the window that asked, with the keyboard on it, is granted the keys"
@@ -133,6 +152,13 @@ super_y
 [ -e "$BOUND" ] && fail "Super+Y ran synui's bind although the focused window had asked for the keys"
 [ "$(presses "$TMP/c1")" -gt "$n1" ] || fail "the window that asked never saw Super+Y: $(cat "$TMP/c1")"
 ok "Super+Y reaches that window, and synui's bind does not run"
+n1=$(presses "$TMP/c1")
+super_ctrl_g
+[ "$(lockstate)" = '{"lock":false}' ] || fail "Super+Ctrl+G went to the window that asked for the keys — a game holding the keyboard would keep the mouse: [$(lockstate)]"
+super_ctrl_g
+[ "$(lockstate)" = '{"lock":true}' ] || fail "a second Super+Ctrl+G did not turn the mouse lock back on under the grant: [$(lockstate)]"
+[ "$(presses "$TMP/c1")" -eq "$n1" ] || fail "the window that asked saw Super+Ctrl+G as well as the lock changing"
+ok "...but Super+Ctrl+G is still synui's, and that window never sees it"
 
 # ── 3. focus leaves: the grant is withdrawn and the bind is synui's again ─
 "$CLIENT" plain 4 > "$TMP/c2" 2>&1 &

@@ -1730,6 +1730,10 @@ msgstr "节能面板"
 msgid "Screensaver + lock screen"
 msgstr "屏幕保护与锁屏"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "鼠标锁定开/关"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "AI 后端（GPU/CPU/关闭）"

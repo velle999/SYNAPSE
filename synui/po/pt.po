@@ -1807,6 +1807,10 @@ msgstr "Painel de poupança de energia"
 msgid "Screensaver + lock screen"
 msgstr "Proteção de ecrã + ecrã de bloqueio"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "Bloqueio do rato ligado/desligado"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "Motor de IA (GPU/CPU/desligado)"

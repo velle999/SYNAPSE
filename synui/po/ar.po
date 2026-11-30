@@ -1761,6 +1761,10 @@ msgstr "لوحة توفير الطاقة"
 msgid "Screensaver + lock screen"
 msgstr "حافظة الشاشة وشاشة القفل"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "قفل الفأرة تفعيلًا وتعطيلًا"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "محرك الذكاء الاصطناعي (معالج رسوميات/معالج/معطَّل)"

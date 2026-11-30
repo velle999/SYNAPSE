@@ -1770,6 +1770,10 @@ msgstr "절전 패널"
 msgid "Screensaver + lock screen"
 msgstr "화면 보호기와 잠금 화면"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "마우스 잠금 켬/끔"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "AI 백엔드 (GPU/CPU/끔)"

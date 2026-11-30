@@ -1359,6 +1359,14 @@ static void seed_default_binds(syn_config_t *cfg)
          * you have to open ON the screen you are trying to turn off. */
         { "xf86display",          "display_mode" },
         { "super+g",         "game" },
+        /* The mouse lock, beside game mode because a game is what holds the
+         * mouse. It is the bar's mouse button as a key, and it has to be a key:
+         * while the lock is on the pointer cannot reach the bar. Ctrl because
+         * super+shift+g is float_arrange. Nothing else had super+ctrl+g,
+         * syn-arcade's gaming keys (super+F10..F12) included. It also works
+         * while a game holds the keys — see bind_escapes_inhibit() in
+         * input.c. */
+        { "super+ctrl+g",    "pointer_lock" },
         /* super+shift+a was left FREE when the theme manager moved to super+t,
          * explicitly for the next feature. This is it: the desktop widgets
          * (visualiser, system monitor, clock, quick-launch, post-it note).

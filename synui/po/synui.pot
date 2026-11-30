@@ -1700,6 +1700,10 @@ msgstr ""
 msgid "Screensaver + lock screen"
 msgstr ""
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr ""
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr ""

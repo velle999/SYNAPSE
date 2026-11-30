@@ -4060,7 +4060,24 @@ pkgver=0.1.0
 #   (LC_ALL=C), 16/16 in a UTF-8 desktop locale. The test now sets
 #   LC_ALL=C.UTF-8 itself. HEAD's test 6/16 under C → fixed 16/16 under C,
 #   POSIX and en_US.UTF-8, same build.
-pkgrel=648
+# 649: THE MOUSE LOCK HAS A KEY — Super+Ctrl+G. 646's lock had only the bar's
+#   button and `synctl pointer lock`, and a game holding the mouse is exactly
+#   when the pointer cannot reach the bar. New bind action `pointer_lock`
+#   (on|off, anything else toggles) calling constraints_set_lock(), the same
+#   switch as the button, so the bar shows the change on its next poll. Default
+#   super+ctrl+g, beside game mode's super+g (free in synui's table, syn-arcade's
+#   keys and this box's synuirc). It ALSO RUNS WHILE THE FOCUSED WINDOW HOLDS THE
+#   KEYS (keyboard-shortcuts-inhibit): Xwayland asks for them on an X11 keyboard
+#   grab, so a game could otherwise keep the mouse and the key that frees it.
+#   bind_escapes_inhibit() lets that one action through by NAME, so a rebind
+#   keeps it; every other bind still goes to the window. The control panel's
+#   action list names it "Mouse lock on/off" (13 catalogs).
+#   tests/shortcuts_inhibit.sh +2 checks: Super+Ctrl+G turns the lock off and on
+#   with an ordinary window focused, and with the window that asked for the keys,
+#   which never sees it. HEAD fails the first; with the default bind but no
+#   escape the second fails; the fix 7/7, three runs. Full suite, sandboxed:
+#   189 ok, 2 red (x11_dialog_float, x11_or_move: sandbox only, as every run).
+pkgrel=649
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

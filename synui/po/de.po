@@ -1826,6 +1826,10 @@ msgstr "Energiespar-Fenster"
 msgid "Screensaver + lock screen"
 msgstr "Bildschirmschoner + Sperrbildschirm"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "Maussperre an/aus"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "KI-Backend (GPU/CPU/aus)"

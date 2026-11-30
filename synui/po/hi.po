@@ -1764,6 +1764,10 @@ msgstr "ऊर्जा बचत पटल"
 msgid "Screensaver + lock screen"
 msgstr "स्क्रीनसेवर + लॉक स्क्रीन"
 
+#: src/ctlpanel.c:2817
+msgid "Mouse lock on/off"
+msgstr "माउस लॉक चालू/बंद"
+
 #: src/ctlpanel.c:2816
 msgid "AI backend (GPU/CPU/off)"
 msgstr "AI बैकएंड (GPU/CPU/बंद)"
