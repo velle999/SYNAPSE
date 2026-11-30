@@ -400,5 +400,25 @@ case $out in
 esac
 check "and says so once" "1" "$(printf '%s\n' "$out" | grep -c .)"
 
+# ── A wake re-applies the accent ──────────────────────────────────────────
+#
+# A resume from S3 resets the USB lighting controllers (an Aura mainboard, a
+# Logitech keyboard) to their power-on effects while SMBus DIMMs keep the
+# accent, and a wake touches no file syn-rgb.path watches. The compositor's
+# resume path is what puts it back. Read from the source, as the other resume
+# behaviours are: nothing in a test can make logind send PrepareForSleep.
+LOGIND=$(dirname "$SCRIPT")/../src/logind.c
+resume_branch=$(sed -n '/^static int on_prepare_for_sleep/,/^}$/p' "$LOGIND" |
+                sed -n '/} else {/,$p')
+check "a resume schedules the accent" "yes" \
+      "$(printf '%s\n' "$resume_branch" | grep -q 'rgb_resume_soon(s)' && echo yes || echo no)"
+rgb_fns=$(sed -n '/^static int rgb_resume_cb/,/^}$/p;/^static void rgb_resume_soon/,/^}$/p' "$LOGIND")
+check "…through the unit, so it serialises with a path-triggered push" "yes" \
+      "$(printf '%s\n' "$rgb_fns" | grep -q 'systemctl --user start --no-block syn-rgb.service' && echo yes || echo no)"
+check "…only with the bridge on, checked when armed and when fired" "2" \
+      "$(printf '%s\n' "$rgb_fns" | grep -c 'synrgb_is_on()')"
+check "…and the timer goes with the compositor" "yes" \
+      "$(sed -n '/^void logind_finish/,/^}$/p' "$LOGIND" | grep -q 'lg.rgb_timer' && echo yes || echo no)"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

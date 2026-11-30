@@ -10199,6 +10199,9 @@ int  wppick_scroll(syn_server_t *s, double lx, double ly, double delta);
  * safe to call from anywhere that might have cost the engine its surfaces —
  * a resume, an output coming back — as often as that happens. */
 void wpengine_restore_soon(syn_server_t *s);
+/* Whether syn-rgb(1) is following the accent: `on=yes` in rgb.state, which
+ * syn-rgb owns. No file is the shipped state, off. */
+int  synrgb_is_on(void);
 /* Kill the engines and WAIT for them to be gone, before we let the machine
  * sleep. They hold a CUDA context, and one caught exiting inside nvidia_uvm's
  * teardown is unfreezable — that aborted a suspend and wedged an output until

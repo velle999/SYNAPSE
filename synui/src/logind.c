@@ -70,6 +70,10 @@ static struct {
      * none (a desktop), and the brightness binds then do nothing. */
     char                    bl_name[64];
     int                     bl_max;
+
+    /* One-shot: re-apply the RGB accent a moment after a wake. See
+     * rgb_resume_soon(). NULL until the first resume with syn-rgb on. */
+    struct wl_event_source *rgb_timer;
 } lg = { .inhibit_fd = -1 };
 
 /* ── Inhibitors ──────────────────────────────────────────── */
@@ -237,6 +241,62 @@ out:
     return ok;
 }
 
+/* ── The RGB lights after a wake ─────────────────────────── */
+
+/*
+ * ⛔ A WAKE RESETS THE USB LIGHTING CONTROLLERS, AND NOTHING ELSE PUTS THE
+ * ACCENT BACK.
+ *
+ * Measured on a B550 desktop: every resume from S3 logs `xHC error in resume
+ * ... Reinit` and `root hub lost power or was reset`, then `reset full-speed
+ * USB device` for the ASUS Aura mainboard controller and the Logitech
+ * keyboard. Each comes back on its own power-on effect (the Aura's rainbow).
+ * The Corsair DIMMs sit on SMBus, which S3 keeps powered, so THEY hold the
+ * accent — and the report is "only the RAM follows the wallpaper".
+ *
+ * syn-rgb.path fires on palette.state and theme.json, and a wake touches
+ * neither, so the lights stayed on the controllers' defaults until the next
+ * wallpaper change. A hand `syn-rgb apply` fixed them every time, which is the
+ * tell: the push works, nothing was asking for one.
+ *
+ * Through the UNIT rather than `syn-rgb apply`: systemd serialises it with a
+ * path-triggered run, and it logs in the same journal as every other push.
+ * Gated on rgb.state, so a machine with the bridge off — the shipped state —
+ * spawns nothing on resume.
+ *
+ * The USB resets land ~1.6s BEFORE PrepareForSleep(false) arrives (kernel
+ * 18:04:48.18, synui 18:04:49.81 on the same wake), so the devices are back by
+ * then. The delay is margin for a controller's firmware to finish starting
+ * its own default effect, so that effect cannot land on top of the accent.
+ */
+#define RGB_RESUME_DELAY_MS 3000
+
+static int rgb_resume_cb(void *data)
+{
+    (void)data;
+    /* Re-checked at fire time: a `syn-rgb off` in the window means the user
+     * just took the lights back. */
+    if (!synrgb_is_on()) return 0;
+
+    wlr_log(WLR_INFO, "synui: logind: re-applying the RGB accent "
+            "(a wake resets the USB lighting controllers)");
+    synui_spawn("systemctl --user start --no-block syn-rgb.service");
+    return 0;
+}
+
+static void rgb_resume_soon(syn_server_t *s)
+{
+    if (!s || !s->display || !synrgb_is_on()) return;
+
+    if (!lg.rgb_timer) {
+        lg.rgb_timer = wl_event_loop_add_timer(
+            wl_display_get_event_loop(s->display), rgb_resume_cb, NULL);
+        if (!lg.rgb_timer) return;
+    }
+    /* Re-arming replaces the deadline: two wakes in quick succession push once. */
+    wl_event_source_timer_update(lg.rgb_timer, RGB_RESUME_DELAY_MS);
+}
+
 /* PrepareForSleep(true)  — about to sleep: lock, then get out of the way.
  * PrepareForSleep(false) — just resumed: take the inhibitor again for next time.
  */
@@ -309,6 +369,10 @@ static int on_prepare_for_sleep(sd_bus_message *m, void *data, sd_bus_error *e)
          * Both share a timer, so a resume that also recreates the connectors
          * still restarts the engine exactly once. */
         wpengine_restore_soon(s);
+
+        /* And the RGB lights: the same wake reset their USB controllers. See
+         * rgb_resume_soon(). No-op with syn-rgb off. */
+        rgb_resume_soon(s);
     }
     return 0;
 }
@@ -458,6 +522,7 @@ void logind_finish(syn_server_t *s)
      * one would leave a laptop that no longer sleeps when it is shut. */
     logind_drop_inhibitor();
     if (lg.lid_fd >= 0) { close(lg.lid_fd); lg.lid_fd = -1; }
+    if (lg.rgb_timer) { wl_event_source_remove(lg.rgb_timer); lg.rgb_timer = NULL; }
     if (lg.src) { wl_event_source_remove(lg.src); lg.src = NULL; }
     if (lg.bus) { sd_bus_unref(lg.bus); lg.bus = NULL; }
 }

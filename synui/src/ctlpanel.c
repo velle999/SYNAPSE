@@ -2278,8 +2278,10 @@ static const char *bar_autohide_label(syn_server_t *s)
  * row and runs the command to change it. Nothing here knows what OpenRGB is,
  * which is the point: the row is a switch on a script, and the script is
  * where the colour, the brightness and the device quirks live.
+ *
+ * Also read by logind.c, which re-applies the accent after a wake.
  */
-static int synrgb_is_on(void)
+int synrgb_is_on(void)
 {
     char path[256];
     syn_config_path(path, sizeof(path), "rgb.state");

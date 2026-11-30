@@ -4002,7 +4002,19 @@ pkgver=0.1.0
 #   without the fullscreen recheck "leaving fullscreen shows it" fails.
 #   stubborn_client grows a `cursor surface|none` argument and prints
 #   enter/leave.
-pkgrel=644
+# 645: THE RGB LIGHTS COME BACK ON THE ACCENT AFTER SLEEP. A resume from S3
+#   resets the USB lighting controllers (`xHC error in resume ... Reinit`, then
+#   `reset full-speed USB device` for an ASUS Aura mainboard controller and a
+#   Logitech keyboard), and each wakes on its own power-on effect, the Aura on
+#   its rainbow. SMBus DIMMs stay powered through S3 and keep the accent, so
+#   only the RAM followed the wallpaper. A wake changes neither file
+#   syn-rgb.path watches, so nothing re-pushed until the next wallpaper. On
+#   PrepareForSleep(false), with rgb.state on, logind.c now starts
+#   syn-rgb.service 3 s later (`systemctl --user start --no-block`), through
+#   the unit so it serialises with a path-triggered push. synrgb_is_on() is
+#   shared from ctlpanel.c. tests/syn_rgb.sh: 4 checks on the resume path,
+#   red against 644's logind.c (39 passed, 4 failed), green 43/43.
+pkgrel=645
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
