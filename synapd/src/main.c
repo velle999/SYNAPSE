@@ -290,8 +290,9 @@ static int run_event_loop(void) {
         static time_t last_stats = 0;
         if (now - last_stats > 60) {
             syn_log(LOG_INFO,
-                "synapd: stats — requests=%lu model=%s ctx_tokens=%u",
+                "synapd: stats — requests=%lu abandoned=%lu model=%s ctx_tokens=%u",
                 g_state.requests_total,
+                (unsigned long)atomic_load(&g_state.requests_abandoned),
                 g_state.model_loaded ? "loaded" : "unloaded",
                 context_used_tokens(&g_state)
             );

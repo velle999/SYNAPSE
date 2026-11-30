@@ -101,6 +101,17 @@ wire_test = executable('wire_test',
   include_directories: include_directories('include'))
 test('wire', wire_test)
 
+# The work queue: a reply reaches only the client that asked, and a model
+# request whose client has hung up is dropped rather than run. Links the real
+# socket_server.c with the model, context store and logger stubbed in the test,
+# so it needs no GPU and no model. The socket goes in a mkdtemp() directory:
+# binding the real path would displace the daemon on a developer's own desktop.
+socket_test = executable('socket_test',
+  files('tests/socket_test.c','src/socket_server.c','src/wire.c'),
+  include_directories: include_directories('include'),
+  dependencies: [dep_threads] + (dep_systemd.found() ? [dep_systemd] : []))
+test('socket', socket_test, timeout: 60)
+
 # Sampling-profile matching. profile.c is pure too — it reads files and compares
 # strings — so this links it plus log.c for syn_log() and nothing else. The
 # longest-match rule is the part worth pinning down: it is what stops a new

@@ -295,6 +295,8 @@ typedef struct synapd_state {
     /* Stats */
     _Atomic uint64_t    requests_total;
     _Atomic uint64_t    requests_active;
+    /* Model requests dropped because the asker hung up before its turn. */
+    _Atomic uint64_t    requests_abandoned;
     int                 model_loaded;
     /* Set while inference_init runs — the socket is already serving then,
      * so handlers can tell "still loading" apart from "no model". */

@@ -127,7 +127,18 @@ pkgver=0.1.0
 #   inference.c makes. The bump is what puts synapd in the same apply as the
 #   library, built after it: a synapd compiled against b10241's llama.h passes
 #   b11612 a llama_context_params of the old size (see ORDER MATTERS below).
-pkgrel=57
+# 58: a reply reaches only the client that asked, and a model request whose
+#   client hung up before its turn is dropped instead of run. A queued work
+#   item held the server thread's fd NUMBER, which the server closed when the
+#   client left and accept4() then gave to the next client — so an abandoned
+#   request's answer went to a stranger (the assistant read synapd's status
+#   line back as its answer). And synguard re-asks on a 3 s timeout, so once
+#   the queue passed 3 s every question it abandoned still ran: the GPU sat at
+#   99% for nobody and a spoken request waited ~50 s. Each item now owns a dup
+#   of the connection; QUERY/SYSCALL_EVENT/SCHED_HINT check for POLLHUP when
+#   their turn on the model comes. New suite tests/socket_test.c (fails 3/3
+#   on 57, handed the quitter's answer); the stats line gains abandoned=.
+pkgrel=58
 pkgdesc="SynapseOS AI inference daemon — persistent llama.cpp backend"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

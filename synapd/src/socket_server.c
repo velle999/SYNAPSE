@@ -30,6 +30,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <poll.h>
 
 #ifdef HAVE_LIBSYSTEMD
 #include <systemd/sd-daemon.h>
@@ -57,6 +58,18 @@ static int g_socket_activated = 0;
 
 /* ── Work queue ───────────────────────────────────────────── */
 typedef struct work_item {
+    /* ⛔ THE ITEM'S OWN DUP OF THE CONNECTION, NOT THE SERVER THREAD'S fd.
+     *
+     * It used to be the server's number itself, and the server closes that
+     * number the moment the client hangs up — while this item can still be
+     * sitting in the queue. accept4() hands out the lowest free number, so the
+     * next client to connect got the SAME one, and the worker then wrote the
+     * old request's answer to the new client. Measured 2026-11-30: vibe asked
+     * the model "open TuxWire" and read back synapd's own status line, the
+     * answer to a status poll whose asker had given up two seconds earlier.
+     *
+     * A dup is a number nobody else can be given while the worker holds it, so
+     * a reply can only reach the connection that asked. The worker closes it. */
     int              client_fd;
     pid_t            client_pid;   /* from SO_PEERCRED, never from the header */
     uid_t            client_uid;   /* likewise — the kernel's, not claimed */
@@ -585,6 +598,26 @@ static void handle_context_get(work_item_t *w) {
     free(buf);
 }
 
+/* ── Has the asker gone? ──────────────────────────────────── */
+/*
+ * True once the peer has CLOSED its end. POLLHUP on a unix stream socket is
+ * raised only when both directions are shut, so a client that half-closes
+ * (shutdown(SHUT_WR)) and then waits for its answer is still here — only one
+ * that can no longer read an answer counts as gone.
+ */
+static bool peer_gone(int fd)
+{
+    struct pollfd p = { .fd = fd, .events = 0 };
+    return poll(&p, 1, 0) == 1 && (p.revents & (POLLHUP | POLLERR | POLLNVAL));
+}
+
+/* One request on the model at a time, taken BEFORE the asker is checked.
+ * inference_run() already serialises on inf->lock for the whole run, so this
+ * costs no parallelism; what it buys is a check made at the moment a request's
+ * turn actually comes, not when a worker happened to pop it — with eight
+ * workers, eight requests are popped at once and the last waits behind seven. */
+static pthread_mutex_t g_model_turn = PTHREAD_MUTEX_INITIALIZER;
+
 /* ── Worker thread ────────────────────────────────────────── */
 static void *worker_thread(void *arg) {
     (void)arg;
@@ -599,15 +632,38 @@ static void *worker_thread(void *arg) {
          * the whole handler. inference_run() checks s->inference and only then
          * takes inf->lock, so without this an unload could free it in between.
          * Read locks do not exclude each other, so concurrent queries are
-         * unaffected — the only thing that waits is an unload. */
+         * unaffected — the only thing that waits is an unload.
+         *
+         * ⛔ AN ABANDONED REQUEST IS DROPPED, NOT RUN. These three produce
+         * nothing but their reply, so a reply nobody will read is GPU time
+         * spent for no one. And it was not occasional: synguard asks with a
+         * 3 s timeout and reconnects on expiry, so once the queue was longer
+         * than 3 s every one of its questions timed out, was asked again, and
+         * still ran — measured 2026-11-30 as the GPU pinned at 99% with nothing
+         * reading, status polls stuck behind the backlog, and a spoken request
+         * to the assistant waiting ~50 s for its turn. Dropping them is what
+         * lets that backlog drain instead of feeding itself.
+         *
+         * Only these. SLEEP/WAKE/RELOAD/DEMAND change state the asker wanted
+         * changed whether or not it stayed for the acknowledgement — synui's
+         * game mode gives SLEEP 1.5 s and walks away. */
         case SYN_MSG_QUERY:
         case SYN_MSG_SYSCALL_EVENT:
         case SYN_MSG_SCHED_HINT:
+            pthread_mutex_lock(&g_model_turn);
+            if (peer_gone(w->client_fd)) {
+                atomic_fetch_add(&w->state->requests_abandoned, 1);
+                syn_log(LOG_DEBUG, "socket_server: pid=%d left before its turn "
+                        "(type=0x%02x) — not run", w->client_pid, w->hdr.msg_type);
+                pthread_mutex_unlock(&g_model_turn);
+                break;
+            }
             pthread_rwlock_rdlock(&w->state->model_rw);
             if      (w->hdr.msg_type == SYN_MSG_QUERY)         handle_query(w);
             else if (w->hdr.msg_type == SYN_MSG_SYSCALL_EVENT) handle_syscall_event(w);
             else                                               handle_sched_hint(w);
             pthread_rwlock_unlock(&w->state->model_rw);
+            pthread_mutex_unlock(&g_model_turn);
             break;
 
         /* Take the WRITE lock themselves, so they must not be nested here. */
@@ -628,6 +684,7 @@ static void *worker_thread(void *arg) {
         }
 
         atomic_fetch_sub(&w->state->requests_active, 1);
+        close(w->client_fd);   /* the item's own dup — see work_item_t */
         free(w->payload);
         free(w);
     }
@@ -635,6 +692,18 @@ static void *worker_thread(void *arg) {
 }
 
 /* ── Accept + read loop (server thread) ──────────────────── */
+
+/* ⚠ DEREGISTER, THEN CLOSE — every time. epoll drops a registration only when
+ * the LAST fd for the socket closes, and a queued work item holds a dup. A bare
+ * close() here would leave this connection registered under a number accept4()
+ * is free to hand to the next client, and its events would arrive labelled as
+ * that client's. */
+static void drop_client(int cfd)
+{
+    epoll_ctl(g_epoll_fd, EPOLL_CTL_DEL, cfd, NULL);
+    close(cfd);
+}
+
 static void *server_thread_fn(void *arg) {
     synapd_state_t *s = (synapd_state_t *)arg;
 
@@ -665,8 +734,7 @@ static void *server_thread_fn(void *arg) {
                 syn_msg_header_t hdr;
                 ssize_t r = recv(cfd, &hdr, sizeof(hdr), MSG_WAITALL);
                 if (r <= 0) {
-                    epoll_ctl(g_epoll_fd, EPOLL_CTL_DEL, cfd, NULL);
-                    close(cfd);
+                    drop_client(cfd);
                     continue;
                 }
 
@@ -674,26 +742,35 @@ static void *server_thread_fn(void *arg) {
                     if (r == sizeof(hdr) && hdr.payload_len > SYN_MAX_PAYLOAD)
                         syn_log(LOG_WARNING, "socket_server: oversized payload %u",
                                 hdr.payload_len);
-                    close(cfd);
+                    drop_client(cfd);
                     continue;
                 }
 
                 uint8_t *payload = NULL;
                 if (hdr.payload_len > 0) {
                     payload = malloc(hdr.payload_len + 1);
-                    if (!payload) { close(cfd); continue; }
+                    if (!payload) { drop_client(cfd); continue; }
                     ssize_t pr = recv(cfd, payload, hdr.payload_len, MSG_WAITALL);
                     if (pr != (ssize_t)hdr.payload_len) {
                         free(payload);
-                        close(cfd);
+                        drop_client(cfd);
                         continue;
                     }
                     payload[hdr.payload_len] = '\0';
                 }
 
                 work_item_t *w = calloc(1, sizeof(*w));
-                if (!w) { free(payload); close(cfd); continue; }
-                w->client_fd  = cfd;
+                if (!w) { free(payload); drop_client(cfd); continue; }
+                /* Its own number for the connection — see work_item_t. */
+                w->client_fd = fcntl(cfd, F_DUPFD_CLOEXEC, 0);
+                if (w->client_fd < 0) {
+                    syn_log(LOG_WARNING, "socket_server: dup fd=%d: %s — request "
+                            "refused", cfd, strerror(errno));
+                    send_error(cfd, hdr.request_id, "synapd: out of file descriptors");
+                    free(payload);
+                    free(w);
+                    continue;
+                }
 
                 /* ── WHO IS ASKING, ACCORDING TO THE KERNEL ──────────────
                  *

@@ -544,9 +544,10 @@ jobs:
         run: |
           meson test -C synnet/_ci firewall --print-errorlogs
 
-      - name: Daemon unit tests (synapd wire gate, synguard verdict feed)
+      - name: Daemon unit tests (synapd wire gate and work queue, synguard verdict feed)
         run: |
           meson test -C synapd/_ci wire --print-errorlogs
+          meson test -C synapd/_ci socket --print-errorlogs
           meson test -C synguard/_ci secfeed --print-errorlogs
           meson test -C synguard/_ci isolation --print-errorlogs
           meson test -C synguard/_ci policy --print-errorlogs
@@ -587,10 +588,12 @@ jobs:
           meson setup synapd/_asan   synapd   -Dbuildtype=debug -Db_sanitize=address,undefined
           meson setup synguard/_asan synguard -Dbuildtype=debug -Db_sanitize=address,undefined
           meson compile -C synapd/_asan   wire_test
+          meson compile -C synapd/_asan   socket_test
           meson compile -C synguard/_asan secfeed_test
           meson compile -C synguard/_asan isolation_test
           meson compile -C synguard/_asan policy_test
           meson test -C synapd/_asan   wire      --print-errorlogs
+          meson test -C synapd/_asan   socket    --print-errorlogs
           meson test -C synguard/_asan secfeed   --print-errorlogs
           meson test -C synguard/_asan isolation --print-errorlogs
           meson test -C synguard/_asan policy    --print-errorlogs
