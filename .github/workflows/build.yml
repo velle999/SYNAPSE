@@ -326,15 +326,23 @@ jobs:
       # it worked.
       - name: Build and test synstudio
         # 147 s on the last green run. Its suite has no per-case timeout and
-        # drives real ffmpeg, so an ffmpeg that hangs hangs the step: synui
-        # 645–647's builds all sat here for over 40 min on 2026-11-29, the day
-        # after Arch moved ffmpeg 9.0.2 → 9.1.
+        # runs subprocesses (ffmpeg among them), so one that never exits holds
+        # the step: synui 645–647's builds all sat here for 40+ min on
+        # 2026-11-29, inside the section "what the window is launched with".
         timeout-minutes: 15
         run: |
           set -e
           meson setup synstudio/_ci synstudio --buildtype=release
           meson compile -C synstudio/_ci
           test -x synstudio/_ci/synstudio
+          # A hang names itself: after 10 min, print every process with its
+          # age, state and wait channel, before the step's limit kills them.
+          ( sleep 600
+            echo "::group::synstudio suite still running after 10 min — processes"
+            ps -eo pid,ppid,etimes,stat,wchan:24,args --forest
+            echo "::endgroup::" ) &
+          watchdog=$!
+          trap 'kill "$watchdog" 2>/dev/null || true' EXIT
           bash synstudio/tests/run.sh synstudio/_ci/synstudio
 
       # And again under the sanitisers. Worth the second run on this one in
