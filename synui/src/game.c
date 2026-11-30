@@ -766,6 +766,9 @@ int game_pointer_box(syn_server_t *s, struct wlr_box *box)
 {
     if (!s || !box) return 0;
     if (!s->config.game_mode || !s->config.game_confine_pointer) return 0;
+    /* The mouse lock override — constraints_set_lock(). A runtime switch on
+     * top of the setting above, which it leaves alone. */
+    if (s->pointer_lock_off) return 0;
     if (!s->game.active) return 0;
 
     syn_view_t *v = game_find_view(s);

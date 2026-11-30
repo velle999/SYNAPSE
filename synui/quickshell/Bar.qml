@@ -690,6 +690,10 @@ PanelWindow {
                     Media     { barScreen: bar.screen
                                 barVisible: BarConfig.get(bar.outName, "media") }
                     GameMode  { barScreen: bar.screen }
+                    // Beside the game badge: it is the switch for what a game
+                    // does to the mouse, and like the badge it hides when no
+                    // game or other client can hold the pointer.
+                    MouseLock { barScreen: bar.screen }
                     Battery   { barScreen: bar.screen }
                     Volume    { id: volume
                                 barScreen: bar.screen

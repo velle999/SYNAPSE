@@ -22,6 +22,7 @@ modules/Clock.qml
 modules/Cpu.qml
 modules/Media.qml
 modules/Memory.qml
+modules/MouseLock.qml
 modules/Network.qml
 modules/Pomodoro.qml
 modules/Recording.qml

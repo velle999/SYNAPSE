@@ -6785,6 +6785,13 @@ struct syn_server {
     struct wlr_relative_pointer_manager_v1 *relative_pointer_mgr;
     struct wlr_pointer_constraints_v1      *pointer_constraints;
     struct wlr_pointer_constraint_v1       *active_constraint;  /* on the pointer-focused surface */
+    /* The mouse lock override (`synctl pointer lock off`, the bar's mouse
+     * button): 1 = nothing holds the pointer — no client's lock or confine is
+     * enforced and game mode does not keep it on the game's screen. RUNTIME
+     * ONLY, 0 at every start. Constraints are never deactivated for it:
+     * deactivating a oneshot lock destroys it, and a game that asked once
+     * never asks again. See constraints_set_lock(). */
+    int                                     pointer_lock_off;
     struct wl_event_source                 *pointer_rebase_idle; /* coalesced pointer_rebase() */
     struct wlr_pointer_gestures_v1         *pointer_gestures;
     syn_gesture_tracker_t                   gesture;   /* gesture.c */
@@ -8273,6 +8280,11 @@ void constraints_focus_surface(syn_server_t *s, struct wlr_surface *surface);
 /* Clamp a relative motion against the active constraint (confined) or absorb
  * it entirely — returns 1 if the cursor must not move (locked pointer). */
 int  constraints_apply_motion(syn_server_t *s, double *dx, double *dy);
+/* The mouse lock override. on = 1 is the normal state (a client's lock and
+ * game mode's confine hold the pointer); on = 0 holds it for nobody until it
+ * is turned back on. Turning it back on re-confines a bound constraint at
+ * once. Returns the new state. */
+int  constraints_set_lock(syn_server_t *s, int on);
 
 /* ── input.c ─────────────────────────────────────────────── */
 void input_setup(syn_server_t *s);

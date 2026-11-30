@@ -2857,6 +2857,15 @@ test('cursor_hide', cursor_hide_t,
      depends : [synui_exe, stubborn_client, synctl_exe, vpointer_click],
      timeout : 120)
 
+# The mouse lock override (`synctl pointer lock`, the bar's mouse button):
+# the verb, its answer, the report the bar reads, and that every start is on.
+# What it does to motion is pointer_confine and game_confine's to prove.
+pointer_lock_t = find_program('tests/pointer_lock_toggle.sh')
+test('pointer_lock', pointer_lock_t,
+     args    : [synui_exe.full_path(), synctl_exe.full_path()],
+     depends : [synui_exe, synctl_exe],
+     timeout : 60)
+
 # Super+arrows (window_move_key): that the window MOVES rather than just
 # changing its place in a list nothing on a floating desktop reads. Same trap as
 # move_output above, reached from the other side — `v->floating` is the window's

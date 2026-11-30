@@ -160,6 +160,9 @@ static int region_closest(const pixman_region32_t *region,
 static void constraint_confine_cursor(syn_server_t *s,
                                       struct wlr_pointer_constraint_v1 *c)
 {
+    /* The mouse lock is off: a new region or an activation must not pull the
+     * cursor back onto the surface the user just moved it off. */
+    if (s->pointer_lock_off) return;
     if (!c || c->type != WLR_POINTER_CONSTRAINT_V1_CONFINED) return;
     if (!pixman_region32_not_empty(&c->region)) return;
 
@@ -343,6 +346,10 @@ int constraints_apply_motion(syn_server_t *s, double *dx, double *dy)
 {
     struct wlr_pointer_constraint_v1 *c = s->active_constraint;
     if (!c) return 0;
+    /* The mouse lock is off. The constraint stays ACTIVE — the client still
+     * believes it holds the pointer and keeps its relative motion — it is only
+     * not enforced. See constraints_set_lock(). */
+    if (s->pointer_lock_off) return 0;
     /* A constraint only binds while its surface holds pointer focus. */
     if (s->seat->pointer_state.focused_surface != c->surface) return 0;
 
@@ -375,6 +382,45 @@ int constraints_apply_motion(syn_server_t *s, double *dx, double *dy)
     *dx = (cx - sx) / kx;
     *dy = (cy - sy) / ky;
     return 0;
+}
+
+/*
+ * The mouse lock override — the bar's mouse button and `synctl pointer lock`.
+ *
+ * What it is for: a game left running (a controller in hand, or paused on one
+ * screen) while the mouse goes to a browser on another. Alt-Tab already frees
+ * the pointer, but only by taking keyboard focus from the game; this frees it
+ * with the game still focused.
+ *
+ * ⛔ IT NEVER DEACTIVATES A CONSTRAINT. Deactivating a ONESHOT lock DESTROYS
+ * it, and a game that asked once at startup never asks again — mouse-look dead
+ * for the session, which is the failure constraints_focus_surface() is built
+ * around avoiding (512). So the override only stops ENFORCING:
+ * constraints_apply_motion() lets the motion through and
+ * constraint_confine_cursor() stops pulling the cursor back, while the client
+ * keeps its constraint and its relative motion. Turning the lock back on is
+ * therefore instant — the same constraint binds again — and a confine whose
+ * surface still holds the pointer is re-applied here, before the next motion,
+ * because a confinement that starts with the pointer outside its region
+ * never engages.
+ *
+ * Game mode's own confine (game_pointer_box()) reads the same flag.
+ */
+int constraints_set_lock(syn_server_t *s, int on)
+{
+    if (!s) return 1;
+    int off = on ? 0 : 1;
+    if (s->pointer_lock_off == off) return on;
+    s->pointer_lock_off = off;
+    wlr_log(WLR_INFO, "synui: mouse lock %s", off
+            ? "OFF — nothing holds the pointer until it is turned back on"
+            : "on");
+
+    struct wlr_pointer_constraint_v1 *c = s->active_constraint;
+    if (!off && c && s->seat &&
+        s->seat->pointer_state.focused_surface == c->surface)
+        constraint_confine_cursor(s, c);
+    return on;
 }
 
 void constraints_setup(syn_server_t *s)

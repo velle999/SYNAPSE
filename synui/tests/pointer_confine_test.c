@@ -146,6 +146,43 @@ int main(void)
     assert(constraints_apply_motion(&s, &dx, &dy) == 0);
     check("empty region leaves the delta alone", 5000, dx);
 
+    /* THE MOUSE LOCK OVERRIDE. Off, neither kind of constraint holds the
+     * pointer — and the constraint stays ACTIVE, because deactivating a
+     * oneshot lock destroys it and the game never asks again. Back on, the
+     * same constraint binds with no new request from the client. */
+    printf("with the mouse lock off nothing holds the pointer\n");
+    pixman_region32_union_rect(&c.region, &c.region, 0, 0, 800, 600);
+    check("turning it off answers off", 0, constraints_set_lock(&s, 0));
+    check("…and says so", 1, s.pointer_lock_off);
+    c.type = WLR_POINTER_CONSTRAINT_V1_LOCKED;
+    dx = 5000; dy = 0;
+    check("a locked pointer moves", 0, constraints_apply_motion(&s, &dx, &dy));
+    check("…by the whole motion", 5000, dx);
+    c.type = WLR_POINTER_CONSTRAINT_V1_CONFINED;
+    seat.pointer_state.sx = 400; seat.pointer_state.sy = 300;
+    dx = 5000; dy = 0;
+    assert(constraints_apply_motion(&s, &dx, &dy) == 0);
+    check("a confined pointer passes the edge", 5000, dx);
+    check("the constraint is still the active one", 1, s.active_constraint == &c);
+
+    printf("and back on, the same constraint holds again\n");
+    check("turning it on answers on", 1, constraints_set_lock(&s, 1));
+    check("…and says so", 0, s.pointer_lock_off);
+    c.type = WLR_POINTER_CONSTRAINT_V1_LOCKED;
+    dx = 5000; dy = 0;
+    check("the lock absorbs the motion again", 1,
+          constraints_apply_motion(&s, &dx, &dy));
+    c.type = WLR_POINTER_CONSTRAINT_V1_CONFINED;
+    seat.pointer_state.sx = 400; seat.pointer_state.sy = 300;
+    dx = 5000; dy = 0;
+    assert(constraints_apply_motion(&s, &dx, &dy) == 0);
+    if (400 + dx > 800.0) {
+        printf("  FAIL  re-locked confine — landed at %.2f, past 800\n", 400 + dx);
+        fails++;
+    } else {
+        printf("  ok    re-locked confine clamps at %.2f\n", 400 + dx);
+    }
+
     pixman_region32_fini(&c.region);
 
     if (fails) { printf("FAIL: %d check(s)\n", fails); return 1; }

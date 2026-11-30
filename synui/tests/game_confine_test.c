@@ -222,6 +222,9 @@ int main(void)
     reset(); srv.config.game_confine_pointer = 0;
                                               gate("setting turned off", 0);
     reset(); srv.config.game_mode = 0;        gate("game mode master switch off", 0);
+    /* The mouse lock override: the game is still focused, fullscreen and in
+     * game mode — this is the one gate that frees the pointer anyway. */
+    reset(); srv.pointer_lock_off = 1;        gate("the mouse lock is off (game still focused)", 0);
     reset(); game.fullscreen = 0;             gate("game left fullscreen", 0);
     reset(); game.mapped = 0;                 gate("game unmapped", 0);
     reset(); game.output = NULL;              gate("game has no output yet", 0);
@@ -248,6 +251,10 @@ int main(void)
     /* An unfocused game must not have its cursor moved at all. */
     reset(); srv.focused_view = NULL;
     lands("unfocused: cursor untouched",   9999, 9999, 9999, 9999);
+    /* Nor, with the mouse lock off, a focused one: the browser on the next
+     * screen is reachable without taking focus from the game. */
+    reset(); srv.pointer_lock_off = 1;
+    lands("mouse lock off: cursor leaves the game's screen", 9999, 9999, 9999, 9999);
 
     printf("\n A GAME THAT MINIMISED ITSELF  (Alt-Tab out of an X11 game)\n");
 

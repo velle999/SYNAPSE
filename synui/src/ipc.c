@@ -313,6 +313,9 @@ static void cmd_pointer(syn_server_t *s, ipc_buf_t *b)
         bputs(b, ",\"seat_surface_xy\":null");
     bprintf(b, ",\"buttons\":%u", s->seat->pointer_state.button_count);
     bprintf(b, ",\"smoothing\":%d", s->config.pointer_smoothing);
+    /* The mouse lock override (constraints_set_lock): false = nothing holds the
+     * pointer, whatever `active`, `bound` and `game.box` below say is on file. */
+    bprintf(b, ",\"lock\":%s", s->pointer_lock_off ? "false" : "true");
 
     /* Why the cursor is not drawn, if it is not (cursor_hide.c). An empty list
      * is a drawn cursor — which may still be a client's own empty image. */
@@ -1066,6 +1069,32 @@ static void ipc_run(syn_server_t *s, char *line, ipc_buf_t *out)
     }
     if (strcmp(line, "pointer") == 0) {
         cmd_pointer(s, out);
+        return;
+    }
+    /*
+     * The mouse lock override — the bar's mouse button is the GUI half.
+     *
+     *   synctl pointer lock               — {"lock":true|false}
+     *   synctl pointer lock on|off|toggle — set it, and answer the same
+     *
+     * Off: no client's pointer lock or confine is enforced and game mode does
+     * not keep the mouse on the game's screen, with the game still focused.
+     * Runtime only; every start is on. See constraints_set_lock().
+     */
+    if (strcmp(line, "pointer lock") == 0 ||
+        strncmp(line, "pointer lock ", 13) == 0) {
+        const char *arg = line[12] ? line + 13 : "";
+        while (*arg == ' ') arg++;
+        int on = !s->pointer_lock_off;
+        if (!*arg)                         { /* report only */ }
+        else if (strcmp(arg, "on") == 0)     on = constraints_set_lock(s, 1);
+        else if (strcmp(arg, "off") == 0)    on = constraints_set_lock(s, 0);
+        else if (strcmp(arg, "toggle") == 0) on = constraints_set_lock(s, !on);
+        else {
+            bputs(out, "error: pointer lock [on|off|toggle]\n");
+            return;
+        }
+        bprintf(out, "{\"lock\":%s}\n", on ? "true" : "false");
         return;
     }
     /*

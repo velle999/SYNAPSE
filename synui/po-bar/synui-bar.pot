@@ -217,7 +217,7 @@ msgid "BAT"
 msgstr ""
 
 #: StartMenu.qml:734
-#: welcome/Guide.qml:460
+#: welcome/Guide.qml:461
 msgid "Back"
 msgstr ""
 
@@ -300,6 +300,14 @@ msgstr ""
 
 #: modules/RemoteDesktop.qml:108
 msgid "Click to disconnect them"
+msgstr ""
+
+#: modules/MouseLock.qml:39
+msgid "Click to free the mouse"
+msgstr ""
+
+#: modules/MouseLock.qml:41
+msgid "Click to lock it again"
 msgstr ""
 
 #: modules/Volume.qml:60
@@ -389,13 +397,13 @@ msgstr ""
 msgid "Documentation and downloads: soslinux.org"
 msgstr ""
 
-#: welcome/Guide.qml:426
+#: welcome/Guide.qml:427
 msgid "Don't show this guide at startup"
 msgstr ""
 
 #: components/BarMenu.qml:357
 #: components/Mixer.qml:224
-#: welcome/Guide.qml:487
+#: welcome/Guide.qml:488
 msgid "Done"
 msgstr ""
 
@@ -590,6 +598,14 @@ msgstr ""
 msgid "Monocle — one window per monitor, filling the screen; Alt+Tab changes it."
 msgstr ""
 
+#: modules/MouseLock.qml:40
+msgid "Mouse lock off: nothing holds the mouse"
+msgstr ""
+
+#: modules/MouseLock.qml:38
+msgid "Mouse lock on: a game can hold the mouse"
+msgstr ""
+
 #: StartMenu.qml:488
 msgid "Multimedia"
 msgstr ""
@@ -626,7 +642,7 @@ msgstr ""
 msgid "News"
 msgstr ""
 
-#: welcome/Guide.qml:487
+#: welcome/Guide.qml:488
 msgid "Next"
 msgstr ""
 
@@ -642,7 +658,7 @@ msgstr ""
 msgid "No audio"
 msgstr ""
 
-#: Ui/SearchableDropdown.qml:33
+#: Ui/SearchableDropdown.qml:37
 msgid "No matches"
 msgstr ""
 
@@ -755,7 +771,7 @@ msgstr ""
 msgid "Search every source for “%1”…"
 msgstr ""
 
-#: Ui/SearchableDropdown.qml:32
+#: Ui/SearchableDropdown.qml:36
 msgid "Search..."
 msgstr ""
 

@@ -152,4 +152,12 @@ QtObject {
 
     // U+F0200 sits outside the BMP, so QML needs the surrogate pair.
     readonly property string ethernet: "\uDB80\uDE00"
+
+    // -- The mouse lock (modules/MouseLock.qml) --
+    // md-mouse (U+F037D) and md-mouse_off (U+F037E), the same md block as
+    // ethernet above and surrogate pairs for the same reason. The slash is
+    // the lock being OFF: nothing is holding the mouse.
+    // \u26A0 Both checked against SymbolsNerdFontMono-Regular.ttf with fontTools.
+    readonly property string mouseLock: "\uDB80\uDF7D"
+    readonly property string mouseFree: "\uDB80\uDF7E"
 }

@@ -4014,7 +4014,24 @@ pkgver=0.1.0
 #   the unit so it serialises with a path-triggered push. synrgb_is_on() is
 #   shared from ctlpanel.c. tests/syn_rgb.sh: 4 checks on the resume path,
 #   red against 644's logind.c (39 passed, 4 failed), green 43/43.
-pkgrel=645
+# 646: THE MOUSE LOCK, A SWITCH ON THE BAR. A game left running while the mouse
+#   goes to a browser on another screen kept it: a client's pointer lock or
+#   confine, or game mode's own hold on the game's screen, and Alt-Tab frees it
+#   only by taking focus from the game. `synctl pointer lock [on|off|toggle]`
+#   and the new bar button (modules/MouseLock.qml, beside the game badge, shown
+#   while game mode is engaged, a constraint is on file or the lock is off)
+#   turn it off with the game still focused. constraints_set_lock() sets
+#   s->pointer_lock_off; constraints_apply_motion() and
+#   constraint_confine_cursor() stop enforcing and game_pointer_box() answers
+#   0. ⛔ NO CONSTRAINT IS DEACTIVATED: that destroys a oneshot lock and the
+#   game never asks again (512), so back on, the same constraint binds at once
+#   and a bound confine is re-applied before the next motion. Runtime only,
+#   on at every start. `synctl pointer` reports "lock". Icons md-mouse /
+#   md-mouse_off, checked in the font. 4 bar strings in all 13 catalogs.
+#   pointer_confine_test (+12) and game_confine_test (+2): each gate removed
+#   fails its checks. tests/pointer_lock_toggle.sh (14, the verb, the report
+#   and a restart): green, 0/14 against 645's installed synui.
+pkgrel=646
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

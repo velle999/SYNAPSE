@@ -26,9 +26,13 @@ msgstr ""
 "%3\n"
 "클릭하여 네트워크 선택"
 
-#: widgets/SysMonitor.qml:168
+#: widgets/SysMonitor.qml:189
 msgid "%1 / %2 GiB"
 msgstr "%1 / %2 GiB"
+
+#: widgets/SysMonitor.qml:204
+msgid "%1 / %2 GiB VRAM"
+msgstr ""
 
 #: modules/Bluetooth.qml:41
 msgid "%1 connected"
@@ -208,11 +212,11 @@ msgstr "오디오: %1"
 msgid "Auto-hide bar"
 msgstr "막대 자동 숨기기"
 
-#: widgets/SysMonitor.qml:82
+#: widgets/SysMonitor.qml:103
 msgid "BAT"
 msgstr "배터리"
 
-#: StartMenu.qml:734 welcome/Guide.qml:460
+#: StartMenu.qml:734 welcome/Guide.qml:461
 msgid "Back"
 msgstr "뒤로"
 
@@ -248,7 +252,7 @@ msgstr ""
 msgid "CLOCK"
 msgstr "시계"
 
-#: widgets/SysMonitor.qml:80
+#: widgets/SysMonitor.qml:96
 msgid "CPU"
 msgstr "CPU"
 
@@ -304,6 +308,14 @@ msgstr "클릭하면 재생／일시정지 · 스크롤하면 트랙 변경"
 #: modules/RemoteDesktop.qml:108
 msgid "Click to disconnect them"
 msgstr "클릭하면 연결을 끊습니다"
+
+#: modules/MouseLock.qml:39
+msgid "Click to free the mouse"
+msgstr "클릭하면 마우스를 풀어 줍니다"
+
+#: modules/MouseLock.qml:41
+msgid "Click to lock it again"
+msgstr "클릭하면 다시 잠급니다"
 
 #: modules/Volume.qml:60
 msgid "Click to mute · scroll to adjust · right-click for mixer"
@@ -393,11 +405,11 @@ msgstr "디스플레이 설정"
 msgid "Documentation and downloads: soslinux.org"
 msgstr "문서와 내려받기: soslinux.org"
 
-#: welcome/Guide.qml:426
+#: welcome/Guide.qml:427
 msgid "Don't show this guide at startup"
 msgstr "시작할 때 이 안내를 표시하지 않기"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:487
+#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
 msgid "Done"
 msgstr "완료"
 
@@ -477,6 +489,10 @@ msgstr "집중 · 클릭하여 중지"
 msgid "Focus — %1 · click to stop"
 msgstr "집중 — %1 · 클릭하여 중지"
 
+#: widgets/SysMonitor.qml:101
+msgid "GPU"
+msgstr ""
+
 #: welcome/pages.js:223
 msgid "GPU, CPU or off. Off masks the sockets, so it holds."
 msgstr "GPU, CPU 또는 끄기. 끄면 소켓까지 가리므로 정말로 멈춥니다."
@@ -553,7 +569,7 @@ msgstr "지금 잠급니다. 화면 보호기는 자체 타이머로 잠급니�
 msgid "Log Out"
 msgstr "로그아웃"
 
-#: widgets/SysMonitor.qml:81
+#: widgets/SysMonitor.qml:97
 msgid "MEM"
 msgstr "메모리"
 
@@ -589,6 +605,14 @@ msgstr ""
 msgid ""
 "Monocle — one window per monitor, filling the screen; Alt+Tab changes it."
 msgstr "Monocle — 모니터마다 창 하나가 화면을 채웁니다. Alt+Tab으로 바뀝니다."
+
+#: modules/MouseLock.qml:40
+msgid "Mouse lock off: nothing holds the mouse"
+msgstr "마우스 잠금 꺼짐: 아무것도 마우스를 붙잡지 않습니다"
+
+#: modules/MouseLock.qml:38
+msgid "Mouse lock on: a game can hold the mouse"
+msgstr "마우스 잠금 켜짐: 게임이 마우스를 붙잡을 수 있습니다"
 
 #: StartMenu.qml:488
 msgid "Multimedia"
@@ -626,7 +650,7 @@ msgstr "신경망 오버레이"
 msgid "News"
 msgstr "뉴스"
 
-#: welcome/Guide.qml:487
+#: welcome/Guide.qml:488
 msgid "Next"
 msgstr "다음"
 
@@ -642,7 +666,7 @@ msgstr "블루투스 어댑터 없음"
 msgid "No audio"
 msgstr "오디오 없음"
 
-#: Ui/SearchableDropdown.qml:33
+#: Ui/SearchableDropdown.qml:37
 msgid "No matches"
 msgstr "일치 항목 없음"
 
@@ -738,7 +762,7 @@ msgstr "저장 중"
 msgid "STAGE"
 msgstr "단계"
 
-#: widgets/SysMonitor.qml:29
+#: widgets/SysMonitor.qml:36
 msgid "SYS://MONITOR"
 msgstr "SYS://모니터"
 
@@ -762,7 +786,7 @@ msgstr "화면 보호기"
 msgid "Search every source for “%1”…"
 msgstr "모든 소스에서 “%1” 검색…"
 
-#: Ui/SearchableDropdown.qml:32
+#: Ui/SearchableDropdown.qml:36
 msgid "Search..."
 msgstr "검색…"
 

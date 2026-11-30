@@ -27,9 +27,13 @@ msgstr ""
 "%3\n"
 "انقر لاختيار شبكة"
 
-#: widgets/SysMonitor.qml:168
+#: widgets/SysMonitor.qml:189
 msgid "%1 / %2 GiB"
 msgstr "%1 / %2 غيغابايت"
+
+#: widgets/SysMonitor.qml:204
+msgid "%1 / %2 GiB VRAM"
+msgstr ""
 
 #: modules/Bluetooth.qml:41
 msgid "%1 connected"
@@ -244,11 +248,11 @@ msgstr "الصوت: %1"
 msgid "Auto-hide bar"
 msgstr "إخفاء الشريط تلقائيًا"
 
-#: widgets/SysMonitor.qml:82
+#: widgets/SysMonitor.qml:103
 msgid "BAT"
 msgstr "بطارية"
 
-#: StartMenu.qml:734 welcome/Guide.qml:460
+#: StartMenu.qml:734 welcome/Guide.qml:461
 msgid "Back"
 msgstr "رجوع"
 
@@ -284,7 +288,7 @@ msgstr ""
 msgid "CLOCK"
 msgstr "الساعة"
 
-#: widgets/SysMonitor.qml:80
+#: widgets/SysMonitor.qml:96
 msgid "CPU"
 msgstr "المعالج"
 
@@ -339,6 +343,14 @@ msgstr "انقر للتشغيل/الإيقاف · مرّر لتغيير المق
 #: modules/RemoteDesktop.qml:108
 msgid "Click to disconnect them"
 msgstr "انقر لقطع الاتصال بهم"
+
+#: modules/MouseLock.qml:39
+msgid "Click to free the mouse"
+msgstr "انقر لتحرير الفأرة"
+
+#: modules/MouseLock.qml:41
+msgid "Click to lock it again"
+msgstr "انقر لقفلها مجددًا"
 
 #: modules/Volume.qml:60
 msgid "Click to mute · scroll to adjust · right-click for mixer"
@@ -428,11 +440,11 @@ msgstr "إعدادات الشاشة"
 msgid "Documentation and downloads: soslinux.org"
 msgstr "التوثيق والتنزيلات: soslinux.org"
 
-#: welcome/Guide.qml:426
+#: welcome/Guide.qml:427
 msgid "Don't show this guide at startup"
 msgstr "لا تعرض هذا الدليل عند البدء"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:487
+#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
 msgid "Done"
 msgstr "تم"
 
@@ -512,6 +524,10 @@ msgstr "تركيز · انقر للإيقاف"
 msgid "Focus — %1 · click to stop"
 msgstr "تركيز — %1 · انقر للإيقاف"
 
+#: widgets/SysMonitor.qml:101
+msgid "GPU"
+msgstr ""
+
 #: welcome/pages.js:223
 msgid "GPU, CPU or off. Off masks the sockets, so it holds."
 msgstr ""
@@ -589,7 +605,7 @@ msgstr "يقفل الآن؛ أما حافظة الشاشة فتقفل وفق م�
 msgid "Log Out"
 msgstr "تسجيل الخروج"
 
-#: widgets/SysMonitor.qml:81
+#: widgets/SysMonitor.qml:97
 msgid "MEM"
 msgstr "ذاكرة"
 
@@ -625,6 +641,14 @@ msgstr ""
 msgid ""
 "Monocle — one window per monitor, filling the screen; Alt+Tab changes it."
 msgstr "Monocle — نافذة واحدة لكل شاشة تملأها، ويبدّلها Alt+Tab."
+
+#: modules/MouseLock.qml:40
+msgid "Mouse lock off: nothing holds the mouse"
+msgstr "قفل الفأرة معطّل: لا شيء يحتجز الفأرة"
+
+#: modules/MouseLock.qml:38
+msgid "Mouse lock on: a game can hold the mouse"
+msgstr "قفل الفأرة مفعّل: يمكن للعبة أن تحتجز الفأرة"
 
 #: StartMenu.qml:488
 msgid "Multimedia"
@@ -662,7 +686,7 @@ msgstr "الطبقة العصبية"
 msgid "News"
 msgstr "الأخبار"
 
-#: welcome/Guide.qml:487
+#: welcome/Guide.qml:488
 msgid "Next"
 msgstr "التالي"
 
@@ -678,7 +702,7 @@ msgstr "لا يوجد مهايئ بلوتوث"
 msgid "No audio"
 msgstr "لا صوت"
 
-#: Ui/SearchableDropdown.qml:33
+#: Ui/SearchableDropdown.qml:37
 msgid "No matches"
 msgstr "لا نتائج"
 
@@ -774,7 +798,7 @@ msgstr "يحفظ"
 msgid "STAGE"
 msgstr "المرحلة"
 
-#: widgets/SysMonitor.qml:29
+#: widgets/SysMonitor.qml:36
 msgid "SYS://MONITOR"
 msgstr "SYS://مراقب"
 
@@ -798,7 +822,7 @@ msgstr "حافظة الشاشة"
 msgid "Search every source for “%1”…"
 msgstr "ابحث عن ”%1“ في كل المصادر…"
 
-#: Ui/SearchableDropdown.qml:32
+#: Ui/SearchableDropdown.qml:36
 msgid "Search..."
 msgstr "بحث…"
 

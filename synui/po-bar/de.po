@@ -26,9 +26,13 @@ msgstr ""
 "%3\n"
 "Klicken, um ein Netzwerk zu wählen"
 
-#: widgets/SysMonitor.qml:168
+#: widgets/SysMonitor.qml:189
 msgid "%1 / %2 GiB"
 msgstr "%1 / %2 GiB"
+
+#: widgets/SysMonitor.qml:204
+msgid "%1 / %2 GiB VRAM"
+msgstr ""
 
 #: modules/Bluetooth.qml:41
 msgid "%1 connected"
@@ -218,11 +222,11 @@ msgstr "Audio: %1"
 msgid "Auto-hide bar"
 msgstr "Leiste automatisch ausblenden"
 
-#: widgets/SysMonitor.qml:82
+#: widgets/SysMonitor.qml:103
 msgid "BAT"
 msgstr "AKK"
 
-#: StartMenu.qml:734 welcome/Guide.qml:460
+#: StartMenu.qml:734 welcome/Guide.qml:461
 msgid "Back"
 msgstr "Zurück"
 
@@ -258,7 +262,7 @@ msgstr ""
 msgid "CLOCK"
 msgstr "UHR"
 
-#: widgets/SysMonitor.qml:80
+#: widgets/SysMonitor.qml:96
 msgid "CPU"
 msgstr "CPU"
 
@@ -315,6 +319,14 @@ msgstr "Klicken für Wiedergabe/Pause · scrollen zum Titelwechsel"
 #: modules/RemoteDesktop.qml:108
 msgid "Click to disconnect them"
 msgstr "Klicken zum Trennen"
+
+#: modules/MouseLock.qml:39
+msgid "Click to free the mouse"
+msgstr "Klicken zum Freigeben der Maus"
+
+#: modules/MouseLock.qml:41
+msgid "Click to lock it again"
+msgstr "Klicken zum erneuten Sperren"
 
 #: modules/Volume.qml:60
 msgid "Click to mute · scroll to adjust · right-click for mixer"
@@ -405,11 +417,11 @@ msgstr "Anzeigeeinstellungen"
 msgid "Documentation and downloads: soslinux.org"
 msgstr "Dokumentation und Downloads: soslinux.org"
 
-#: welcome/Guide.qml:426
+#: welcome/Guide.qml:427
 msgid "Don't show this guide at startup"
 msgstr "Diese Einführung beim Start nicht mehr zeigen"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:487
+#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
 msgid "Done"
 msgstr "Fertig"
 
@@ -490,6 +502,10 @@ msgstr "Fokus · klicken zum Beenden"
 msgid "Focus — %1 · click to stop"
 msgstr "Fokus — %1 · klicken zum Beenden"
 
+#: widgets/SysMonitor.qml:101
+msgid "GPU"
+msgstr ""
+
 #: welcome/pages.js:223
 msgid "GPU, CPU or off. Off masks the sockets, so it holds."
 msgstr "GPU, CPU oder aus. Aus blendet die Sockets aus, also hält es auch."
@@ -566,7 +582,7 @@ msgstr "Sperrt sofort; der Bildschirmschoner sperrt nach eigener Zeit."
 msgid "Log Out"
 msgstr "Abmelden"
 
-#: widgets/SysMonitor.qml:81
+#: widgets/SysMonitor.qml:97
 msgid "MEM"
 msgstr "SPE"
 
@@ -604,6 +620,14 @@ msgid ""
 msgstr ""
 "Monocle — ein Fenster je Monitor, bildschirmfüllend; Alt+Tab wechselt es."
 
+#: modules/MouseLock.qml:40
+msgid "Mouse lock off: nothing holds the mouse"
+msgstr "Maussperre aus: nichts hält die Maus fest"
+
+#: modules/MouseLock.qml:38
+msgid "Mouse lock on: a game can hold the mouse"
+msgstr "Maussperre an: ein Spiel kann die Maus festhalten"
+
 #: StartMenu.qml:488
 msgid "Multimedia"
 msgstr "Multimedia"
@@ -640,7 +664,7 @@ msgstr "Neuronale Überlagerung"
 msgid "News"
 msgstr "Nachrichten"
 
-#: welcome/Guide.qml:487
+#: welcome/Guide.qml:488
 msgid "Next"
 msgstr "Weiter"
 
@@ -656,7 +680,7 @@ msgstr "Kein Bluetooth-Adapter"
 msgid "No audio"
 msgstr "Kein Ton"
 
-#: Ui/SearchableDropdown.qml:33
+#: Ui/SearchableDropdown.qml:37
 msgid "No matches"
 msgstr "Keine Treffer"
 
@@ -752,7 +776,7 @@ msgstr "SPEICHERN"
 msgid "STAGE"
 msgstr "STUFE"
 
-#: widgets/SysMonitor.qml:29
+#: widgets/SysMonitor.qml:36
 msgid "SYS://MONITOR"
 msgstr "SYS://MONITOR"
 
@@ -776,7 +800,7 @@ msgstr "Bildschirmschoner"
 msgid "Search every source for “%1”…"
 msgstr "Alle Quellen nach „%1“ durchsuchen …"
 
-#: Ui/SearchableDropdown.qml:32
+#: Ui/SearchableDropdown.qml:36
 msgid "Search..."
 msgstr "Suchen …"
 
