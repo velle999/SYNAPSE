@@ -1,0 +1,20 @@
+# Restart a running hands-free listener onto the code that was just installed.
+#
+# `vibe wake run` imports vibe and the synapse-voice engine once, at start, and
+# runs for the whole session. Without this, an upgrade of either package leaves
+# the listener on the old code until someone turns it off and on. The script
+# says what that broke and why it only ever try-restarts.
+#
+# Upgrade only: on a first install nothing is listening, and an update must
+# never start a microphone.
+
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = vibe
+Target = synapse-voice
+
+[Action]
+Description = Restarting the assistant's listener onto the new code...
+When = PostTransaction
+Exec = /usr/share/libalpm/scripts/vibe-wake-restart

@@ -48,7 +48,16 @@ pkgver=0.1.0
 #   assistant_test +34 (section 15). Against HEAD the state and feedback checks
 #   fail and the rest cannot run; HEAD's `wake run` left `wake = on` after
 #   SIGTERM (rc 143). All seven suites green.
-pkgrel=38
+# 39: AN UPGRADE REACHES THE RUNNING LISTENER. `vibe wake run` keeps the code
+#   it imported at start, so the listener started under 37 went on writing the
+#   old assistant.state shape after 38 installed. The first 38 window to write
+#   the file dropped the service's line and wrote `wake = off` while the
+#   microphone was open; the control panel read Off, and pressing the row ran
+#   `vibe wake on` against an already-running unit, which did nothing.
+#   74-vibe-wake-restart.hook now try-restarts vibe-wake.service in every
+#   running user manager after vibe or synapse-voice upgrades (never starts it).
+#   units_test.sh pins the hook's triggers and the script's calls.
+pkgrel=39
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -141,6 +150,13 @@ package() {
     # possible version of this feature. `vibe wake on` is the opt-in.
     install -Dm644 systemd/vibe-wake.service \
         "$pkgdir/usr/lib/systemd/user/vibe-wake.service"
+
+    # …and the hook that keeps a RUNNING listener on the installed code. It
+    # only ever try-restarts, so it cannot start one (see the script).
+    install -Dm755 packaging/vibe-wake-restart.sh \
+        "$pkgdir/usr/share/libalpm/scripts/vibe-wake-restart"
+    install -Dm644 packaging/74-vibe-wake-restart.hook \
+        "$pkgdir/usr/share/libalpm/hooks/74-vibe-wake-restart.hook"
 
     # Launcher → /usr/bin/vibe. Defaults VIBE_BACKEND=synapd and puts the app on
     # PYTHONPATH. Installed to /usr/bin (NOT ~/.local/bin) so the synui session
