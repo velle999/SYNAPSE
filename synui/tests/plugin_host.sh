@@ -53,6 +53,13 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # than failing — see reference_fake_home_misses_gsettings.
 export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP/.config"
 export WLR_BACKENDS=headless GSETTINGS_BACKEND=memory
+# ⚠ A UTF-8 LOCALE, WHATEVER THE CALLER HAS. In a non-UTF-8 one (LC_ALL=C, as
+# bughunt and some build environments set it) Qt switches itself to C.UTF-8
+# and says so with a four-line WARN on stderr, from every quickshell process
+# — and every `ipc call` below captures 2>&1, so each answer arrived with that
+# warning in front of it and 10 of 16 checks failed. LC_ALL and not LC_CTYPE:
+# a caller's LC_ALL outranks LC_CTYPE.
+export LC_ALL=C.UTF-8
 # ⛔ SYNUI_SOCKET WOULD POINT THIS AT THE LIVE DESKTOP. Inherited from the
 # developer's own session, every synctl call below would act on the desk they
 # are sitting at.

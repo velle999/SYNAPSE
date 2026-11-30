@@ -4052,7 +4052,15 @@ pkgver=0.1.0
 #   mode leaves it beside; the published layout is byte-identical after): each
 #   half of the fix removed fails it. The first login after updating still
 #   reads the old published file; the session republishes on login.
-pkgrel=647
+# 648: tests/plugin_host.sh PASSES IN A NON-UTF-8 LOCALE (test only). Since
+#   quickshell 0.3.2 on Qt 6.12, every quickshell process started under
+#   LC_ALL=C prints a four-line WARN ("Detected locale "C" ... switched to
+#   C.UTF-8") on stderr, and each `ipc call` here captures 2>&1, so every answer
+#   arrived with the warning in front of it: 6 passed, 10 failed under bughunt
+#   (LC_ALL=C), 16/16 in a UTF-8 desktop locale. The test now sets
+#   LC_ALL=C.UTF-8 itself. HEAD's test 6/16 under C → fixed 16/16 under C,
+#   POSIX and en_US.UTF-8, same build.
+pkgrel=648
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
