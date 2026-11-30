@@ -96,7 +96,12 @@ pkgver=0.1.0
 #   that chibi would read aloud or get wrong ("where am i" as a directory,
 #   "temperature" as CPU sensors). cliamp opens in a terminal window, as it
 #   does from Super+Space. An older synsh answers nonzero and nothing changes.
-pkgrel=39
+# 40: SHE DID NOT ANSWER TO HER NAME. The speech engine cut the start off every
+#   line (fixed in synapse-voice 3), and once the whole word was there, Whisper
+#   wrote "Chibi" as "Gibi", "GV" or "G.B." on the desktop's USB mic. "gibi" is
+#   now a soundalike, and the two initials count as her name when they open
+#   the line (chibi-llm 389b77e, tools/check-voice.py).
+pkgrel=40
 pkgdesc="Chibi — voice-interactive AI companion, with a sentinel aspect over synguard's security feed"
 arch=('x86_64')   # binary wheels (ctranslate2, onnxruntime, opencv) are arch-specific
 url="https://github.com/velle999/chibi-llm"
@@ -110,7 +115,7 @@ url="https://github.com/velle999/chibi-llm"
 license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0')
 
 # Pinned upstream commit — bump alongside pkgrel when rolling the app.
-_commit=b1424da8570455961afdd3266cb11ad62707cbea
+_commit=389b77e791607c7f5e292956577cfefeb1719cef
 
 # Runtime deps.
 #

@@ -19,7 +19,7 @@
 # vibe and chibi both use /usr/lib/synapse-voice now.
 pkgname=synapse-voice
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="SynapseOS speech engine — dictation (faster-whisper) and voice (piper), with offline models, shared by the desktop and chibi"
 arch=('x86_64')   # binary wheels (ctranslate2, onnxruntime) are arch-specific
 url="https://github.com/velle999/chibi-llm"
@@ -30,7 +30,7 @@ license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0')
 
 # Pinned upstream commit — the one voice_input.py and voice_output.py come from.
 # Move it when the engine changes upstream, and bump pkgrel with it.
-_commit=6285f091f85b9834f9837300c5ca78697be51e6d
+_commit=389b77e791607c7f5e292956577cfefeb1719cef
 
 # pipewire-alsa is NOT optional: it ships the file that points ALSA's `default`
 # PCM at PipeWire, and without it capture and playback die on a machine whose
