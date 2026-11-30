@@ -67,7 +67,18 @@ pkgver=0.1.0
 #   and "I said" off the front, and accepts a clipped "to play X" only for a
 #   short name in a clause with no comma. 7 new cases fail on 39; one of them
 #   searched for "steely dan? I'm waiting".
-pkgrel=40
+# 41: A NAME BEHIND A LEAD-IN IS STILL THE NAME. The wake listener heard
+#   "I'm a computer, play Steely Dan." and "the computer, open TuxWire.":
+#   wake.strip_name took the name off only at the very start, so the line
+#   reached the intents unchanged, nothing claimed it, and the model answered
+#   "Understood" while nothing played. The name now also comes off after at
+#   most two words when whisper wrote a pause after it (comma or stop), but
+#   never after my/your/this/that ("my computer, it keeps crashing" keeps its
+#   subject). It matches whole words, so "computers are slow" no longer becomes
+#   "s are slow", and a fuzzy first-word mishear that woke it ("Sinaps, what
+#   time is it") comes off when followed by a pause. assistant_test +14; 6 of
+#   them fail on 40, including the heard line end to end.
+pkgrel=41
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

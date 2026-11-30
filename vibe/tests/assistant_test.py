@@ -431,6 +431,28 @@ check("the name is taken off the front before the question is asked",
 check("…but not out of the middle, where it is the subject",
       wakemod.strip_name("ask synapse about it") == "ask synapse about it")
 
+# ⛔ THE NAME IS NOT ALWAYS WORD ONE. Both lines below are what the wake
+# listener heard on 2026-11-30, and both reached the model still wearing the
+# name, so no desktop intent could claim them: "play Steely Dan" was answered
+# "Understood" and nothing played.
+for _heard, _want in (("I'm a computer, play Steely Dan.", "play Steely Dan."),
+                      ("the computer, open TuxWire.", "open TuxWire."),
+                      ("Okay, computer. Play Nirvana.", "Play Nirvana."),
+                      ("Sinaps, what time is it", "what time is it"),
+                      ("Synapse what is the time", "what is the time")):
+    check(f"{_heard!r} is asked as {_want!r}",
+          wakemod.strip_name(_heard) == _want, repr(wakemod.strip_name(_heard)))
+
+# …and what keeps it from eating a sentence ABOUT the machine: no pause after
+# the name, more than two words before it, a possessive in front, or a longer
+# word that only starts with the name ("computers" left "s are slow" before).
+for _line in ("ask synapse about it", "my computer, it keeps crashing",
+              "this computer, is it fast enough",
+              "I think that the computer, honestly, is fine",
+              "computers are slow", "hey computer play steely dan", "computer"):
+    check(f"{_line!r} keeps its words",
+          wakemod.strip_name(_line) == _line, repr(wakemod.strip_name(_line)))
+
 # ⛔ THE TELEVISION DEFENCE. A window that stayed open for anything that spoke
 # would let a broadcast talk to the assistant all evening. It closes after a few
 # turns that never name it — a human says the name again now and then.
@@ -1103,6 +1125,13 @@ for _line, _want in (("to play Steely Dan.  What's your problem?", "Steely Dan")
     check(f"'{_line}' plays '{_want}'",
           _h is not None and _h.tool == "play_music" and
           _h.args == {"query": _want}, repr(_h))
+
+# The wake listener's whole path for the line it actually heard at 15:23 —
+# taken off the name, then matched. Before vibe 41 this was None.
+_h = intents.match(wakemod.strip_name("I'm a computer, play Steely Dan."))
+check("'I'm a computer, play Steely Dan.' heard hands-free plays 'Steely Dan'",
+      _h is not None and _h.tool == "play_music" and
+      _h.args == {"query": "Steely Dan"}, repr(_h))
 
 for _line in ("I used to play guitar. Tell me about chords.",
               "To play chess well, you need practice.",

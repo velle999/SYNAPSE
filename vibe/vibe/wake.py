@@ -158,19 +158,62 @@ def names_it(text: str) -> bool:
                for want in words_wanted)
 
 
+# ⛔ THE NAME IS NOT ALWAYS THE FIRST WORD WHISPER WRITES DOWN. Heard
+# 2026-11-30: "I'm a computer, play Steely Dan." and "the computer, open
+# TuxWire." — a greeting in front of the name, mangled, or the front of the
+# capture clipped. Only a name at the very start was taken off, so the request
+# reached the intents still wearing it, nothing claimed a line that did not
+# START with "play"/"open", and the model said "Understood" while nothing
+# played. A name is now also taken off after at most two words, when whisper
+# wrote the pause after it (a comma or a stop) — that pause is how a name said
+# TO it differs from one said ABOUT it, and "ask synapse about it" has none.
+_LEAD_MAX_WORDS = 2
+# …and never after these: "my computer, it keeps crashing" is about the
+# machine, and taking "my computer" off leaves the model a sentence with no
+# subject.
+_NOT_A_LEAD = frozenset({"my", "your", "our", "his", "her", "their", "its",
+                         "this", "that"})
+_PAUSE_RE = re.compile(r"\s*[,.:;!?—–-]")
+
+
+def _name_re() -> re.Pattern:
+    """Any wake word as whole words — "computers" is not "computer"."""
+    alts = sorted((r"\s+".join(map(re.escape, w.split())) for w in wake_words()),
+                  key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(alts) + r")\b", re.I)
+
+
 def strip_name(text: str) -> str:
-    """The line with the wake word taken off the front.
+    """The line with the name it was called by taken off the front.
 
     "synapse what is the time" is a question about the time, and leaving the
-    name in makes the model answer as though it had been asked about itself.
-    Only a LEADING name is removed — "ask synapse about it" is about Synapse.
+    name in makes the model answer as though it had been asked about itself —
+    and the desktop intents, which read the line from its first word, never see
+    the request at all. Only a name at the FRONT is removed (see _LEAD_MAX_WORDS
+    for what "front" allows): "ask synapse about it" is about Synapse.
     """
     t = (text or "").strip()
-    low = t.lower()
-    for w in wake_words():
-        if low.startswith(w):
-            rest = t[len(w):].lstrip(" ,.:;—-")
-            return rest or t
+    m = _name_re().search(t)
+    if m:
+        lead = re.findall(r"[a-z']+", t[:m.start()].lower())
+        rest = t[m.end():]
+        if not lead:
+            pass                                # "Synapse what is the time"
+        elif (len(lead) > _LEAD_MAX_WORDS or _NOT_A_LEAD.intersection(lead)
+              or not _PAUSE_RE.match(rest)):
+            return t
+        rest = rest.lstrip(" ,.:;!?—–-")
+        return rest or t
+    # A mishear that woke it (names_it's fuzzy first word — "Sinaps, what time
+    # is it") is the name too, but only with the pause after it: "computers"
+    # (.941) is also how "Computers are slow" begins, and that keeps its subject.
+    first = re.match(r"\s*([A-Za-z']+)", t)
+    if first and len(first.group(1)) >= _MIN_FUZZY_LEN and _PAUSE_RE.match(
+            t[first.end():]) and any(
+            difflib.SequenceMatcher(None, first.group(1).lower(), w).ratio()
+            >= _FUZZY_RATIO for w in wake_words()):
+        rest = t[first.end():].lstrip(" ,.:;!?—–-")
+        return rest or t
     return t
 
 
