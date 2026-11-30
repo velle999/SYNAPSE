@@ -161,6 +161,38 @@ jobs:
         # software device (see tests/smoke.sh). They arrive as wlroots deps
         # today; naming them here keeps that accident from becoming a red build.
 
+      # ⚠ ffmpeg 9.1's native AAC encoder re-encodes one frame for ever on an
+      # onset after silence (FFmpeg issue #25580; fixed on master 2026-11-10 by
+      # 2083d6053 "aacpsy: keep bands below the threshold in quiet uncoded" and
+      # 72844226e "aacenc: bound the frame re-encode loop", neither on
+      # release/9.1). synstudio's suite exports exactly that — the automation
+      # `shift` case, a clip placed 4 s in — and the encoder thread spun at 100%
+      # CPU until the step's time limit. Neither coder avoids it (nmr 4/24,
+      # twoloop 2/24 in a 24-case matrix; 9.0.2 0/24).
+      #
+      # Arch's 9.0.2-7 was rebuilt against the same libjxl 0.13, sndio 1.11 and
+      # libplacebo 7.387 that 9.1 needs, so it drops into this upgraded system.
+      # The hold is ONLY for the two releases known to hang: from 9.1-3 on this
+      # step does nothing, and if that release still hangs the synstudio step
+      # goes red again — which is what it should do.
+      - name: Hold ffmpeg at 9.0.2-7 while the repo's 9.1 hangs encoding AAC
+        run: |
+          set -e
+          v=$(LC_ALL=C pacman -Q ffmpeg | awk '{print $2}')
+          case "$v" in
+            2:9.1-1|2:9.1-2) ;;
+            *) echo "ffmpeg $v is not a release known to hang; no hold"; exit 0 ;;
+          esac
+          f=/tmp/ffmpeg-2:9.0.2-7-x86_64.pkg.tar.zst
+          u=https://archive.archlinux.org/packages/f/ffmpeg/ffmpeg-2%3A9.0.2-7-x86_64.pkg.tar.zst
+          curl -fsSL --retry 3 -o "$f" "$u"
+          curl -fsSL --retry 3 -o "$f.sig" "$u.sig"
+          echo "1cf057aec4f53f8fcbfd75091a3bbd808a5f3f6b365dfb6bb1c66ec880883be8  $f" | sha256sum -c -
+          pacman-key --verify "$f.sig" "$f"
+          pacman -U --noconfirm "$f"
+          LC_ALL=C pacman -Q ffmpeg
+          ffmpeg -hide_banner -version | head -1 | grep -F 'ffmpeg version n9.0.2'
+
       - uses: actions/checkout@v4
 
       # The llama.cpp release synapd is built against. synapse-llama/PKGBUILD's
