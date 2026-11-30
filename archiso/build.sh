@@ -1050,7 +1050,10 @@ build_package() {
 
 # Start from a clean repo so stale packages from a previous run can't
 # mask a failed build — pacstrap must see exactly what this run produced.
-rm -f "${LOCAL_REPO}"/*.pkg.tar.zst
+# The .sig files too: `pacman -Sw` below downloads one beside each
+# FROM_CACHYOS package, and without this every older one stayed here and
+# shipped in the ISO next to no package.
+rm -f "${LOCAL_REPO}"/*.pkg.tar.zst "${LOCAL_REPO}"/*.pkg.tar.zst.sig
 
 # --llama-only: the synapse-llama package for --gpu, staged, and nothing else.
 # Restoring a GPU build on a machine should not cost a full ISO build.
