@@ -173,7 +173,7 @@ msgstr "कमांड बार से भी उत्तर देता ह
 msgid "Appearance"
 msgstr "रूप-रंग"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "अनुप्रयोग"
 
@@ -193,15 +193,23 @@ msgstr "कोई कमांड माँगिए; उत्तर में 
 msgid "Assistant"
 msgstr "सहायक"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "सहायक ने सुन लिया है और उस पर काम कर रहा है"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "सहायक अपना नाम सुन रहा है — खोलने और रोकने के लिए क्लिक करें"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "सहायक जवाब दे रहा है"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "सहायक — पूछें, या बताएं कि क्या करना है"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "सहायक — बंद करने के लिए क्लिक करें"
 
@@ -414,7 +422,7 @@ msgstr "दस्तावेज़ और डाउनलोड: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "शुरू होने पर यह मार्गदर्शिका न दिखाएँ"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "हो गया"
 
@@ -438,7 +446,7 @@ msgstr ""
 msgid "Education"
 msgstr "शिक्षा"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "इक्वलाइज़र"
 
@@ -538,7 +546,7 @@ msgstr "खिड़कियाँ किस तरह सजती हैं"
 msgid "Idle, sleep, and what the lid does."
 msgstr "निष्क्रियता, निद्रा, और ढक्कन बंद करने पर क्या हो।"
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "इनपुट"
 
@@ -586,7 +594,7 @@ msgstr "गंदगी"
 msgid "MISTAKES"
 msgstr "गलतियाँ"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "मिक्सर"
 
@@ -687,7 +695,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "किसी पैकेज से नहीं है"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "कुछ नहीं चल रहा"
 
@@ -715,7 +723,7 @@ msgstr "cliamp में खोलें"
 msgid "Other"
 msgstr "अन्य"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "आउटपुट"
 
@@ -747,7 +755,7 @@ msgstr "पूरे नेटवर्क से पहुँच योग्�
 msgid "Reboot"
 msgstr "फिर से चालू करें"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "रिकॉर्ड हो रहा है"
 

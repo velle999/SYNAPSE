@@ -403,31 +403,10 @@ def _verb_key(argv) -> int:
 
 def _toast(summary: str, body: str = "", replace: str = "",
            timeout: int = 5000) -> str:
-    """Put a message on the desktop, and return the id it can be updated through.
-
-    ⛔ THE KEYBIND HAS NOWHERE TO PRINT. Super+Shift+V reaches `voice type`
-    through synui's spawn(), which is `/bin/sh -c` with stdout and stderr on
-    /dev/null. Every word this verb writes to the terminal — "heard nothing", a
-    missing wtype, the transcription itself — is discarded before anybody sees
-    it, and on a twelve-second listen with no indicator that is indistinguishable
-    from a key that does nothing. Which is exactly how it was reported.
-
-    An empty return is not a failure: a box with no notification daemon still
-    dictates, it just does it quietly. synui answers this itself (src/notif.c),
-    so on this desktop there is always one.
-    """
-    if not shutil.which("notify-send"):
-        return ""
-    argv = ["notify-send", "-a", "synui", "--print-id", "-t", str(timeout)]
-    if replace:
-        argv += ["--replace-id", replace]
-    argv += ["--", summary, body] if body else ["--", summary]
-    try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=5)
-        return r.stdout.strip()
-    except Exception:
-        # An indicator that could raise would take dictation down with it.
-        return ""
+    """Put a message on the desktop. The keybind has nowhere to print; see
+    vibe/notify.py, which the hands-free listener uses too."""
+    from vibe.notify import toast
+    return toast(summary, body, replace=replace, timeout=timeout)
 
 
 def _verb_voice(argv) -> int:
@@ -507,6 +486,52 @@ def _verb_voice(argv) -> int:
         # confirmation of what was typed, which is only true once it has been.
         _toast("Dictated", text, replace=nid, timeout=4000)
         return 0
+    if sub == "level":
+        # How loud the microphone is, measured the way the assistant hears it.
+        from vibe.voice import CLIP, dbfs, level_verdict
+        try:
+            secs = float(argv[1]) if len(argv) > 1 else 8.0
+        except ValueError:
+            print_error("vibe voice level [seconds]")
+            return 2
+        secs = max(1.0, min(secs, 120.0))
+        tty = sys.stdout.isatty()
+        st = {"loudest": 0.0, "speech": 0, "total": 0, "clipped": 0}
+        width = 40
+        lo = -60.0                  # the left edge of the bar, in dBFS
+
+        def col(db):
+            return max(0, min(width, round((db - lo) / -lo * width)))
+
+        def report(peak, speech):
+            st["total"] += 1
+            st["loudest"] = max(st["loudest"], peak)
+            st["speech"] += 1 if speech else 0
+            st["clipped"] += 1 if peak >= CLIP else 0
+            if not tty:
+                return
+            db = dbfs(peak)
+            fill = col(db)
+            # The bar is -60…0 dB; the tick at -6 is where loud starts.
+            cells = ["█" if i < fill else ("│" if i == col(-6.0) else "·")
+                     for i in range(width)]
+            sys.stdout.write("\r  %s %6.1f dB  %s " % (
+                "".join(cells), db, "speech " if speech else "       "))
+            sys.stdout.flush()
+
+        print(f"Speak normally for {secs:g} seconds…")
+        err = v.meter(secs, report)
+        if tty:
+            sys.stdout.write("\n")
+        if err:
+            print_error(err)
+            return 3
+        ok, said = level_verdict(st["loudest"], st["speech"], st["total"],
+                                 st["clipped"])
+        print(f"loudest {dbfs(st['loudest']):.1f} dB · speech in "
+              f"{st['speech']} of {st['total']} chunks · clipped {st['clipped']}")
+        print(said)
+        return 0 if ok else 1
     if sub == "stop":
         v.stop()
         return 0
@@ -514,7 +539,7 @@ def _verb_voice(argv) -> int:
         for k, val in v.status().items():
             print(f"{k}\t{val}")
         return 0
-    print_error(f"unknown: vibe voice {sub}  (say | listen | type | stop | status)")
+    print_error(f"unknown: vibe voice {sub}  (say | listen | type | level | stop | status)")
     return 2
 
 
@@ -533,20 +558,31 @@ def _verb_wake(argv) -> int:
 
     if sub == "run":
         # The service's own entry point: a server with no stdin, listening.
+        import signal
         from vibe.serve import Server, Wire
         srv = Server(Wire(sys.stderr))   # no protocol consumer; records are log
         srv.speaking = True              # nobody is looking at a window
-        srv.set_wake(True)
-        if srv._wake is None or not srv._wake.running:
-            print_error("could not start listening — see the log")
-            return 3
+        srv.headless = True              # …so nothing can confirm, and it toasts
+        # ⛔ SIGTERM IS HOW THIS STOPS (`vibe wake off` is systemctl stop), and
+        # Python's default for it is to die on the spot: no `finally`, so the
+        # bar and the control panel went on saying "listening" after the
+        # microphone had closed. Raised as an interrupt, the cleanup runs.
+        def _term(*_):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _term)
         try:
+            srv.set_wake(True)
+            if srv._wake is None or not srv._wake.running:
+                print_error("could not start listening — see the log")
+                return 3
             while srv._wake.running:
                 srv._wake._thread.join(timeout=3600)
         except KeyboardInterrupt:
             pass
         finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
             srv.set_wake(False)
+            srv._retire_state()
         return 0
 
     if sub in ("on", "off"):

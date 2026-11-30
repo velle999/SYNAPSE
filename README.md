@@ -539,8 +539,8 @@ subscription to `synguard`'s verdict feed and `synapd`'s activity.
 The status bar and the desktop widgets are a native [quickshell](https://quickshell.org/)
 shell — waybar was replaced in synui pkgrel 154, and the start button and menu
 moved into the bar shortly after. Right-clicking the bar's volume module opens a
-mixer drawn by the bar itself: output and input devices, and a slider per
-application.
+mixer drawn by the bar itself: output and input devices, a live level meter
+under each input, and a slider per application.
 
 **The dock** is the compositor's own, and it is configurable from its right-click
 menu or Control panel ▸ Desktop: which edge it lives on, how thick it is, how far

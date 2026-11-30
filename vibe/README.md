@@ -88,7 +88,8 @@ waiting.
 
 **It speaks and it listens.** The 🔊 button reads answers aloud; the 🎤 button
 takes one spoken line, shows you what it heard, and answers it. On the command
-line that is `vibe voice say …`, `vibe voice listen`, `vibe voice status`.
+line that is `vibe voice say …`, `vibe voice listen`, `vibe voice level`,
+`vibe voice status`.
 
 ⛔ Neither half is implemented here. chibi already ships a working voice stack —
 piper for speech, faster-whisper for hearing, both with their models — and it
@@ -116,10 +117,47 @@ While it is on **the bar says so**: the assistant button turns into a microphone
 in the warning colour. That is deliberate — the chat window can be closed or on
 another workspace, and a disclosure nobody is looking at is not one.
 
-A follow-up inside 22 seconds needs no name, and the window closes after four
-turns that never name it. That last part is the whole defence against a room
-with a television in it: a person says the name again now and then; a broadcast
-holding a conversation with itself never does. The design is chibi's.
+**It shows that it heard you.** When a line wakes it:
+
+- a short chime plays;
+- the assistant button stops showing the microphone: a blinking speech bubble
+  while it works on the answer, a speaker while it says it, then the microphone
+  again once it is listening;
+- with the chat window closed, a notification shows the words it heard, and the
+  answer replaces it.
+
+The microphone is closed while it answers, so it never hears itself. Nothing
+happening means it did not catch its name: say it again.
+
+```
+# ~/.config/synui/wake.state
+chime = off            # no sound
+chime = bell           # or any sound from the sound theme, or a file path
+```
+
+A follow-up inside 22 seconds of the answer needs no name, and the window closes
+after four turns that never name it. That last part is the whole defence against
+a room with a television in it: a person says the name again now and then; a
+broadcast holding a conversation with itself never does. The design is chibi's.
+
+Hands-free there is nobody at the screen to say yes, so anything that would ask
+first (running a command, writing a file, changing a setting) is not done. A
+notification names it; ask again in the chat window to allow it.
+
+**Checking your microphone.** `vibe voice level` listens for 8 seconds (or
+`vibe voice level 20`) through the same path the assistant uses, draws a live
+meter, and ends with what to do:
+
+| it says | meaning |
+|---|---|
+| good | your voice reads as speech, and the room between words as quiet |
+| too quiet | your voice never reached the level it listens for: turn the microphone up |
+| too loud | the signal clipped: turn the microphone down |
+| the room never reads as quiet | background sound (music from speakers, a fan) is loud enough to count as speech, so it cannot tell when you stop |
+| silent | nothing arrived: check the microphone is not muted and is the default input |
+
+The bar's mixer (right-click the volume module) shows a live meter under each
+input device while it is open, with the band a voice should reach marked.
 
 **The backend is switchable, including to a paid one.**
 

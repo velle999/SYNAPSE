@@ -204,7 +204,7 @@ msgstr "يجيب أيضاً من شريط الأوامر."
 msgid "Appearance"
 msgstr "المظهر"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "التطبيقات"
 
@@ -224,15 +224,23 @@ msgstr "اطلب أمراً؛ يجيبك بأمر يمكنك تنفيذه مبا
 msgid "Assistant"
 msgstr "المساعد"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "سمعك المساعد ويعمل على طلبك"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "المساعد ينصت لاسمه — انقر لفتحه وإيقافه"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "المساعد يجيب"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "المساعد — اسأل، أو قل ما تريد إنجازه"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "المساعد — انقر للإغلاق"
 
@@ -444,7 +452,7 @@ msgstr "التوثيق والتنزيلات: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "لا تعرض هذا الدليل عند البدء"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "تم"
 
@@ -468,7 +476,7 @@ msgstr ""
 msgid "Education"
 msgstr "التعليم"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "المعادل"
 
@@ -569,7 +577,7 @@ msgstr "كيف تُرتَّب النوافذ"
 msgid "Idle, sleep, and what the lid does."
 msgstr "الخمول والسكون وما يفعله إغلاق الغطاء."
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "الإدخال"
 
@@ -617,7 +625,7 @@ msgstr "فوضى"
 msgid "MISTAKES"
 msgstr "الأخطاء"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "المازج"
 
@@ -718,7 +726,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "ليس من حزمة"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "لا شيء قيد التشغيل"
 
@@ -746,7 +754,7 @@ msgstr "افتح في cliamp"
 msgid "Other"
 msgstr "أخرى"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "الإخراج"
 
@@ -778,7 +786,7 @@ msgstr "يمكن الوصول إليه من الشبكة كلها، على ال�
 msgid "Reboot"
 msgstr "أعد التشغيل"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "يسجّل"
 

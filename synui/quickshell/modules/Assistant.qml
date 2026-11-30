@@ -36,11 +36,39 @@ BarModule {
      * all. A file every bar watches says the same thing on all of them. */
     readonly property bool listening: assistantState.wake === "on"
 
-    icon: root.listening ? Icons.mic : Icons.assistant
-    iconColor: root.listening ? root.pal.red
-                              : (root.active ? root.pal.accent : root.pal.glyph)
-    active: chat.running || root.listening
-    tooltipText: root.listening
+    /* ⚠ AND IT SHOWS WHEN IT HEARD YOU. A spoken request can take twenty
+     * seconds to answer (a model loading, a song being looked up), and with the
+     * button unchanged that is indistinguishable from not having been heard.
+     * The engine writes `phase`: `working` from the moment a line is accepted,
+     * `speaking` while the answer is being said, `idle` otherwise. The
+     * microphone is closed for both, so the red microphone gives way to them;
+     * it comes back when the engine is listening again. */
+    readonly property bool working: assistantState.phase === "working"
+    readonly property bool speaking: assistantState.phase === "speaking"
+
+    // Recording.qml's blink: the timer flips the target and BarModule's
+    // colour animation carries the fade.
+    property bool blinkOn: true
+    Timer {
+        interval: 700
+        running: root.working
+        repeat: true
+        onTriggered: root.blinkOn = !root.blinkOn
+        onRunningChanged: if (!running) root.blinkOn = true
+    }
+
+    icon: root.speaking ? Icons.volHigh
+        : (root.working ? Icons.assistant
+        : (root.listening ? Icons.mic : Icons.assistant))
+    iconColor: (root.working && !root.blinkOn)
+        ? Qt.rgba(root.pal.accent.r, root.pal.accent.g, root.pal.accent.b, 0.3)
+        : ((root.working || root.speaking) ? root.pal.accent
+        : (root.listening ? root.pal.red
+        : (root.active ? root.pal.accent : root.pal.glyph)))
+    active: chat.running || root.listening || root.working || root.speaking
+    tooltipText: root.speaking ? I18n.tr("Assistant is answering")
+        : root.working ? I18n.tr("Assistant heard you and is working on it")
+        : root.listening
         ? I18n.tr("Assistant is LISTENING for its name — click to open it and stop")
         : (chat.running ? I18n.tr("Assistant — click to close")
                         : I18n.tr("Assistant — ask, or say what you want done"))
@@ -62,6 +90,7 @@ BarModule {
     QtObject {
         id: assistantState
         property string wake: "off"
+        property string phase: "idle"
     }
 
     FileView {
@@ -69,11 +98,18 @@ BarModule {
         watchChanges: true
         printErrors: false      // absent until the assistant has run once
         onFileChanged: reload()
+        // ⚠ The file also carries `wake.<pid>` and `phase.<pid>` lines, one
+        // pair per running vibe; the bare keys are the summary and the only
+        // thing read here. Each pattern wants `=` straight after the name, so
+        // a numbered line never matches.
         onLoaded: {
-            const m = this.text().match(/^\s*wake\s*=\s*(\S+)\s*$/m)
+            const t = this.text()
+            const m = t.match(/^\s*wake\s*=\s*(\S+)\s*$/m)
+            const p = t.match(/^\s*phase\s*=\s*(\S+)\s*$/m)
             assistantState.wake = m ? m[1] : "off"
+            assistantState.phase = p ? p[1] : "idle"
         }
-        onLoadFailed: assistantState.wake = "off"
+        onLoadFailed: { assistantState.wake = "off"; assistantState.phase = "idle" }
     }
 
     Process {

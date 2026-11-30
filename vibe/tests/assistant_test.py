@@ -1173,5 +1173,217 @@ finally:
     desktop.shutil.which = _real_which
 
 
+
+# ── 15. a spoken turn says it was heard, and who is listening ───────────────
+#
+# Hands-free, the answer can be twenty seconds away. Before this, nothing
+# happened in between: no sound, no bar change, no toast. And the bar's state
+# file had two writers that overwrote each other — a chat window opening or
+# closing wrote `wake = off` over the service's `wake = on`.
+print("\n── 15. heard, working, speaking ──")
+import re as _re
+import signal as _signal
+import subprocess as _sp2
+import tempfile as _tf2
+from vibe import notify as _notify, voice as _voice, wake as _wake
+
+_scfg = _tf2.mkdtemp()
+_old_xdg = os.environ.get("XDG_CONFIG_HOME")
+os.environ["XDG_CONFIG_HOME"] = _scfg
+importlib.reload(_sv)
+_statef = pathlib.Path(_scfg) / "synui" / "assistant.state"
+_bare = _re.compile(r"^\s*wake\s*=\s*(\S+)\s*$", _re.M)   # Assistant.qml's
+
+
+def _bare_wake():
+    m = _bare.findall(_statef.read_text())
+    return m
+
+
+_other = None
+try:
+    # Another vibe, alive, listening: a stand-in whose command line says vibe.
+    _other = _sp2.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                         "vibe-standin"])
+    _statef.parent.mkdir(parents=True, exist_ok=True)
+    _statef.write_text(f"wake = on\nwake.{_other.pid} = on\nwake.999999 = on\n")
+    _sv.Server(_sv.Wire(io.StringIO())).serve(io.StringIO("quit\n"))
+    check("a window opening and closing leaves the service's wake ON",
+          _bare_wake() == ["on"], _statef.read_text())
+    check("…and keeps the service's own line",
+          f"wake.{_other.pid} = on" in _statef.read_text())
+    check("…drops the line of a process that has gone",
+          "wake.999999" not in _statef.read_text(), _statef.read_text())
+    check("…and leaves no line of its own behind",
+          f".{os.getpid()} " not in _statef.read_text(), _statef.read_text())
+    check("the numbered lines are invisible to the bar's parser",
+          len(_bare_wake()) == 1)
+    _other.kill(); _other.wait()
+    _sv.Server(_sv.Wire(io.StringIO())).serve(io.StringIO("quit\n"))
+    check("once the service has gone, the next writer turns the bar off",
+          _bare_wake() == ["off"], _statef.read_text())
+
+    # The feedback itself, with the turn and the desktop stubbed.
+    _seen = []
+    _real_chime, _real_toast = _notify.chime, _notify.toast
+    _notify.chime = lambda snd="message": _seen.append(("chime", snd)) or True
+    _notify.toast = (lambda summary, body="", replace="", timeout=5000:
+                     _seen.append(("toast", summary, body, replace)) or "77")
+    _phases = []
+    try:
+        _e = _sv.Server(_sv.Wire(io.StringIO()))
+        _e.headless = True
+        _real_pub = _e._publish
+        _e._publish = lambda **f: (_phases.append(f.get("phase")), _real_pub(**f))
+
+        def _fake_turn(text):
+            _phases.append("turn:" + _bare_wake_phase())
+            _e._last_said = "It is four o'clock."
+
+        def _bare_wake_phase():
+            m = _re.search(r"^phase = (\S+)$", _statef.read_text(), _re.M)
+            return m.group(1) if m else "?"
+        _e._run_turn = _fake_turn
+        _e._wake_line("what time is it")
+        check("a heard line chimes", ("chime", "message") in _seen, repr(_seen))
+        check("…shows what was heard, with no window open",
+              any(t[0] == "toast" and t[2] == "what time is it" for t in _seen),
+              repr(_seen))
+        check("…the bar reads 'working' while the turn runs",
+              "turn:working" in _phases, repr(_phases))
+        check("…the answer replaces the toast",
+              ("toast", "Assistant", "It is four o'clock.", "77") in _seen,
+              repr(_seen))
+        check("…and the bar is idle afterwards", _bare_wake_phase() == "idle",
+              _statef.read_text())
+
+        # Still speaking: the turn is held open, and the bar says so.
+        _v = _voice.shared()
+        _until = time.monotonic() + 0.5
+        _real_busy = _v.busy
+        _v.busy = lambda: time.monotonic() < _until
+        _phases.clear()
+        t0 = time.monotonic()
+        _e._wake_line("tell me a joke")
+        _held = time.monotonic() - t0
+        _v.busy = _real_busy
+        check("the turn returns only once the answer has been said",
+              _held >= 0.5, f"{_held:.2f}s")
+        check("…and the bar said 'speaking' meanwhile", "speaking" in _phases,
+              repr(_phases))
+
+        # A window has no toast to show: it shows the line itself.
+        _seen.clear()
+        _w = _sv.Server(_sv.Wire(io.StringIO()))
+        _w._run_turn = lambda text: None
+        _w._wake_line("what time is it")
+        check("in a window it still chimes", ("chime", "message") in _seen)
+        check("…but does not toast", not any(t[0] == "toast" for t in _seen),
+              repr(_seen))
+
+        # Hands-free, nothing can confirm — so it is no, at once, and said.
+        _seen.clear()
+        t0 = time.monotonic()
+        _ok = _e._confirm("bash", {"command": "ps aux | grep -i johnny"})
+        check("hands-free, a confirmation is refused at once",
+              _ok is False and time.monotonic() - t0 < 1.0)
+        check("…and the desktop is told what was not done",
+              any(t[0] == "toast" and "ps aux | grep -i johnny" in t[2]
+                  for t in _seen), repr(_seen))
+
+        # A turn that fails says so out loud.
+        _spoken = []
+        _real_speak = _v.speak
+        _v.speak = lambda text: _spoken.append(text) or "piper"
+        _f = _sv.Server(_sv.Wire(io.StringIO()))
+        _f.speaking = True
+        _f.ensure_model = lambda: (setattr(_f, "_turn_error", "synapd is not running"),
+                                   False)[1]
+        _real_direct = _sv.modes.direct_allowed
+        _sv.modes.direct_allowed = lambda m: False
+        _real_kw = _sv.keywords.answer, _sv.keywords.classify
+        _sv.keywords.answer = lambda t: None
+        _sv.keywords.classify = lambda t: ""
+        try:
+            _f._run_turn("explain entropy to me")
+        finally:
+            _sv.modes.direct_allowed = _real_direct
+            _sv.keywords.answer, _sv.keywords.classify = _real_kw
+            _v.speak = _real_speak
+        check("a turn that failed speaks the failure",
+              _spoken == ["synapd is not running"], repr(_spoken))
+    finally:
+        _notify.chime, _notify.toast = _real_chime, _real_toast
+
+    # The chime is on unless wake.state says otherwise.
+    import vibe.config as _vcfg
+    importlib.reload(_vcfg)
+    _ws = _vcfg.KEY_DIR.parent / "wake.state"
+    _ws.parent.mkdir(parents=True, exist_ok=True)
+    _ws.unlink(missing_ok=True)
+    check("the chime is on by default", _wake.chime_sound() == "message")
+    _ws.write_text("words = synapse\nchime = off\n")
+    check("`chime = off` silences it", _wake.chime_sound() == "")
+    _ws.write_text("chime = bell\n")
+    check("…and any sound id picks it", _wake.chime_sound() == "bell")
+    _ws.write_text("words = synapse, jarvis\n")
+    check("words still read beside it", _wake.wake_words() == ("synapse", "jarvis"))
+    _ws.unlink()
+
+    # The follow-up window runs from the END of the answer.
+    g = _wake.Gate(window=22, cap=4)
+    check("a named line opens the window", g.accept("synapse play nirvana", now=1000))
+    g.rearm(now=1030)          # the turn took thirty seconds
+    check("…and a follow-up after a slow turn needs no name",
+          g.accept("and turn it up", now=1040))
+    check("…the television cap still counts",
+          g._unaddressed == 1)
+
+    # `vibe wake off` is a SIGTERM; the state must be cleared on the way out.
+    _child = _sp2.Popen([sys.executable, "-c", r"""
+import sys, time, os
+sys.path.insert(0, %r)
+import main
+from vibe import voice
+voice.Voice.status = lambda self: {"listen": "faster-whisper"}
+def _listen(self, seconds=20.0):
+    time.sleep(0.2)
+    return "", "heard nothing"
+voice.Voice.listen = _listen
+sys.exit(main._verb_wake(["run"]))
+""" % os.path.dirname(os.path.dirname(os.path.abspath(__file__)))],
+        stdout=_sp2.DEVNULL, stderr=_sp2.DEVNULL)
+    _t = time.monotonic() + 15
+    while time.monotonic() < _t and _bare_wake() != ["on"]:
+        time.sleep(0.1)
+    check("the service says it is listening", _bare_wake() == ["on"],
+          _statef.read_text())
+    _child.send_signal(_signal.SIGTERM)
+    _rc = _child.wait(timeout=15)
+    check("…and stopping it with SIGTERM exits cleanly", _rc == 0, str(_rc))
+    check("…and turns the bar off", _bare_wake() == ["off"], _statef.read_text())
+    check("…and takes its line out", f"wake.{_child.pid}" not in _statef.read_text(),
+          _statef.read_text())
+finally:
+    if _other and _other.poll() is None:
+        _other.kill()
+    if _old_xdg is None:
+        os.environ.pop("XDG_CONFIG_HOME", None)
+    else:
+        os.environ["XDG_CONFIG_HOME"] = _old_xdg
+    importlib.reload(_sv)
+
+# The level check's verdicts, without a microphone.
+lv = _voice.level_verdict
+check("clipping is the first verdict", "too loud" in lv(1.0, 50, 100, 3)[1])
+check("a room that is all speech is a fault, not a pass",
+      lv(0.3, 95, 100, 0)[0] is False and "never reads as quiet" in lv(0.3, 95, 100, 0)[1])
+check("no sound at all names the mute and the default input",
+      "silent" in lv(0.0001, 0, 100, 0)[1])
+check("a voice under the threshold is too quiet", "too quiet" in lv(0.05, 0, 100, 0)[1])
+check("speech, with quiet between, is good", lv(0.4, 30, 100, 0) == (True,
+      "good: the assistant hears you as speech"))
+
+
 print(f"\n{npass} passed, {nfail} failed")
 sys.exit(1 if nfail else 0)

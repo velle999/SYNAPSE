@@ -4077,7 +4077,24 @@ pkgver=0.1.0
 #   which never sees it. HEAD fails the first; with the default bind but no
 #   escape the second fails; the fix 7/7, three runs. Full suite, sandboxed:
 #   189 ok, 2 red (x11_dialog_float, x11_or_move: sandbox only, as every run).
-pkgrel=649
+# 650: THE ASSISTANT BUTTON SAYS IT HEARD YOU, AND THE MIXER HAS MIC METERS.
+#   Assistant.qml reads `phase` from assistant.state (vibe 38): `working` is the
+#   speech bubble blinking in the accent, `speaking` a speaker, each with its
+#   own tooltip (2 strings, 13 catalogs); the red microphone returns when vibe
+#   listens again. Only the bare keys are read: vibe 38 also writes a
+#   `wake.<pid>`/`phase.<pid>` pair per process.
+#   Mixer: every Input device row has a live level meter under its slider
+#   (PwNodePeakMonitor; -60..0 dB, the -24..-6 dB band for a voice marked, a
+#   1.5 s peak hold with a dB readout). ⛔ It is a capture stream on the
+#   microphone, so it runs only while the mixer is visible, and that stream
+#   (node `quickshell`) is left out of the mixer's Recording list. Rows with no
+#   meter keep their 34 px layout.
+#   tests/assistant_state.sh, 6 static checks with the patterns pulled from
+#   Assistant.qml and run: all 6 fail against 649. Probed in offscreen
+#   quickshell with a tone into the ALSA loopback: -10.5 dB read for a -10 dB
+#   tone. qmllint: nothing new. i18n_bar, i18n_bar_runtime, popup_hover_dismiss,
+#   qs_module, assistant_state green.
+pkgrel=650
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

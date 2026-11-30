@@ -183,7 +183,7 @@ msgstr "Отвечает и из командной строки."
 msgid "Appearance"
 msgstr "Оформление"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "Приложения"
 
@@ -203,15 +203,23 @@ msgstr "Попросите команду — в ответ придёт та, �
 msgid "Assistant"
 msgstr "Помощник"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "Помощник услышал вас и работает над этим"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "Помощник СЛУШАЕТ своё имя — нажмите, чтобы открыть и остановить"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "Помощник отвечает"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "Помощник — спросите или скажите, что нужно сделать"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "Помощник — нажмите, чтобы закрыть"
 
@@ -427,7 +435,7 @@ msgstr "Документация и загрузки: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "Не показывать это руководство при запуске"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "Готово"
 
@@ -453,7 +461,7 @@ msgstr ""
 msgid "Education"
 msgstr "Образование"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "Эквалайзер"
 
@@ -555,7 +563,7 @@ msgstr "Как расставлены окна"
 msgid "Idle, sleep, and what the lid does."
 msgstr "Простой, сон и что делает крышка."
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "Ввод"
 
@@ -603,7 +611,7 @@ msgstr "ГРЯЗЬ"
 msgid "MISTAKES"
 msgstr "ОШИБКИ"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "МИКШЕР"
 
@@ -705,7 +713,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "Не из пакета"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "Ничего не воспроизводится"
 
@@ -733,7 +741,7 @@ msgstr "Открыть в cliamp"
 msgid "Other"
 msgstr "Прочее"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "Выход"
 
@@ -765,7 +773,7 @@ msgstr "Доступен из всей сети, на порту %1"
 msgid "Reboot"
 msgstr "Перезагрузить"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "Запись"
 

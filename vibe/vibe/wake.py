@@ -91,20 +91,50 @@ _MIN_FUZZY_LEN = 6
 _FUZZY_RATIO = 0.75
 
 
-def wake_words() -> tuple:
-    """The names it answers to, from wake.state if it says."""
+def _setting(key: str) -> str | None:
+    """One `key = value` line from ~/.config/synui/wake.state, or None."""
     try:
         import vibe.config as cfg
         path = cfg.KEY_DIR.parent / "wake.state"
+        got = None
         for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("words"):
-                _, _, v = line.partition("=")
-                got = tuple(w.strip().lower() for w in v.split(",") if w.strip())
-                if got:
-                    return got
+            k, sep, v = line.partition("=")
+            if sep and k.strip() == key:
+                got = v.strip()     # the last one wins, as in every .state file
+        return got
     except Exception:
-        pass
+        return None
+
+
+def wake_words() -> tuple:
+    """The names it answers to, from wake.state if it says."""
+    v = _setting("words")
+    if v:
+        got = tuple(w.strip().lower() for w in v.split(",") if w.strip())
+        if got:
+            return got
     return _DEFAULT_WAKE_WORDS
+
+
+def chime_sound() -> str:
+    """The sound that says a line was heard, or "" for none.
+
+    ⚠ ON UNLESS wake.state SAYS OTHERWISE. A spoken request is made by somebody
+    who is not looking at the screen, and the answer can be twenty seconds away
+    (a model loading, a song being looked up). Without a sound there is no way
+    to tell "it is working on it" from "it did not hear me".
+
+        chime = off             no sound
+        chime = bell            any XDG sound id
+        chime = /path/to.oga    or a file
+    """
+    from vibe.notify import DEFAULT_CHIME
+    v = (_setting("chime") or "").strip()
+    if v.lower() in ("off", "no", "false", "0", "none"):
+        return ""
+    if not v or v.lower() in ("on", "yes", "true", "1", "default"):
+        return DEFAULT_CHIME
+    return v
 
 
 # Kept as a name because the tests and the docstrings above reference it.
@@ -175,6 +205,19 @@ class Gate:
             return True
         return False
 
+    def rearm(self, now: float | None = None):
+        """Start the follow-up window again from now, if a turn left it open.
+
+        ⚠ THE WINDOW IS FOR THE PERSON, SO IT RUNS FROM THE END OF THE ANSWER.
+        accept() opens it when the line is heard, and a turn that took twenty
+        seconds (a model loading, a song being looked up) used the whole window
+        up before the answer was even spoken; the follow-up then needed the name
+        again. The streak is untouched, so the television cap still counts.
+        """
+        now = time.time() if now is None else now
+        if self._open_until > 0.0:
+            self._open_until = max(self._open_until, now + self.window)
+
     def close(self):
         self._open_until = 0.0
         self._unaddressed = 0
@@ -234,6 +277,10 @@ class Listener:
                     continue
                 if not self.gate.accept(text):
                     continue
+                # ⚠ on_line RETURNS ONCE THE ANSWER HAS BEEN SAID (serve.py
+                # waits for the voice), so the microphone is closed for the
+                # whole turn and never hears the assistant's own answer.
                 self.on_line(strip_name(text))
+                self.gate.rearm()
         finally:
             self.on_state("wake", "off")

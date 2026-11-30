@@ -167,7 +167,7 @@ msgstr ""
 msgid "Appearance"
 msgstr ""
 
-#: components/Mixer.qml:348
+#: components/Mixer.qml:355
 #: welcome/pages.js:105
 msgid "Applications"
 msgstr ""
@@ -188,15 +188,23 @@ msgstr ""
 msgid "Assistant"
 msgstr ""
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr ""
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr ""
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr ""
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr ""
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr ""
 
@@ -402,7 +410,7 @@ msgid "Don't show this guide at startup"
 msgstr ""
 
 #: components/BarMenu.qml:357
-#: components/Mixer.qml:224
+#: components/Mixer.qml:229
 #: welcome/Guide.qml:488
 msgid "Done"
 msgstr ""
@@ -423,7 +431,7 @@ msgstr ""
 msgid "Education"
 msgstr ""
 
-#: components/Mixer.qml:298
+#: components/Mixer.qml:303
 #: components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr ""
@@ -526,7 +534,7 @@ msgid "Idle, sleep, and what the lid does."
 msgstr ""
 
 #: StartMenu.qml:630
-#: components/Mixer.qml:323
+#: components/Mixer.qml:328
 msgid "Input"
 msgstr ""
 
@@ -577,7 +585,7 @@ msgstr ""
 msgid "MISTAKES"
 msgstr ""
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr ""
 
@@ -670,7 +678,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr ""
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr ""
 
@@ -694,7 +702,7 @@ msgstr ""
 msgid "Other"
 msgstr ""
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr ""
 
@@ -726,7 +734,7 @@ msgstr ""
 msgid "Reboot"
 msgstr ""
 
-#: components/Mixer.qml:382
+#: components/Mixer.qml:389
 #: modules/Recording.qml:122
 msgid "Recording"
 msgstr ""

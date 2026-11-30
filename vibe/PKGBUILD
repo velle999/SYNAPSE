@@ -18,7 +18,37 @@ pkgver=0.1.0
 #   gets it through the same matcher. Runs without asking, as every launcher
 #   does. assistant_test: 30 new assertions incl. the turn end to end with no
 #   model built.
-pkgrel=37
+# 38: A SPOKEN REQUEST SAYS IT WAS HEARD, AND HANDS-FREE NO LONGER GOES DEAF.
+#   A line that wakes it plays a short chime (the XDG `message` sound; `chime =
+#   off|<sound id>|<path>` in wake.state), sets `phase = working` in
+#   assistant.state for the bar, and with no window open puts up a toast with
+#   the words it heard, replaced by the answer. The turn returns only once the
+#   answer has been SAID (`phase = speaking` meanwhile; Voice.busy() covers
+#   piper and espeak-ng), so the mic is closed while it talks, and the
+#   follow-up window runs from the end of the answer (Gate.rearm), not from
+#   when the line was heard. A turn that ends on an error speaks the error.
+#   ⛔ HANDS-FREE, A CONFIRMATION IS NO, AT ONCE. `vibe wake run` has no window
+#   and no stdin, so _confirm waited out its 300 s timeout ON THE LISTENER'S
+#   THREAD: a sentence containing "computer" became an agent turn that asked
+#   for bash three times running, the service deaf for over fifteen minutes. It
+#   now refuses at once with a toast naming the command, and the model is told
+#   nobody could be asked (VibeModel.declined_by), not "user declined".
+#   ⛔ assistant.state HAS ONE LINE PAIR PER PROCESS: `wake.<pid>`/`phase.<pid>`
+#   and a bare `wake`/`phase` summary (on while any listener is), written under
+#   a flock; gone pids are pruned. A chat window opening or closing wrote `wake =
+#   off` over the listening service, so the bar dropped its mic and the control
+#   panel read Off (pressing it ran `vibe wake on`). And SIGTERM — `vibe wake
+#   off` — killed `wake run` with no cleanup, leaving `wake = on`; it unwinds now
+#   and retires its lines. None of the three readers' parsers matches a
+#   numbered line (Assistant.qml, ctlpanel.c, syn-settings speech.c).
+#   `vibe voice level [s]`: a terminal meter through the engine's own capture
+#   path, DC correction and silence threshold (no model loaded), ending in a
+#   verdict: clipping, a room that never reads as quiet, silent, too quiet, good.
+#   notify.py holds toast() (moved from main.py) and chime().
+#   assistant_test +34 (section 15). Against HEAD the state and feedback checks
+#   fail and the rest cannot run; HEAD's `wake run` left `wake = on` after
+#   SIGTERM (rc 143). All seven suites green.
+pkgrel=38
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

@@ -2489,6 +2489,17 @@ test('popup_hover_dismiss', popup_hover_dismiss,
      args    : [meson.current_source_dir() / 'quickshell'],
      timeout : 30)
 
+# `assistant_state`: the bar reads the bare `wake`/`phase` of assistant.state
+# and never the `wake.<pid>`/`phase.<pid>` lines vibe keeps one per process
+# (before vibe 38 a chat window closing wrote `wake = off` over the listening
+# service). And the mixer's input meters, each a capture stream on the
+# microphone, run only while the mixer is open and are not listed in it.
+# Static; the patterns are run, not copied.
+assistant_state = find_program('tests/assistant_state.sh')
+test('assistant_state', assistant_state,
+     args    : [meson.current_source_dir() / 'quickshell'],
+     timeout : 30)
+
 # `bar_enabled`: turning the bar off turns off THE BAR. It used to be a
 # `pkill -x quickshell`, and that process is also every desktop widget, the OSD,
 # the start menu, the mixer and the notes — so the switch cleared the desktop.

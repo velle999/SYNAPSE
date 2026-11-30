@@ -98,6 +98,7 @@ class Voice:
         self._out_tried = False
         self._in_tried = False
         self._espeak_pid = None
+        self._espeak = None         # its Popen, so busy() can ask after it
         self._lock = threading.Lock()
 
     # ── speaking ────────────────────────────────────────────────────────
@@ -139,6 +140,7 @@ class Voice:
                                  stdin=subprocess.DEVNULL,
                                  start_new_session=True)
             self._espeak_pid = p.pid
+            self._espeak = p
             return "espeak-ng"
         return ""
 
@@ -156,6 +158,24 @@ class Voice:
             except OSError:
                 pass
             self._espeak_pid = None
+            self._espeak = None
+
+    def busy(self) -> bool:
+        """Is something still being said, by either engine?
+
+        The hands-free listener asks before it listens again. A microphone
+        opened while the answer is still coming out of the speakers hears the
+        answer, and inside the follow-up window that is a line it would take as
+        the next request.
+        """
+        out = self._out
+        try:
+            if out is not None and out.busy:
+                return True
+        except Exception:
+            pass
+        p = self._espeak
+        return p is not None and p.poll() is None
 
     def wait(self, timeout: float = 120.0) -> None:
         """Block until what was queued has actually been said.
@@ -278,6 +298,70 @@ class Voice:
                 except Exception:
                     pass
 
+    def meter(self, seconds: float, report) -> str:
+        """Measure the microphone the way listen() hears it, for `vibe voice level`.
+
+        Calls report(peak, speech) for every chunk the recorder delivers (64 ms
+        at the engine's rate): `peak` is the chunk's loudest sample as a
+        fraction of full scale, and `speech` is whether the engine's own test —
+        mean |amplitude| over its silence threshold — counts the chunk as
+        somebody talking. Returns "" or a sentence saying why it could not.
+
+        ⚠ THE ENGINE'S CAPTURE PATH, NOT A SECOND ONE. Same recorder command,
+        same device (ALSA's `pipewire` PCM), same DC correction, same threshold
+        — so "the assistant would hear this" is the engine's answer and not an
+        estimate of it. A meter that read the device some other way would pass
+        a ThinkPad mic whose DC offset the engine sees as constant speech.
+
+        ⚠ NO MODEL IS LOADED. Only the capture half of the engine is imported;
+        whisper is not needed to measure a level, and loading it costs seconds.
+        """
+        if not engine_available():
+            return self.why_deaf()
+        try:
+            _add_engine_path()
+            with _quiet():
+                import numpy as np
+                import voice_input as vi
+                cmd, _name = vi._build_capture_cmd()
+                read = vi.VoiceInput._read_chunk     # touches only the recorder
+                threshold = float(vi.SILENCE_THRESHOLD)
+                per_second = vi.RATE / vi.CHUNK
+                recorder = vi._Recorder
+        except Exception as e:
+            return f"the speech engine has no capture path to measure ({e})"
+        if cmd is None:
+            return ("no audio recorder found — install alsa-utils (arecord) "
+                    "or pipewire (pw-record)")
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, bufsize=0)
+        except OSError as e:
+            return f"the microphone could not be opened: {e}"
+        rec = recorder(proc)
+        # ⚠ THE FIRST 200 ms ARE THROWN AWAY. Some microphones open with a click
+        # to full scale (the ThinkPad's DMIC: 0.7 ms at -32768), and a level
+        # check that kept it would report every one of them as clipping.
+        skip = max(1, round(0.2 * per_second))
+        try:
+            for i in range(skip + max(1, round(seconds * per_second))):
+                with _quiet():
+                    a = read(None, rec)
+                if a is None:
+                    return "the microphone stopped sending audio"
+                if i < skip:
+                    continue
+                mag = np.abs(a.astype(np.int32))
+                report(float(mag.max()) / 32768.0, float(mag.mean()) > threshold)
+        finally:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                proc.kill()
+        return ""
+
     # ── what this box can do ────────────────────────────────────────────
     def status(self) -> dict:
         return {
@@ -293,6 +377,49 @@ class Voice:
         # loading piper to answer whether piper is there would cost the second
         # this is trying to report on.
         return os.path.exists(os.path.join(_ENGINE, "voice_output.py"))
+
+
+def dbfs(peak: float) -> float:
+    """A fraction of full scale, in dB; -inf is floored at -96."""
+    import math
+    return 20.0 * math.log10(peak) if peak > 0.0000158 else -96.0
+
+
+# What `vibe voice level` calls clipping: a sample within 0.2 dB of full scale.
+CLIP = 0.977
+
+
+def level_verdict(loudest: float, speech: int, total: int, clipped: int) -> tuple[bool, str]:
+    """Judge a level check. (fine, one sentence saying what to do).
+
+    `loudest` is the highest peak seen (fraction of full scale), `speech` how
+    many of `total` chunks the engine counted as somebody talking, `clipped`
+    how many reached CLIP.
+
+    ⚠ THE ORDER IS THE DIAGNOSIS. Clipping first, because a mic that clips also
+    passes every other test. Then a room that never goes quiet, because that
+    one also "passes": every chunk reads as speech, so the engine never hears
+    the end of a sentence and dictation times out — the failure a DC offset
+    caused on the ThinkPad. Only then too quiet.
+    """
+    if total <= 0:
+        return False, "no audio arrived from the microphone"
+    if clipped:
+        return False, ("too loud: it clipped %d time%s. Turn the microphone "
+                       "down until the loudest word stays under -3 dB"
+                       % (clipped, "" if clipped == 1 else "s"))
+    if speech >= 0.9 * total and total >= 16:
+        return False, ("the room never reads as quiet: %d%% of it counted as "
+                       "speech, so the assistant cannot tell when you stop. "
+                       "Turn the microphone down, or move it away from the noise"
+                       % round(100.0 * speech / total))
+    if speech == 0:
+        if dbfs(loudest) < -60:
+            return False, ("silent: nothing reached the microphone. Check it is "
+                           "not muted and is the default input (the mixer's Input)")
+        return False, ("too quiet: your voice never reached the level the "
+                       "assistant listens for. Turn the microphone up")
+    return True, "good: the assistant hears you as speech"
 
 
 _shared = None

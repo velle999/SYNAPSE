@@ -176,7 +176,7 @@ msgstr "Antwoordt ook vanuit de opdrachtbalk."
 msgid "Appearance"
 msgstr "Weergave"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "Toepassingen"
 
@@ -196,15 +196,23 @@ msgstr "Vraag om een opdracht; je krijgt er een die je kunt uitvoeren."
 msgid "Assistant"
 msgstr "Assistent"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "Assistent heeft je gehoord en is ermee bezig"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "De assistent LUISTERT naar zijn naam — klik om te openen en te stoppen"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "Assistent antwoordt"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "Assistent — vraag iets, of zeg wat er moet gebeuren"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "Assistent — klik om te sluiten"
 
@@ -418,7 +426,7 @@ msgstr "Documentatie en downloads: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "Deze gids niet meer tonen bij het opstarten"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "Klaar"
 
@@ -443,7 +451,7 @@ msgstr ""
 msgid "Education"
 msgstr "Onderwijs"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "Equalizer"
 
@@ -543,7 +551,7 @@ msgstr "Hoe de vensters geschikt worden"
 msgid "Idle, sleep, and what the lid does."
 msgstr "Inactiviteit, slaapstand, en wat het deksel doet."
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "Invoer"
 
@@ -591,7 +599,7 @@ msgstr "ROMMEL"
 msgid "MISTAKES"
 msgstr "FOUTEN"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "MIXER"
 
@@ -692,7 +700,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "Niet uit een pakket"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "Er speelt niets"
 
@@ -720,7 +728,7 @@ msgstr "Openen in cliamp"
 msgid "Other"
 msgstr "Overig"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "Uitvoer"
 
@@ -752,7 +760,7 @@ msgstr "Bereikbaar vanaf het hele netwerk, op poort %1"
 msgid "Reboot"
 msgstr "Opnieuw opstarten"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "Opnemen"
 

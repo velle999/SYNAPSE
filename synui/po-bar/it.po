@@ -176,7 +176,7 @@ msgstr "Risponde anche dalla barra dei comandi."
 msgid "Appearance"
 msgstr "Aspetto"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "Applicazioni"
 
@@ -196,15 +196,23 @@ msgstr "Chiedi un comando; risponde con uno che puoi eseguire."
 msgid "Assistant"
 msgstr "Assistente"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "L'assistente ti ha sentito e ci sta lavorando"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "L'assistente ASCOLTA il proprio nome — clicca per aprirlo e fermarlo"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "L'assistente sta rispondendo"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "Assistente — chiedi, o di' cosa vuoi fare"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "Assistente — clicca per chiudere"
 
@@ -419,7 +427,7 @@ msgstr "Documentazione e download: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "Non mostrare più questa guida all'avvio"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "Fatto"
 
@@ -445,7 +453,7 @@ msgstr ""
 msgid "Education"
 msgstr "Istruzione"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "Equalizzatore"
 
@@ -546,7 +554,7 @@ msgstr "Come vengono disposte le finestre"
 msgid "Idle, sleep, and what the lid does."
 msgstr "Inattività, sospensione e cosa fa il coperchio."
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "Ingresso"
 
@@ -594,7 +602,7 @@ msgstr "SPORCO"
 msgid "MISTAKES"
 msgstr "ERRORI"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "MIXER"
 
@@ -696,7 +704,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "Non proviene da un pacchetto"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "Non è in riproduzione nulla"
 
@@ -724,7 +732,7 @@ msgstr "Apri in cliamp"
 msgid "Other"
 msgstr "Altro"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "Uscita"
 
@@ -756,7 +764,7 @@ msgstr "Raggiungibile da tutta la rete, sulla porta %1"
 msgid "Reboot"
 msgstr "Riavvia"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "Registrazione"
 

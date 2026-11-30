@@ -61,15 +61,18 @@ SPDX-License-Identifier: GPL-2.0-or-later
 import itertools
 import json
 import contextlib
+import fcntl
 import io
 import os
+import re
 import sys
 import threading
+import time
 from pathlib import Path
 
 import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
-from vibe import companion_cli, personas
+from vibe import companion_cli, notify, personas
 from vibe import productivity as P
 
 
@@ -142,6 +145,30 @@ class Wire:
             self._out.flush()
 
 
+def _brief(v, n: int = 160) -> str:
+    """A one-line, bounded version of a tool's arguments or an answer."""
+    if isinstance(v, dict):
+        # A bash call's command is the part a person recognises.
+        v = v.get("command") or v.get("path") or json.dumps(v, ensure_ascii=False)
+    t = " ".join(str(v).split())
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def _vibe_alive(pid: int) -> bool:
+    """Is `pid` a running vibe? A recycled pid is not."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return b"vibe" in f.read()
+    except OSError:
+        return True
+
+
 # ── the engine ──────────────────────────────────────────────────────────────
 
 class Server:
@@ -159,6 +186,12 @@ class Server:
         self._said = ""                 # what has already been spoken this turn
         self._wake = None
         self._facts = {}
+        # ⚠ NO WINDOW AND NO STDIN: `vibe wake run`, the hands-free service.
+        # Nothing can answer a confirmation, and nobody is reading the wire,
+        # so a spoken turn reports itself on the desktop instead.
+        self.headless = False
+        self._turn_error = ""           # the A record a turn ended on, if any
+        self._last_said = ""            # what the last turn said, for its toast
 
     # ── state ───────────────────────────────────────────────────────────
     def emit_state(self):
@@ -302,7 +335,11 @@ class Server:
             self.model = VibeModel(verbose=False)
             self.model.confirm_tool = self._confirm
             self.model.mode = self.mode
+            if self.headless:
+                self.model.declined_by = ("this was a spoken request, and "
+                                          "there is no window to ask the user")
         except Exception as e:
+            self._turn_error = str(e)
             self.wire.rec("A", str(e))
             return False
         self.emit_state()
@@ -311,6 +348,18 @@ class Server:
     # ── the confirmation gate ───────────────────────────────────────────
     def _confirm(self, name: str, args: dict) -> bool:
         """Ask the window, and wait. Called on the turn's thread."""
+        if self.headless:
+            # ⛔ NOBODY CAN SAY YES, SO IT IS NO, AT ONCE. The service has no
+            # window and reads no stdin, so the wait below could only ever end
+            # in its five-minute timeout — and the listener is the thread that
+            # waits, so the assistant was deaf for those five minutes. A
+            # sentence that merely contained "computer" was enough to start it.
+            # The refusal is said on the desktop because the model's answer is
+            # not the place to learn that something was not done.
+            notify.toast("Not done: it needs your OK",
+                         f"{name}: {_brief(args)}\nAsk in the assistant window "
+                         f"to allow it.", timeout=15000)
+            return False
         cid = f"c{next(self._ids)}"
         ev = threading.Event()
         slot = {"event": ev, "allow": False}
@@ -407,6 +456,8 @@ class Server:
 
     def _run_turn(self, text: str):
         serial = next(self._serial)
+        self._turn_error = ""
+        self._last_said = ""
         if self._slash(text):
             return
         self.wire.rec("U", text)
@@ -473,17 +524,24 @@ class Server:
                     self.wire.rec("T", piece)
                     self._said += piece
         except Exception as e:
-            self.wire.rec("A", f"{type(e).__name__}: {e}")
+            self._turn_error = f"{type(e).__name__}: {e}"
+            self.wire.rec("A", self._turn_error)
         finally:
             # ⚠ SPOKEN AT THE END, NOT PER TOKEN. The reply arrives in
             # twenty-character chunks and a sentence handed to piper in
             # twenty-character pieces is twenty overlapping utterances. The
             # whole answer, once, when there is one.
-            if self.speaking and self._said.strip():
+            #
+            # ⚠ AND A FAILURE IS AN ANSWER. A turn that ended on an A record
+            # (no model, a backend that is down) used to say nothing at all, and
+            # to somebody talking to the room that is the same as not hearing.
+            spoken = self._said.strip() or self._turn_error
+            if self.speaking and spoken:
                 try:
-                    voicemod.shared().speak(self._said)
+                    voicemod.shared().speak(spoken)
                 except Exception:
                     pass
+            self._last_said = self._said
             self._said = ""
             # ⚠ ONCE A TURN, NOT PER TOOL CALL. The model has its own companion
             # tools, so any turn may have added a task or ticked a habit — and
@@ -622,15 +680,73 @@ class Server:
     _STATE = (Path(os.environ.get("XDG_CONFIG_HOME") or
                    (Path.home() / ".config")) / "synui" / "assistant.state")
 
+    # ⛔ ONE FILE, MORE THAN ONE WRITER. The hands-free service (`vibe wake
+    # run`) and every open chat window (`vibe serve`) are separate processes,
+    # and each used to write the whole file. A window that opened or closed
+    # wrote `wake = off` over the service's `wake = on`: the bar dropped its
+    # microphone and the control panel said Off (so pressing it ran `vibe wake
+    # on`, and the service could not be turned off from there) while the
+    # service went on listening.
+    #
+    # So each process keeps its own lines, `wake.<pid>` and `phase.<pid>`, and
+    # the bare `wake` and `phase` the readers take are worked out from all of
+    # them: `wake` is on while ANY listener is. A writer drops the lines of a
+    # process that has gone, which is what clears a window that crashed.
+    #
+    # ⚠ The per-process keys cannot be mistaken for the bare ones by any of the
+    # three readers — Assistant.qml's regex, ctlpanel.c's sscanf and
+    # syn-settings' state_get() each want `=` straight after the name, and find
+    # a `.`.
+    _OWNED = re.compile(r"^\s*(wake|phase)\.(\d+)\s*=\s*(\S*)\s*$")
+    # The bar shows the busiest: an answer being spoken over one being worked on.
+    _PHASES = ("idle", "working", "speaking")
+
     def _publish(self, **facts):
+        self._facts.update(facts)
+        self._write_state(retire=False)
+
+    def _retire_state(self):
+        """Take this process's lines out. Called on the way out."""
+        self._write_state(retire=True)
+
+    def _write_state(self, retire: bool):
         try:
             self._STATE.parent.mkdir(parents=True, exist_ok=True)
-            self._facts.update(facts)
-            body = "".join(f"{k} = {v}\n" for k, v in sorted(self._facts.items()))
-            tmp = self._STATE.with_suffix(".tmp")
-            tmp.write_text("# Written by `vibe serve`. The bar reads it.\n" + body,
-                           encoding="utf-8")
-            os.replace(tmp, self._STATE)
+            lock = self._STATE.parent / ".assistant.state.lock"
+            with open(lock, "a") as lf:
+                # Two writers doing read-modify-write would each drop the
+                # other's line now and then; the lock makes it never.
+                fcntl.flock(lf, fcntl.LOCK_EX)
+                owners = {}
+                try:
+                    for line in self._STATE.read_text(encoding="utf-8").splitlines():
+                        m = self._OWNED.match(line)
+                        if m:
+                            owners.setdefault(int(m.group(2)), {})[m.group(1)] = m.group(3)
+                except OSError:
+                    pass
+                me = os.getpid()
+                owners = {pid: f for pid, f in owners.items()
+                          if pid != me and _vibe_alive(pid)}
+                if not retire:
+                    owners[me] = {k: str(v) for k, v in self._facts.items()
+                                  if k in ("wake", "phase")}
+                wake = "on" if any(f.get("wake") == "on"
+                                   for f in owners.values()) else "off"
+                rank = max((self._PHASES.index(f.get("phase", "idle"))
+                            if f.get("phase", "idle") in self._PHASES else 0
+                            for f in owners.values()), default=0)
+                body = ["# Written by vibe. The bar and the control panel read "
+                        "`wake` and `phase`;",
+                        "# the numbered lines are each running vibe's own.",
+                        f"wake = {wake}",
+                        f"phase = {self._PHASES[rank]}"]
+                for pid in sorted(owners):
+                    for k in sorted(owners[pid]):
+                        body.append(f"{k}.{pid} = {owners[pid][k]}")
+                tmp = self._STATE.with_suffix(".tmp")
+                tmp.write_text("\n".join(body) + "\n", encoding="utf-8")
+                os.replace(tmp, self._STATE)
         except OSError:
             # A desktop whose config dir is unwritable still gets an assistant;
             # it just gets no bar indicator, and that is not worth failing over.
@@ -671,7 +787,24 @@ class Server:
             self._publish(wake=value)
 
     def _wake_line(self, text: str):
-        """A line that named the assistant. Answer it, out loud."""
+        """A line that named the assistant. Answer it, out loud.
+
+        Returns once the answer has been SAID, not once it has been composed:
+        the listener does not listen again until this returns, so the
+        microphone is closed while the assistant talks and never hears itself.
+        """
+        # ⛔ SAY IT WAS HEARD, AT ONCE. The answer can be twenty seconds away —
+        # a model loading, a song being looked up — and with nothing in between
+        # there is no telling "working on it" from "did not hear me". So: a
+        # chime, the bar's button changes, and with no window open, a toast
+        # showing what was heard, which is also how a mishearing gets noticed.
+        self._publish(phase="working")
+        sound = wakemod.chime_sound()
+        if sound:
+            notify.chime(sound)
+        nid = ""
+        if self.headless:
+            nid = notify.toast("Heard you, working on it", text, timeout=120000)
         # ⚠ SPEAKING IS TURNED ON FOR A SPOKEN TURN, whatever the button says.
         # Somebody talking to the room is not looking at the window, and an
         # answer that only appears in text is no answer at all.
@@ -681,6 +814,38 @@ class Server:
             self._run_turn(text)
         finally:
             self.speaking = was
+            if self.headless:
+                said = self._last_said.strip()
+                if said:
+                    notify.toast("Assistant", _brief(said, 300), replace=nid,
+                                 timeout=8000)
+                else:
+                    notify.toast("Assistant could not answer",
+                                 self._turn_error or "it had nothing to say",
+                                 replace=nid, timeout=8000)
+            self._wait_until_said()
+            self._publish(phase="idle")
+
+    def _wait_until_said(self, timeout: float = 120.0):
+        """Hold the turn open until the voice has finished, for the bar and the mic."""
+        v = voicemod.shared()
+        deadline = time.monotonic() + timeout
+        quiet = 0
+        shown = False
+        while time.monotonic() < deadline and not self._stop.is_set():
+            if v.busy():
+                quiet = 0
+                if not shown:
+                    self._publish(phase="speaking")
+                    shown = True
+            else:
+                # ⚠ THREE QUIET LOOKS, NOT ONE. The engine takes an utterance off
+                # its queue a moment before it marks itself speaking, and a
+                # single look can land in between.
+                quiet += 1
+                if quiet >= 3:
+                    return
+            time.sleep(0.1)
 
     def _listen_turn(self):
         """Hear one line, show it, and answer it."""
@@ -790,10 +955,11 @@ class Server:
             # ⛔ CLEARED ON THE WAY OUT, whatever the way out was. A bar left
             # saying "listening" by an engine that has exited is worse than no
             # indicator: it is a false one, and the next person to see it has
-            # no way to turn it off.
+            # no way to turn it off. Only this process's lines go: the
+            # hands-free service may still be listening.
             if self._wake is not None:
                 self._wake.stop()
-            self._publish(wake="off")
+            self._retire_state()
 
 
 def main() -> int:

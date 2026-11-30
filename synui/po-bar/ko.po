@@ -168,7 +168,7 @@ msgstr "명령 막대에서도 답합니다."
 msgid "Appearance"
 msgstr "모양"
 
-#: components/Mixer.qml:348 welcome/pages.js:105
+#: components/Mixer.qml:355 welcome/pages.js:105
 msgid "Applications"
 msgstr "응용 프로그램"
 
@@ -188,15 +188,23 @@ msgstr "명령을 물어보면 바로 실행할 수 있는 것으로 답합니�
 msgid "Assistant"
 msgstr "어시스턴트"
 
-#: modules/Assistant.qml:44
+#: modules/Assistant.qml:70
+msgid "Assistant heard you and is working on it"
+msgstr "어시스턴트가 듣고 처리하는 중"
+
+#: modules/Assistant.qml:72
 msgid "Assistant is LISTENING for its name — click to open it and stop"
 msgstr "어시스턴트가 이름을 듣고 있습니다 — 클릭하면 열고 멈춥니다"
 
-#: modules/Assistant.qml:46
+#: modules/Assistant.qml:69
+msgid "Assistant is answering"
+msgstr "어시스턴트가 답하는 중"
+
+#: modules/Assistant.qml:74
 msgid "Assistant — ask, or say what you want done"
 msgstr "어시스턴트 — 물어보거나, 하고 싶은 일을 말하세요"
 
-#: modules/Assistant.qml:45
+#: modules/Assistant.qml:73
 msgid "Assistant — click to close"
 msgstr "어시스턴트 — 클릭하여 닫기"
 
@@ -409,7 +417,7 @@ msgstr "문서와 내려받기: soslinux.org"
 msgid "Don't show this guide at startup"
 msgstr "시작할 때 이 안내를 표시하지 않기"
 
-#: components/BarMenu.qml:357 components/Mixer.qml:224 welcome/Guide.qml:488
+#: components/BarMenu.qml:357 components/Mixer.qml:229 welcome/Guide.qml:488
 msgid "Done"
 msgstr "완료"
 
@@ -433,7 +441,7 @@ msgstr ""
 msgid "Education"
 msgstr "교육"
 
-#: components/Mixer.qml:298 components/MixerEqRow.qml:81
+#: components/Mixer.qml:303 components/MixerEqRow.qml:81
 msgid "Equalizer"
 msgstr "이퀄라이저"
 
@@ -533,7 +541,7 @@ msgstr "창이 놓이는 방식"
 msgid "Idle, sleep, and what the lid does."
 msgstr "유휴, 절전, 그리고 덮개를 닫았을 때의 동작."
 
-#: StartMenu.qml:630 components/Mixer.qml:323
+#: StartMenu.qml:630 components/Mixer.qml:328
 msgid "Input"
 msgstr "입력"
 
@@ -581,7 +589,7 @@ msgstr "지저분함"
 msgid "MISTAKES"
 msgstr "실수"
 
-#: components/Mixer.qml:208
+#: components/Mixer.qml:213
 msgid "MIXER"
 msgstr "믹서"
 
@@ -682,7 +690,7 @@ msgstr ""
 msgid "Not from a package"
 msgstr "패키지에서 온 것이 아닙니다"
 
-#: components/Mixer.qml:354
+#: components/Mixer.qml:361
 msgid "Nothing is playing"
 msgstr "재생 중인 항목이 없습니다"
 
@@ -710,7 +718,7 @@ msgstr "cliamp에서 열기"
 msgid "Other"
 msgstr "기타"
 
-#: components/Mixer.qml:262
+#: components/Mixer.qml:267
 msgid "Output"
 msgstr "출력"
 
@@ -742,7 +750,7 @@ msgstr "네트워크 전체에서 접속 가능, 포트 %1"
 msgid "Reboot"
 msgstr "다시 시작"
 
-#: components/Mixer.qml:382 modules/Recording.qml:122
+#: components/Mixer.qml:389 modules/Recording.qml:122
 msgid "Recording"
 msgstr "녹화 중"
 

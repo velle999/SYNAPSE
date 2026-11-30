@@ -52,7 +52,12 @@ PopupWindow {
     readonly property var sinks:    audioNodes.filter(n => !n.isStream &&  n.isSink)
     readonly property var sources:  audioNodes.filter(n => !n.isStream && !n.isSink)
     readonly property var playback: audioNodes.filter(n =>  n.isStream &&  n.isSink)
-    readonly property var capture:  audioNodes.filter(n =>  n.isStream && !n.isSink)
+    // ⚠ Not the input meters' own streams. Each one (MixerSlider's
+    // PwNodePeakMonitor) is a capture stream named `quickshell`, so an open
+    // mixer would list itself under Recording. quickshell has no other way to
+    // capture audio, so the name is enough to know it.
+    readonly property var capture:  audioNodes.filter(n =>  n.isStream && !n.isSink
+                                                         && n.name !== "quickshell")
 
     PwObjectTracker { objects: mixer.audioNodes }
 
@@ -335,6 +340,8 @@ PopupWindow {
                         label: mixer.deviceLabel(modelData)
                         accent: Theme.cyan
                         input: true
+                        meterNode: modelData
+                        metering: mixer.visible
                         selectable: true
                         selected: Pipewire.defaultAudioSource === modelData
                         onSelectRequested: Pipewire.preferredDefaultAudioSource = modelData

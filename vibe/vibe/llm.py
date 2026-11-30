@@ -138,6 +138,11 @@ class VibeModel:
         # interactive y/N prompt; left None (e.g. non-interactive/embedded use)
         # every tool runs unattended, preserving the old behaviour.
         self.confirm_tool = None
+        # What the model is told when the gate says no, completed by " to run
+        # <tool>". The hands-free service has no window to ask in, and "user
+        # declined" there would be read back aloud to somebody who was never
+        # asked.
+        self.declined_by = "user declined"
 
         if cfg.BACKEND == "ollama":
             self._init_ollama()
@@ -640,7 +645,7 @@ class VibeModel:
                         if self._gate("write_file", {"path": path, "content": content}):
                             actual = _write_file(path, content)
                         else:
-                            actual = f"[skipped: user declined to write {path}]"
+                            actual = f"[skipped: {self.declined_by} to write {path}]"
                         yield f"\x00TOOL_END\x00{actual}\x00"
                         tool_results.append({
                             "role": "tool",
@@ -770,7 +775,7 @@ class VibeModel:
                 yield f"\x00TOOL_START\x00{name}\x00{json.dumps(args)}\x00"
 
                 if not self._gate(name, args):
-                    result = f"[skipped: user declined to run {name}]"
+                    result = f"[skipped: {self.declined_by} to run {name}]"
                 else:
                     try:
                         result = execute_tool(name, args)
