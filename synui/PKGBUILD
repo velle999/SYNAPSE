@@ -4031,7 +4031,28 @@ pkgver=0.1.0
 #   pointer_confine_test (+12) and game_confine_test (+2): each gate removed
 #   fails its checks. tests/pointer_lock_toggle.sh (14, the verb, the report
 #   and a restart): green, 0/14 against 645's installed synui.
-pkgrel=646
+# 647: THE LOGIN SCREEN TURNS ON THE SCREENS THE DESKTOP HAS ON. A laptop set to
+#   "Built-in off" with an external monitor plugged in showed two clocks and two
+#   password prompts on both screens at login: the greeter adopted outputs.conf
+#   (where each screen sits) but not display_mode (which are lit), so the
+#   laptop panel came on at the origin its entry was last saved with — the
+#   external's own, since a detached screen keeps its old x/y — and a login
+#   panel was centred on each overlapping screen. greeterbg_publish() now
+#   writes display_mode beside the layout, greeterbg_adopt() reads it, and
+#   greeter.c re-runs dispcfg_outputs_changed() after placing the screens (at
+#   backend start it ran as Extend, before anything was adopted). The mode is
+#   also published from dispcfg_set_mode_cfg(), since "Built-in off" with no
+#   external changes no layout and so fired no publish. ⛔ output_persist_save()
+#   is a no-op in the greeter: its layout file IS the published copy, and a rig
+#   running as the user showed it being rewritten on every greeter change.
+#   Reproduced headless from the affected laptop's published state (two panels
+#   per screen); with a build treating HEADLESS-2 as the panel, one panel on the
+#   external and the panel off. greeter_bg phase 3d (publish) and 8 (Duplicate
+#   moves the second screen onto the first's origin; control run without the
+#   mode leaves it beside; the published layout is byte-identical after): each
+#   half of the fix removed fails it. The first login after updating still
+#   reads the old published file; the session republishes on login.
+pkgrel=647
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

@@ -1407,7 +1407,8 @@ resolution every screen shares — overlapping a 1080p panel and a 720p projecto
 without that is not duplication, it is showing the projector a crop. `external`
 switches the built-in panel off, refuses when there is no external screen, and
 re-runs itself on every hotplug, so unplugging the television gives a laptop its
-own screen back. Screen audio follows: `hdmi_audio = auto|on|off`, keyed off the
+own screen back. The login screen uses the same mode and arrangement: with
+`external`, the laptop panel stays dark there too. Screen audio follows: `hdmi_audio = auto|on|off`, keyed off the
 ALSA ELD rather than the sink's name, because a GPU advertises an HDMI sink per
 pin whether or not a display is on it.
 

@@ -392,6 +392,14 @@ static void ensure_parent_dir(const char *path)
  * file. Called from output_layout_changed() after any real apply. */
 void output_persist_save(syn_server_t *s)
 {
+    /* ⛔ NEVER FROM THE GREETER. Its outputs_path() is the copy the user's
+     * session published (output_persist_adopt_file), so a save here writes the
+     * login screen's arrangement over the desktop's — the file it exists to
+     * READ. On an install the greeter account cannot write there and the save
+     * just fails; a rig running as the user has no such wall, and the greeter
+     * rewrote the published layout on every change it made. */
+    if (s->greeter) return;
+
     table_load();
 
     syn_output_t *o;

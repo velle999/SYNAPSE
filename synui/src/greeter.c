@@ -528,6 +528,24 @@ void greeter_start(syn_server_t *s)
         wlr_log(WLR_INFO, "synui greeter: placed %d monitor(s) the way the "
                           "desktop has them", placed);
 
+    /*
+     * ⛔ AND THEN WHICH OF THEM ARE ON. The entries above say where each screen
+     * sits; display_mode (adopted by greeterbg_adopt) says whether the laptop
+     * panel is lit at all, or whether every screen shows the same thing. The
+     * session runs it on every hotplug through this same call, and at backend
+     * start it already ran here — with the default, Extend, because nothing
+     * had been adopted yet. Without this second run "Built-in off" left the
+     * laptop panel on at the login screen, overlapping the external one (its
+     * saved origin is the external's), with a login panel centred on each.
+     *
+     * Same ordering rule as the layout: BEFORE synui_lock(), which only builds
+     * panes for screens that are in the layout.
+     */
+    if (s->config.display_mode != SYN_DISPLAY_EXTEND)
+        wlr_log(WLR_INFO, "synui greeter: screens %s, the way the desktop has "
+                          "them", syn_display_mode_names[s->config.display_mode]);
+    dispcfg_outputs_changed(s);
+
     /* Draw the lock panel — same pixels as the in-session lock screen. */
     synui_lock(s);
 

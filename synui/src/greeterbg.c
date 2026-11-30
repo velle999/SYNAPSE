@@ -299,6 +299,23 @@ void greeterbg_publish(syn_server_t *s)
     fprintf(f, "lock_layout = %s\n", syn_lock_layout_names[s->config.lock_layout]);
 
     /*
+     * ── Which screens are ON ────────────────────────────────────────────
+     *
+     * ⛔ outputs.conf SAYS WHERE EACH SCREEN SITS, NOT WHETHER IT IS LIT. That
+     * is display_mode — Extend, Duplicate, or "Built-in off" — and it lives in
+     * the config. A greeter that adopted only the layout lit a laptop panel
+     * the desktop keeps dark, at the origin its entry was last saved with
+     * (detached screens keep their old x/y), which is the external monitor's
+     * own origin: two overlapping screens, a login panel centred on each, and
+     * two clocks and two password prompts on every one of them.
+     * greeter.c re-runs the mode after placing the screens.
+     */
+    if (s->config.display_mode >= 0 &&
+        s->config.display_mode < SYN_DISPLAY_MODE_COUNT)
+        fprintf(f, "display_mode = %s\n",
+                syn_display_mode_names[s->config.display_mode]);
+
+    /*
      * ── The weather ─────────────────────────────────────────────────────
      *
      * Both halves, for the same reason the background is copied rather than
@@ -442,6 +459,18 @@ void greeterbg_adopt(syn_server_t *s, const char *user)
             v[strcspn(v, " \r")] = '\0';
             int l = lock_layout_from_name(v);
             if (l >= 0) s->config.lock_layout = l;
+            continue;
+        }
+
+        /* ── Which screens are on (see the publish side) ──
+         * Only adopted here; greeter.c applies it after the layout, because
+         * the mode is decided against where the screens already are. An
+         * unknown name leaves the default, Extend — every screen on, which is
+         * what the greeter did before this line existed. */
+        if (sscanf(line, " display_mode = %255[^\n]", v) == 1) {
+            v[strcspn(v, " \r")] = '\0';
+            int m = display_mode_from_name(v);
+            if (m >= 0) s->config.display_mode = m;
             continue;
         }
 

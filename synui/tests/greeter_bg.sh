@@ -56,7 +56,8 @@ TESTDIR=$(dirname "$0")
 export LSAN_OPTIONS="suppressions=$TESTDIR/lsan.supp:print_suppressions=0"
 export ASAN_OPTIONS="protect_shadow_gap=0:fast_unwind_on_malloc=0:halt_on_error=1:abort_on_error=1:print_summary=1"
 
-SYNUI=${1:?usage: greeter_bg.sh /path/to/synui}
+SYNUI=${1:?usage: greeter_bg.sh /path/to/synui /path/to/synctl}
+SYNCTL=${2:?usage: greeter_bg.sh /path/to/synui /path/to/synctl}
 
 fail() { echo "FAIL: $*" >&2; [ -n "${LOG:-}" ] && tail -30 "$LOG" >&2; cleanup; exit 1; }
 cleanup() {
@@ -100,6 +101,7 @@ lock_background = desktop
 lock_dim = 40
 lock_blur = 12
 xkb_layout = us,no
+display_mode = mirror
 EOF
 
 # ⚠ THE MONITOR LAYOUT LIVES BESIDE THE synuirc, and is just as unreadable to
@@ -173,6 +175,19 @@ $(cat "$PUB/background.conf")
        so a password needing the second layout cannot be typed at the login
        prompt at all."
 echo "layouts:   xkb_layout = us,no travelled too"
+
+# ── 3d. ⛔ AND WHICH SCREENS ARE ON ──────────────────────────────────────
+# outputs.conf says where each screen sits, not whether it is lit — that is
+# display_mode, and it lives in the config. Without it a laptop set to
+# "Built-in off" lit its panel at the login screen anyway, on top of the
+# external monitor, with a login panel centred on each: two clocks and two
+# password prompts. Phase 8 proves the reading end.
+grep -q '^display_mode = mirror$' "$PUB/background.conf" \
+    || fail "the display mode did not cross the boundary:
+$(cat "$PUB/background.conf")
+       The login screen then lights every screen, including the one the
+       desktop keeps dark."
+echo "screens:   display_mode = mirror travelled too"
 
 # ── 3c. ⚠ AND SO DID THE MONITOR ARRANGEMENT ────────────────────────────
 # velle, 2026-08-28: "match lock screen mon layout to desktop […] there's no
@@ -338,9 +353,80 @@ ls "$TMP/grt/synui-greeter/synui" 2>/dev/null | grep -q . \
        \$XDG_RUNTIME_DIR/synui-greeter/synui."
 echo "home /:    the greeter keeps its state in its runtime dir, and logs no failure"
 
-if grep -qE "(ERROR|SUMMARY): (Address|Leak)Sanitizer" "$LOG" "$GLOG" "$RLOG"; then
+# ── 8. ⛔ the greeter turns the screens on the way the desktop has them ──
+# Two screens published side by side, and the mode published beside them
+# (Duplicate, from the synuirc at the top). Placing the screens is only half:
+# the mode first ran at backend start, with the default (Extend) because nothing
+# had been adopted yet, so the greeter has to run it again after the layout.
+#
+# Proved by WHERE THE SECOND SCREEN ENDS UP, not by a log line — on the first
+# one's origin under Duplicate, and beside it in the control run with the mode
+# taken out, which is what shows the mode is the thing that moved it.
+#
+# ⚠ Duplicate stands in for "Built-in off", the case that was reported, because
+# that one needs an eDP connector and the headless backend only makes
+# HEADLESS-n. Both are the same adopt-then-apply path.
+cat > "$PUB/outputs.conf" <<'EOF'
+output HEADLESS-1 enabled=1 width=0 height=0 refresh=0 transform=0 scale=0.000000 grid_x=0 grid_y=0 x=0 y=0 primary=1 deep_color=0
+output HEADLESS-2 enabled=1 width=0 height=0 refresh=0 transform=0 scale=0.000000 grid_x=1 grid_y=0 x=1280 y=0 primary=0 deep_color=0
+EOF
+LAYOUT_SUM=$(md5sum "$PUB/outputs.conf" | cut -d' ' -f1)
+
+# Start a two-screen greeter, print where HEADLESS-2 is as "[x,y]", stop it.
+second_screen_at() {   # $1 = a name for this run
+    local rd="$TMP/g8-$1" log="$TMP/greeter-$1.log" i=0 sock
+    mkdir -m 700 "$rd"
+    # ⚠ A config of the greeter's own. SYNUI_CONFIG above is the USER's
+    # synuirc, which a real greeter cannot read — and it says Duplicate, so
+    # handing it over would let the mode arrive without crossing the boundary.
+    : > "$rd/greeter.rc"
+    XDG_RUNTIME_DIR="$rd" WLR_HEADLESS_OUTPUTS=2 SYNUI_CONFIG="$rd/greeter.rc" \
+        "$SYNUI" --greeter -d >"$log" 2>&1 &
+    SYNUI_PID=$!
+    while [ $i -lt 100 ]; do
+        grep -q "session locked" "$log" 2>/dev/null && break
+        kill -0 "$SYNUI_PID" 2>/dev/null || break
+        i=$((i + 1)); sleep 0.1
+    done
+    sock=$(ls "$rd"/synui-wayland-*.sock 2>/dev/null | head -1)
+    [ -n "$sock" ] && SYNUI_SOCKET="$sock" "$SYNCTL" outputs 2>/dev/null \
+        | grep -o '"name":"HEADLESS-2","at":\[[0-9-]*,[0-9-]*\]' \
+        | grep -o '\[.*\]'
+    kill -9 "$SYNUI_PID" 2>/dev/null; wait "$SYNUI_PID" 2>/dev/null; SYNUI_PID=
+}
+
+AT=$(second_screen_at mirror)
+grep -q "greeter: screens mirror, the way the desktop has them" \
+    "$TMP/greeter-mirror.log" \
+    || fail "the greeter did not take the desktop's display mode:
+$(grep -iE 'greeter|dispcfg' "$TMP/greeter-mirror.log" | tail -5)"
+[ "$AT" = "[0,0]" ] \
+    || fail "the greeter took Duplicate but left the second screen at ${AT:-nowhere}:
+$(grep -iE 'greeter|dispcfg' "$TMP/greeter-mirror.log" | tail -5)
+       Expected [0,0], the first screen's origin. The mode has to be re-run
+       after the layout is applied; at backend start it ran as Extend."
+echo "mirrored:  Duplicate put the second screen on the first one's origin"
+
+# ⛔ AND IT LEFT THE PUBLISHED LAYOUT ALONE. Its layout file IS the published
+# copy, so a save from the greeter wrote the login screen's arrangement over the
+# desktop's — here, Duplicate's shared origin over the side-by-side layout,
+# which the control run below would then read back.
+[ "$(md5sum "$PUB/outputs.conf" | cut -d' ' -f1)" = "$LAYOUT_SUM" ] \
+    || fail "the greeter rewrote the published monitor layout:
+$(cat "$PUB/outputs.conf")"
+echo "untouched: the greeter never wrote the layout it reads"
+
+sed -i '/^display_mode = /d' "$PUB/background.conf"
+AT=$(second_screen_at extend)
+[ "$AT" = "[1280,0]" ] \
+    || fail "the control run left the second screen at ${AT:-nowhere}, not beside
+       the first at [1280,0] — so the run above proved nothing about the mode."
+echo "control:   with no mode published it stays beside the first, as laid out"
+
+if grep -qE "(ERROR|SUMMARY): (Address|Leak)Sanitizer" "$LOG" "$GLOG" "$RLOG" \
+        "$TMP/greeter-mirror.log" "$TMP/greeter-extend.log"; then
     fail "sanitizer reported errors"
 fi
 
 cleanup
-echo "greeter_bg: 7 phases passed"
+echo "greeter_bg: 8 phases passed"

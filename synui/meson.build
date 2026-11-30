@@ -1912,8 +1912,8 @@ test('monocle_focus', monocle_focus,
 # home is 0700, so the picture is copied, not named).
 greeter_bg_t = find_program('tests/greeter_bg.sh')
 test('greeter_bg', greeter_bg_t,
-     args    : [synui_exe.full_path()],
-     depends : [synui_exe],
+     args    : [synui_exe.full_path(), synctl_exe.full_path()],
+     depends : [synui_exe, synctl_exe],
      timeout : 120)
 
 # The keyboard-layout selector, which exists for the LOGIN screen: a password

@@ -1053,6 +1053,13 @@ void dispcfg_set_mode_cfg(syn_server_t *s, int mode)
      * output_layout_changed(), which saves — this is only for the mode itself,
      * which is not part of outputs.conf. */
 
+    /* ⚠ The login screen reads the mode from what this session publishes
+     * (greeterbg.c), and the layout-change publish above does not fire when
+     * the mode changes nothing on screen — "Built-in off" with no external
+     * plugged in. Publish it here too, or the login screen keeps the old mode
+     * until some unrelated layout change happens to refresh it. */
+    greeterbg_publish(s);
+
     syn_dispcfg_t *d = &s->dispcfg;
     if (mode == SYN_DISPLAY_EXTERNAL && !dispcfg_has_external(s))
         snprintf(d->status, sizeof(d->status), "%s",
