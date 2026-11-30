@@ -492,7 +492,64 @@ def _is_game_or_app(what: str) -> bool:
     return desktop._desktop_entry(what, whole_words=True) is not None
 
 
+# ⚠ A SPOKEN REQUEST IS OFTEN NOT THE WHOLE LINE. Heard through the wake
+# listener 2026-11-30: "to play Steely Dan.  What's your problem?" — the front
+# clipped off by the capture, the request asked again as a complaint, and a
+# second sentence after it. The line did not start with "play", so the model
+# got it in ASK mode, with no tools, and said the music was playing when nothing
+# was. So the request is looked for SENTENCE BY SENTENCE, and the usual ways of
+# asking again are taken off the front of each.
+_PLAY_ASKED_RE = re.compile(
+    r"^(?:(?:i\s+)?(?:already\s+)?(?:asked|told|wanted|need|needed)\s+you\s+to"
+    r"|you were supposed to"
+    r"|why\s+(?:didn't|did not|won't|will not|don't|can't|cannot)\s+you"
+    r"|i said(?:\s+to)?)\s+", re.I)
+
+# The clipped front: "…to play Steely Dan." Narrow on purpose — "to play chess
+# well, you need practice" is a sentence ABOUT playing — so it needs a short
+# name and a clause with no comma in it.
+_PLAY_CLIPPED_RE = re.compile(r"^to\s+(?=(?:play|listen to)\s)", re.I)
+_PLAY_CLIPPED_MAX_WORDS = 6
+
+# A full stop after one of these, an initial, or an inner-dotted token
+# ("B.B.", "R.E.M.") does not end the sentence: "play Mr. Bungle" is one request.
+_ABBREV = frozenset({"mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "feat",
+                     "ft", "vol", "no", "pt"})
+_SENTENCE_END_RE = re.compile(r"[.!?]+\s+")
+
+
+def _sentences(line: str) -> list:
+    parts, start = [], 0
+    for m in _SENTENCE_END_RE.finditer(line):
+        words = line[start:m.start()].split()
+        last = words[-1].lower() if words else ""
+        if line[m.start()] == "." and (last in _ABBREV or len(last) == 1
+                                       or "." in last):
+            continue
+        parts.append(line[start:m.start()])
+        start = m.end()
+    parts.append(line[start:])
+    return [p for p in (s.strip() for s in parts) if p]
+
+
 def _match_play(line: str) -> Intent | None:
+    for sentence in _sentences(line):
+        clause = normalise(sentence)
+        asked = _PLAY_ASKED_RE.sub("", clause)
+        if asked != clause:
+            clause = normalise(asked)       # "I asked you to please play …"
+        bare = _PLAY_CLIPPED_RE.sub("", clause)
+        hit = _play_from(bare)
+        if hit is None:
+            continue
+        if bare != clause and ("," in clause or
+                               len(hit.args["query"].split()) > _PLAY_CLIPPED_MAX_WORDS):
+            continue
+        return hit
+    return None
+
+
+def _play_from(line: str) -> Intent | None:
     for rx in _PLAY_RES:
         m = rx.match(line)
         if not m:

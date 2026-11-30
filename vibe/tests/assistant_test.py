@@ -1083,6 +1083,38 @@ for _line in ("play music", "play some music", "play song.wav",
     check(f"'{_line}' is not a search for music", intents.match(_line) is None,
           repr(intents.match(_line)))
 
+# ⛔ A SPOKEN REQUEST IS OFTEN NOT THE WHOLE LINE. The first line below is what
+# the wake listener actually heard: the front clipped, asked again as a
+# complaint, a second sentence after it — and the model, in ASK mode, said the
+# music was playing when nothing was.
+for _line, _want in (("to play Steely Dan.  What's your problem?", "Steely Dan"),
+                     ("Synapse, I asked you to play Steely Dan. What's your problem?",
+                      "Steely Dan"),
+                     ("i told you to play some steely dan", "steely dan"),
+                     ("why didn't you play steely dan?", "steely dan"),
+                     ("you were supposed to play steely dan", "steely dan"),
+                     ("I'm bored. Play some Steely Dan.", "Steely Dan"),
+                     ("can you play steely dan? I'm waiting", "steely dan"),
+                     ("play Mr. Bungle", "Mr. Bungle"),
+                     ("play Mr. Bungle. Thanks.", "Mr. Bungle"),
+                     ("play B.B. King", "B.B. King"),
+                     ("play R.E.M. please", "R.E.M")):
+    _h = intents.match(_line)
+    check(f"'{_line}' plays '{_want}'",
+          _h is not None and _h.tool == "play_music" and
+          _h.args == {"query": _want}, repr(_h))
+
+for _line in ("I used to play guitar. Tell me about chords.",
+              "To play chess well, you need practice.",
+              "to play the long version of that one song from the movie with the boat",
+              "why didn't you play the next song",
+              "I asked you to play it again",
+              "you were supposed to play a game with me",
+              "did you play steely dan?",
+              "That was great. What's next?"):
+    check(f"'{_line}' is not a search for music", intents.match(_line) is None,
+          repr(intents.match(_line)))
+
 # ⚠ A GAME IS NOT A SONG. syn-arcade's library decides, folded, so "diablo"
 # names "Diablo® IV".
 _real_games = desktop.installed_games
@@ -1168,6 +1200,16 @@ try:
     check("…without building a model", _eng.model is None)
     check("…and the window is told it was direct",
           "\tdirect" in _out.getvalue(), _out.getvalue()[:300])
+
+    # The line the wake listener actually heard, through the same turn.
+    _calls.clear()
+    _out = io.StringIO()
+    _eng = serve.Server(serve.Wire(_out))
+    _eng._run_turn("to play Steely Dan.  What's your problem?")
+    check("the heard line 'to play Steely Dan. What's your problem?' plays it",
+          ["syn-arcade", "big", "music", "yt", "play", "Steely Dan"] in _calls,
+          repr(_calls))
+    check("…without building a model", _eng.model is None)
 finally:
     desktop._run = _real_run
     desktop.shutil.which = _real_which

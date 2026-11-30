@@ -57,7 +57,17 @@ pkgver=0.1.0
 #   74-vibe-wake-restart.hook now try-restarts vibe-wake.service in every
 #   running user manager after vibe or synapse-voice upgrades (never starts it).
 #   units_test.sh pins the hook's triggers and the script's calls.
-pkgrel=39
+# 40: A PLAY REQUEST INSIDE A LONGER LINE PLAYS. The wake listener heard
+#   "to play Steely Dan.  What's your problem?" — front clipped, asked again,
+#   a second sentence after it. The play intent only claimed a line that
+#   STARTED with "play", so this went to ASK (no tools) and the model said the
+#   music was playing when nothing was. intents._match_play now looks sentence
+#   by sentence (a full stop after Mr/Dr/St, an initial or "B.B." does not end
+#   one), takes "I asked/told you to", "why didn't you", "you were supposed to"
+#   and "I said" off the front, and accepts a clipped "to play X" only for a
+#   short name in a clause with no comma. 7 new cases fail on 39; one of them
+#   searched for "steely dan? I'm waiting".
+pkgrel=40
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
