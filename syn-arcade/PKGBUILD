@@ -1524,7 +1524,20 @@ pkgver=0.1.0
 #   syn_arcade_test: a FIFO remote held open across a rescan, with a fresh FIFO
 #   swapped in under its name — 67 reopened (EPIPE on the held end), 68 keeps
 #   it and the press arrives; a remote added after the start is still read.
-pkgrel=68
+# 69: `big music yt play '<words>'` PLAYS WHAT A SEARCH FINDS — the assistant's
+#   "play steely dan". It searches YouTube Music's songs tab and hands the URL
+#   to the station path, so the restart, the playable check, the titles and
+#   Music resuming it are all yt_play's. Measured for "steely dan": the songs
+#   tab is thirty songs; a plain YouTube search is concerts, full-album
+#   uploads and playlists; the top result's mix is six songs by them in
+#   twenty-five. A SEARCH queues each song once — "peg by steely dan" answered
+#   Peg three times (album, remaster, compilation) — by title with a trailing
+#   (…) or […] dropped; a station is queued exactly as it was made. `--help`
+#   lists the yt verbs, which it never did.
+#   syn_arcade_test: the URL with `&`, `#` and `+` escaped, one copy of each
+#   song (fails with the dedupe removed), the search remembered, an empty
+#   query a usage error.
+pkgrel=69
 pkgdesc="SynapseOS game assistant: in-game overlay, controller setup and gaming shortcuts"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

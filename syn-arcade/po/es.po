@@ -928,6 +928,12 @@ msgstr[1] ""
 "syn-arcade: %d pistas al principio de esa lista no se reproducirán — se "
 "empieza después de ellas\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play necesita algo que buscar\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: es demasiado largo para buscarlo\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search necesita algo que buscar\n"
 

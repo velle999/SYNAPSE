@@ -942,6 +942,12 @@ msgstr[3] "‏syn-arcade: %d مقطوعات في مقدمة تلك القائم�
 msgstr[4] "‏syn-arcade: %d مقطوعة في مقدمة تلك القائمة لن تُشغَّل — سيبدأ بعدها\n"
 msgstr[5] "‏syn-arcade: %d مقطوعة في مقدمة تلك القائمة لن تُشغَّل — سيبدأ بعدها\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "‏syn-arcade: يحتاج big music yt play إلى شيء للبحث عنه\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "‏syn-arcade: هذا أطول من أن يُبحث عنه\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "‏syn-arcade: يحتاج big music yt search إلى شيء للبحث عنه\n"
 

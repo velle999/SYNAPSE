@@ -850,6 +850,12 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr ""
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr ""
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr ""
 

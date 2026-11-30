@@ -1052,5 +1052,126 @@ finally:
     desktop._run = _real_run
 
 
+# ── 14. music, by name ──────────────────────────────────────────────────────
+#
+# ⛔ "play steely dan" reached the router, which sent it to ASK — no tools — and
+# no tool could have played it anyway. It is claimed now, and played through
+# syn-arcade's `big music yt play`, the path the music widget already uses.
+print("\n14. music, by name")
+
+for _line, _want in (("play steely dan", "steely dan"),
+                     ("hey synapse, play some steely dan please", "steely dan"),
+                     ("play songs by steely dan", "steely dan"),
+                     ("play peg by steely dan", "peg by steely dan"),
+                     ("play steely dan on youtube", "steely dan"),
+                     ("i want to listen to steely dan", "steely dan"),
+                     ("let's listen to aja", "aja"),
+                     ("play ac/dc", "ac/dc")):
+    _h = intents.match(_line)
+    check(f"'{_line}' plays '{_want}'",
+          _h is not None and _h.tool == "play_music" and
+          _h.args == {"query": _want}, repr(_h))
+
+# ⚠ `play` IS SOX. A line shaped like a command reaches the shell route, and
+# the generic asks stay where they were (synsh's "play music", or the model).
+for _line in ("play music", "play some music", "play song.wav",
+              "play -v 0.5 x.wav", "play ~/Music/a.flac",
+              "play https://example.com/a", "play it again",
+              "play the next song", "play along", "play around with it",
+              "play a game", "?play steely dan", "!play steely dan",
+              "listen to me", "how do i play steely dan on guitar"):
+    check(f"'{_line}' is not a search for music", intents.match(_line) is None,
+          repr(intents.match(_line)))
+
+# ⚠ A GAME IS NOT A SONG. syn-arcade's library decides, folded, so "diablo"
+# names "Diablo® IV".
+_real_games = desktop.installed_games
+desktop.installed_games = lambda: ["Diablo® IV",
+                                   "Halo: The Master Chief Collection",
+                                   "Q", "Hades"]
+intents._games = None
+try:
+    for _line in ("play diablo", "play diablo iv", "play halo", "play hades"):
+        check(f"'{_line}' is a game, not a search",
+              intents.match(_line) is None, repr(intents.match(_line)))
+    check("…and a band is still a band",
+          intents.match("play steely dan") is not None)
+    # ⚠ WHOLE WORDS: a game called "Q" is not the start of "queen".
+    for _line in ("play queen", "play hadestown"):
+        check(f"'{_line}' is not taken by a shorter game's name",
+              intents.match(_line) is not None, repr(intents.match(_line)))
+finally:
+    desktop.installed_games = _real_games
+    intents._games = None
+
+check("play_music runs without asking, like every other launcher",
+      "play_music" not in VibeModel._CONFIRM_TOOLS)
+check("…and PLAN mode cannot reach it — it changes what is playing",
+      "play_music" not in modes.READ_ONLY_TOOLS)
+
+
+class _Done:
+    def __init__(self, out="", err="", rc=0):
+        self.stdout, self.stderr, self.returncode = out, err, rc
+
+
+_calls = []
+_answers = {}
+_real_run = desktop._run
+_real_which = desktop.shutil.which
+
+
+def _fake_run(argv, **k):
+    _calls.append(argv)
+    return _answers.get(argv[3] if len(argv) > 3 else "", _Done())
+
+
+desktop._run = _fake_run
+desktop.shutil.which = lambda n: f"/usr/bin/{n}" if n == "syn-arcade" else _real_which(n)
+try:
+    _answers.update({
+        "yt": _Done("queued 50 tracks\n"),
+        "status": _Done("state\ttitle\tpath\tart\n"
+                        "playing\tDo%20It%20Again\thttps://x\t\n"),
+    })
+    _said = desktop.play_music("steely  dan")
+    check("the words go to syn-arcade as ONE argument",
+          _calls and _calls[0] == ["syn-arcade", "big", "music", "yt", "play",
+                                   "steely dan"], repr(_calls))
+    check("…and the answer names the song and how many",
+          "Do It Again" in _said and "50 songs" in _said, _said)
+
+    _answers["yt"] = _Done(err="syn-arcade: nothing playable came back from "
+                               "that URL\n", rc=100)
+    _said = desktop.play_music("zzzz qqqq")
+    check("nothing found is said as such, not as an error",
+          _said.startswith("Nothing on YouTube Music matched"), _said)
+
+    _answers["yt"] = _Done(err="syn-arcade: the music player is mpv, which "
+                               "big screen mode cannot drive\n", rc=1)
+    _said = desktop.play_music("steely dan")
+    check("syn-arcade's refusal reaches the user in its own words",
+          _said.startswith("Error: the music player is mpv"), _said)
+
+    check("an empty request asks what to play",
+          desktop.play_music("  ").startswith("Error: play what"))
+
+    # ⛔ AND THE TURN, END TO END: claimed, played, no model built.
+    _answers["yt"] = _Done("queued 50 tracks\n")
+    _calls.clear()
+    _out = io.StringIO()
+    _eng = serve.Server(serve.Wire(_out))
+    _eng._run_turn("play steely dan")
+    check("'play steely dan' in the window plays it",
+          ["syn-arcade", "big", "music", "yt", "play", "steely dan"] in _calls,
+          repr(_calls))
+    check("…without building a model", _eng.model is None)
+    check("…and the window is told it was direct",
+          "\tdirect" in _out.getvalue(), _out.getvalue()[:300])
+finally:
+    desktop._run = _real_run
+    desktop.shutil.which = _real_which
+
+
 print(f"\n{npass} passed, {nfail} failed")
 sys.exit(1 if nfail else 0)

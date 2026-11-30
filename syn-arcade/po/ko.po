@@ -918,6 +918,12 @@ msgid_plural ""
 msgstr[0] ""
 "syn-arcade: 그 목록 앞쪽 %d곡은 재생되지 않습니다 — 그 뒤부터 시작합니다\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play에는 검색할 내용이 필요합니다\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: 검색하기에는 너무 깁니다\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search에는 검색할 내용이 필요합니다\n"
 

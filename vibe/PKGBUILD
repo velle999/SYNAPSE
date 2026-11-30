@@ -7,7 +7,18 @@ pkgver=0.1.0
 #   against the old line. tests/sandbox_test.py had stopped running at its
 #   import (it put vibe/ on the path, and tools imports the `vibe` package);
 #   it runs again, 9/9 against the installed syn-confine.
-pkgrel=36
+# 37: "PLAY STEELY DAN" PLAYS STEELY DAN. synsh claims only the bare "play
+#   music", so the line reached the router, which sent it to ASK (no tools) —
+#   and no tool could play anything by name. A direct intent now claims
+#   "play <artist|song|album>" and "listen to …", and a play_music tool runs
+#   `syn-arcade big music yt play <words>` (syn-arcade 69), the music widget's
+#   own path. Not claimed: anything shaped like a file, path, flag or URL (sox's
+#   `play`), a name in syn-arcade's game library or an installed app ("play
+#   diablo"), transport and pronoun phrases, and synsh's "play music". chibi
+#   gets it through the same matcher. Runs without asking, as every launcher
+#   does. assistant_test: 30 new assertions incl. the turn end to end with no
+#   model built.
+pkgrel=37
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -42,6 +53,7 @@ optdepends=(
     'synapse-voice: the voice — reads answers aloud, and takes dictation (Super+Shift+V)'
     'espeak-ng: the fallback voice, where synapse-voice is not installed'
     'synsh: answers everyday requests itself, classifies a line as a command,\n            and runs the ones you confirm'
+    'syn-arcade: plays music by name — "play steely dan"'
     # ⚠ The OFFICIAL SDK, and an optdepend because it is not in the repos. A
     # desktop whose backend is the local one must not carry it, and Claude is
     # not reachable through an OpenAI-compatible shim without losing adaptive

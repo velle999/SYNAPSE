@@ -5743,6 +5743,76 @@ static bool yt_station_url(const char *id, char *out, size_t n)
 }
 
 /*
+ * Is this a SEARCH rather than a list somebody made? The form yt_play_search()
+ * builds, and YouTube's own results page.
+ */
+static bool yt_is_search(const char *url)
+{
+	return strstr(url, "music.youtube.com/search?") ||
+	       strstr(url, "youtube.com/results?");
+}
+
+/*
+ * A title reduced to the song: case folded, and any trailing "(…)" or "[…]"
+ * taken off, so "Peg", "Peg (2025 Remaster)" and "PEG [Live]" compare equal.
+ */
+static void yt_title_fold(const char *in, char *out, size_t n)
+{
+	size_t i = 0;
+	for (; in[i] && i < n - 1; i++)
+		out[i] = (char)tolower((unsigned char)in[i]);
+	out[i] = '\0';
+
+	for (;;) {
+		size_t len = strlen(out);
+		while (len && isspace((unsigned char)out[len - 1]))
+			out[--len] = '\0';
+		if (!len || (out[len - 1] != ')' && out[len - 1] != ']'))
+			break;
+		char open = out[len - 1] == ')' ? '(' : '[';
+		char *o = strrchr(out, open);
+		if (!o || o == out)
+			break;
+		*o = '\0';
+	}
+}
+
+/*
+ * One copy of each song in a search's results.
+ *
+ * ⚠ A SEARCH FOR A SONG RETURNS THAT SONG SEVERAL TIMES. Measured on YouTube
+ * Music's songs tab: "peg by steely dan" answered Peg, Peg, Peg — the album
+ * cut, a remaster, a compilation — and queued as it came, that is the same
+ * song three times running. A search for an artist repeats less (58 distinct
+ * of 60) but still does.
+ *
+ * ⚠ ONLY FOR A SEARCH. A playlist is somebody's choice, and two songs both
+ * called "Intro" on it are two songs; the flat enumeration carries no artist
+ * to tell them apart, so a list is queued exactly as it was made.
+ */
+static int yt_dedupe(char titles[][256], char urls[][SYN_PATH], int n)
+{
+	static char folded[YT_MAX][256];
+	int kept = 0;
+	for (int i = 0; i < n; i++) {
+		char f[256];
+		yt_title_fold(titles[i], f, sizeof(f));
+		bool dup = false;
+		for (int j = 0; j < kept && !dup; j++)
+			dup = f[0] && strcmp(folded[j], f) == 0;
+		if (dup)
+			continue;
+		snprintf(folded[kept], sizeof(folded[kept]), "%s", f);
+		if (kept != i) {
+			memcpy(titles[kept], titles[i], sizeof(titles[i]));
+			memcpy(urls[kept], urls[i], sizeof(urls[i]));
+		}
+		kept++;
+	}
+	return kept;
+}
+
+/*
  * Play something: a station id, or a URL directly.
  *
  * ⚠ THE PLAYER IS RESTARTED FIRST, for the reason plex_play_album gives in
@@ -5781,6 +5851,8 @@ static int yt_play(const char *what)
 		      stderr);
 		return EX_EMPTY;
 	}
+	if (yt_is_search(url))
+		n = yt_dedupe(titles, urls, n);
 
 	/*
 	 * ⚠ THE FRONT OF THE QUEUE IS ASKED ABOUT BEFORE IT IS PLAYED, and
@@ -5955,6 +6027,58 @@ static int yt_play(const char *what)
 	 * fifty-four tracks perfectly and plays silence. */
 	music_start_insist();
 	return EX_OK;
+}
+
+/*
+ * Play what a search finds — "play steely dan", from the assistant.
+ *
+ * ⚠ YOUTUBE MUSIC'S SONGS TAB, NOT A YOUTUBE SEARCH. Measured for "steely dan"
+ * at thirty results each: the songs tab answered thirty studio and live songs;
+ * a plain YouTube search answered two-hour concerts, full-album uploads,
+ * lyric videos and three playlists, any of which queued as "a song" is an
+ * hour of something nobody asked for. And not the top result's `list=RD` mix,
+ * either — that is a station LIKE the artist, six of its first twenty-five by
+ * them and the rest the Doobie Brothers.
+ *
+ * ⚠ ENCODED HERE AND NOWHERE ELSE. The query is somebody's words, and in a
+ * URL a `&`, a `#` or a `+` in a song title is structure; everything outside
+ * the unreserved set is escaped and a space is `+`. pct_encode() is for the
+ * record format and keeps both of those as they are.
+ *
+ * Everything after the URL is yt_play's: the source, the restart, the
+ * playable check, the titles, and remembering it so `big music play` resumes
+ * the same search.
+ */
+static int yt_play_search(const char *query)
+{
+	while (query && isspace((unsigned char)*query))
+		query++;
+	if (!query || !*query) {
+		fputs(_("syn-arcade: big music yt play takes something to search "
+		      "for\n"), stderr);
+		return EX_USAGE;
+	}
+
+	char q[1024];
+	size_t w = 0;
+	for (const unsigned char *r = (const unsigned char *)query;
+	     *r && w + 4 < sizeof(q); r++) {
+		if (isalnum(*r) || strchr("-_.~", *r))
+			q[w++] = (char)*r;
+		else if (*r == ' ')
+			q[w++] = '+';
+		else
+			w += (size_t)snprintf(q + w, sizeof(q) - w, "%%%02X", *r);
+	}
+	q[w] = '\0';
+
+	char url[SYN_PATH];
+	if (snprintf(url, sizeof(url), "https://music.youtube.com/search?q=%s"
+		     "#songs", q) >= (int)sizeof(url)) {
+		fputs(_("syn-arcade: that is too long to search for\n"), stderr);
+		return EX_USAGE;
+	}
+	return yt_play(url);
 }
 
 /*
@@ -6982,6 +7106,8 @@ static int big_music(int argc, char **argv, bool rec)
 			return yt_stations(rec);
 		if (!strcmp(a, "search"))
 			return yt_search(third_operand(argc, argv), rec);
+		if (!strcmp(a, "play"))
+			return yt_play_search(third_operand(argc, argv));
 		if (!strcmp(a, "add"))
 			return yt_add(third_operand(argc, argv));
 

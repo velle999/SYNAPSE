@@ -931,6 +931,12 @@ msgstr[1] ""
 "syn-arcade: %d nummers vooraan in die lijst spelen niet — er wordt erna "
 "begonnen\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play heeft iets nodig om te zoeken\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: dat is te lang om op te zoeken\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search heeft iets nodig om te zoeken\n"
 

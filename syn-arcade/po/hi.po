@@ -917,6 +917,12 @@ msgid_plural ""
 msgstr[0] "syn-arcade: उस सूची के आगे का %d ट्रैक नहीं बजेगा — उसके बाद से शुरू\n"
 msgstr[1] "syn-arcade: उस सूची के आगे के %d ट्रैक नहीं बजेंगे — उनके बाद से शुरू\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play को खोजने के लिए कुछ चाहिए\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: यह खोजने के लिए बहुत लंबा है\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search को खोजने के लिए कुछ चाहिए\n"
 

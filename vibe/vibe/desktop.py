@@ -31,6 +31,7 @@ import shutil
 import subprocess
 from collections import namedtuple
 from pathlib import Path
+from urllib.parse import unquote
 
 # The desktop's own panels, by the words somebody would say for them. The value
 # is a synctl dispatch action; the point of the table is that "open the control
@@ -259,8 +260,12 @@ def dispatch_actions() -> list:
 
 # ── opening things ──────────────────────────────────────────────────────────
 
-def _desktop_entry(name: str) -> list | None:
+def _desktop_entry(name: str, whole_words: bool = False) -> list | None:
     """An app's Exec argv, found by .desktop id or by its Name.
+
+    `whole_words` narrows the fallback from "somewhere in the Name" to "whole
+    words of the Name": asking whether "tool" is an application must not answer
+    yes because something is called "Disk Usage Tool".
 
     Field codes are stripped rather than substituted: %f/%u and friends are
     placeholders for arguments this is not passing, and left in they reach the
@@ -295,7 +300,9 @@ def _desktop_entry(name: str) -> list | None:
             if f.stem.lower() == want or entry_name.lower() == want:
                 best = execline
                 break
-            if best is None and want in entry_name.lower():
+            if best is None and (
+                    f" {want} " in f" {entry_name.lower()} " if whole_words
+                    else want in entry_name.lower()):
                 best = execline
         if best and f.stem.lower() == want:
             break
@@ -678,3 +685,82 @@ def move_file(source: str, dest: str) -> str:
     except Exception as e:
         return f"Error: {e}"
     return f"Moved {src} → {dst}"
+
+
+# ── music, by name ──────────────────────────────────────────────────────────
+#
+# ⛔ syn-arcade DOES THE PLAYING, and this only asks it to. `big music yt play
+# <words>` is the same path the desktop's music widget and big screen mode play
+# through: it searches YouTube Music's songs, queues each song once, starts the
+# first before the rest are queued, names every track for Now Playing, and
+# remembers the search so Music resumes it. A second copy of any of that here
+# would be a second music player that stops agreeing with the first.
+#
+# ⚠ NO ACCOUNT IS NEEDED. Playing a YouTube URL is yt-dlp's job and never sees a
+# credential; only cliamp's own in-app browsing wants one.
+
+# syn-arcade's exit status for "the search came back empty".
+_EX_EMPTY = 100
+
+
+def play_music(query: str) -> str:
+    """Play the songs that match some words: an artist, a song, an album."""
+    q = " ".join((query or "").split())
+    if not q:
+        return "Error: play what? Name an artist, a song or an album."
+    if not shutil.which("syn-arcade"):
+        return ("Error: playing music by name goes through syn-arcade, which is "
+                "not installed — synpkg install syn-arcade")
+    try:
+        # ⚠ ONE argv ELEMENT. The words are somebody's, and syn-arcade takes
+        # the search as a single operand so a quote or a `&` stays a character.
+        r = _run(["syn-arcade", "big", "music", "yt", "play", q], timeout=180)
+    except subprocess.TimeoutExpired:
+        return f"Error: YouTube Music took too long to answer for “{q}”"
+    except OSError as e:
+        return f"Error: {e}"
+
+    said = [ln.strip() for ln in (r.stderr or "").splitlines() if ln.strip()]
+    if r.returncode == _EX_EMPTY:
+        return f"Nothing on YouTube Music matched “{q}”."
+    if r.returncode != 0:
+        why = said[-1] if said else f"syn-arcade exited {r.returncode}"
+        return "Error: " + re.sub(r"^syn-arcade:\s*", "", why)
+
+    m = re.search(r"queued (\d+)", r.stdout or "")
+    count = f"{m.group(1)} songs" if m else "songs"
+    title = _now_playing_title()
+    if title:
+        return f"Playing {title} — {count} for “{q}” from YouTube Music."
+    return f"Playing {count} for “{q}” from YouTube Music."
+
+
+def _now_playing_title() -> str:
+    """What syn-arcade says is playing, by name — never cliamp's own title,
+    which for a YouTube track is the last piece of its URL ("watch")."""
+    try:
+        r = _run(["syn-arcade", "big", "music", "status", "--rec"], timeout=5)
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+    rows = [ln.split("\t") for ln in (r.stdout or "").splitlines()]
+    if len(rows) < 2 or rows[0][:2] != ["state", "title"] or len(rows[1]) < 2:
+        return ""
+    return unquote(rows[1][1]).strip()
+
+
+def installed_games() -> list:
+    """The installed games' names, as syn-arcade's library lists them.
+
+    For telling "play diablo" (a game) from "play steely dan" (music). Empty
+    on a machine without syn-arcade or Steam, which claims nothing as a game.
+    """
+    if not shutil.which("syn-arcade"):
+        return []
+    try:
+        r = _run(["syn-arcade", "big", "games", "--rec"], timeout=5)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    rows = [ln.split("\t") for ln in (r.stdout or "").splitlines()]
+    if not rows or rows[0][:2] != ["appid", "name"]:
+        return []
+    return [unquote(row[1]) for row in rows[1:] if len(row) > 1 and row[1]]

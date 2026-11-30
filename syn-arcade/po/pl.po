@@ -936,6 +936,12 @@ msgstr[2] ""
 "syn-arcade: %d utworów na początku tej listy się nie odtworzy — zaczynam za "
 "nimi\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play wymaga czegoś do wyszukania\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: to jest za długie do wyszukania\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search wymaga czegoś do wyszukania\n"
 

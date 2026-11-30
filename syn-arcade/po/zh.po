@@ -896,6 +896,12 @@ msgid_plural ""
 "past them\n"
 msgstr[0] "syn-arcade: 那个列表开头的 %d 首放不了 — 从它们之后开始\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play 需要一个搜索内容\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: 内容太长，无法搜索\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search 需要一个搜索内容\n"
 

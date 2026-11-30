@@ -3256,7 +3256,15 @@ for a in "$@"; do
     prev="$a"
 done
 for last in "$@"; do :; done
+[ -n "${YT_SPEC_LOG:-}" ] && echo "$last" >> "$YT_SPEC_LOG"
 case "$last" in
+    # One song three ways and one other — what YouTube Music's songs tab
+    # answers for a song by name. See `yt play` below.
+    *music.youtube.com/search*)
+        printf 'Peg\nhttps://music.youtube.com/watch?v=ppppppppp01\n'
+        printf 'Peg (2025 Remaster)\nhttps://music.youtube.com/watch?v=ppppppppp02\n'
+        printf 'Black Friday\nhttps://music.youtube.com/watch?v=ppppppppp03\n'
+        printf 'PEG [Live]\nhttps://music.youtube.com/watch?v=ppppppppp04\n' ;;
     */feed/playlists)
         [ "$browser" = vivaldi ] || exit 1
         printf 'Late Night Drive\nhttps://www.youtube.com/playlist?list=PLaaa\n'
@@ -3726,6 +3734,46 @@ check "a station is not resumed over the source somebody chose instead" $?
 
 grep -q '^music_source = plex$' "$BIGCONF"
 check "...so the source they chose is still the source" $?
+
+# ── `yt play <words>`: what the assistant's "play steely dan" runs ─────────
+#
+# ⚠ THE SONGS TAB, AND THE WORDS ESCAPED. A `&`, `#` or `+` in somebody's
+# words is structure in a URL, and a space is `+`.
+YT_SPEC_LOG="$T/yt-spec.log"; export YT_SPEC_LOG
+printf 'music_source = ytmusic\n' > "$BIGCONF"
+: > "$CLIAMP_LOG"; : > "$YT_SPEC_LOG"; rm -f "$MARK"
+( CLIAMP_STATE=stopped; export CLIAMP_STATE
+  lastrun yt play 'AC/DC & co #1 +x' ) >/dev/null 2>&1
+grep -qxF 'https://music.youtube.com/search?q=AC%2FDC+%26+co+%231+%2Bx#songs' \
+    "$YT_SPEC_LOG"
+check "yt play searches YouTube Music's songs, with the words escaped" $?
+
+# ⚠ ONE COPY OF EACH SONG. A search for a song answers it several times over —
+# album cut, remaster, live — and queued as it came that is the same song
+# three times running.
+: > "$CLIAMP_LOG"
+( CLIAMP_STATE=stopped; export CLIAMP_STATE
+  lastrun yt play 'peg' ) >/dev/null 2>&1
+[ "$(grep -c '^cliamp queue' "$CLIAMP_LOG")" = 2 ] &&
+    grep -q 'cliamp queue https://music.youtube.com/watch?v=ppppppppp01' "$CLIAMP_LOG" &&
+    grep -q 'cliamp queue https://music.youtube.com/watch?v=ppppppppp03' "$CLIAMP_LOG"
+check "...and queues each song once, the first copy of it" $?
+
+grep -q 'cliamp toggle' "$CLIAMP_LOG"
+check "...and starts it" $?
+
+grep -q 'search%3Fq%3Dpeg%23songs' "$LAST"
+check "...and remembers the search, so Music resumes it" $?
+
+# ⚠ ONLY A SEARCH. A playlist with two songs of the same name is two songs —
+# the flat listing carries no artist to tell them apart.
+grep -q 'if (yt_is_search(url))' src/big.c
+check "...and only a search is collapsed, never a station" $?
+
+( PATH="$YTB:$MSTUB:$STUB"; export PATH; "$SA" big music yt play '  ' >/dev/null 2>&1 )
+[ "$?" = 2 ]
+check "...and nothing to search for is a usage error" $?
+unset YT_SPEC_LOG
 
 # A machine that has never played anything is not an error — it is every
 # machine on its first day, and the tile still starts the player.

@@ -233,6 +233,30 @@ TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "play_music",
+            "description": (
+                "Play music by name — an artist, a song, an album or a genre: "
+                "'steely dan', 'peg by steely dan', 'aja', '70s soft rock'. "
+                "Finds the songs on YouTube Music and plays them in the music "
+                "player, replacing whatever was playing. Use it whenever the "
+                "user asks to play or listen to something; you cannot play "
+                "anything any other way. Runs immediately."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "What to play, in the user's words",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "move_file",
             "description": (
                 "Move or rename a file or folder. Refuses to overwrite an "
@@ -758,6 +782,7 @@ TOOL_MAP = {
     "desktop_action": lambda args: desktop.desktop_action(**args),
     "desktop_setting": lambda args: desktop.desktop_setting(**args),
     "move_file": lambda args: desktop.move_file(**args),
+    "play_music": lambda args: desktop.play_music(**args),
     # chibi's half of the bridge. It owns the index and the memory; this only
     # asks. See vibe/chibi_bridge.py — assistant_bridge.py in chibi is the same
     # arrangement pointing the other way.

@@ -407,6 +407,111 @@ def _match_facts(line: str) -> Intent | None:
     return None
 
 
+# ── 6. music, by name ───────────────────────────────────────────────────────
+#
+# ⛔ "PLAY STEELY DAN" HAD NOWHERE TO GO. synsh claims only the bare "play
+# music"; nothing here claimed it either, so it reached the router, which sent
+# a line with no machine words to ASK — a mode with no tools — and no tool
+# could have played it anyway. The model's whole answer was a sentence.
+#
+# ⚠ `play` IS A REAL PROGRAM (sox), so a line that is a command must still
+# reach the shell route: anything shaped like a path, a file or a flag is not
+# claimed — `play song.wav` is sox's.
+#
+# ⚠ AND `play` IS ALSO WHAT PEOPLE SAY ABOUT GAMES. "play diablo" is not a
+# search for songs called Diablo, so a name in syn-arcade's game library, or an
+# installed application's, is not claimed. Nor are the phrases that are not
+# music at all — "play along", "play it again", "play the next song" — whose
+# answer is not a search.
+_PLAY_RES = tuple(re.compile(p, re.I) for p in (
+    r"^play\s+(?P<what>.+)$",
+    r"^(?:i want to|i wanna|i'd like to|i would like to|let me|let's)\s+"
+    r"(?:listen to|hear)\s+(?P<what>.+)$",
+    r"^listen to\s+(?P<what>.+)$",
+))
+
+# Words around the name that are not part of it.
+_PLAY_LEAD_RE = re.compile(
+    r"^(?:(?:some|a bit of|a little|a little bit of|a few)\s+)?"
+    r"(?:(?:songs?|music|tracks?|tunes|stuff|something|anything)\s+"
+    r"(?:by|from)\s+)?", re.I)
+_PLAY_TAIL_RE = re.compile(
+    r"\s+(?:on|from|off|using|with|in)\s+(?:youtube music|youtube|yt music|"
+    r"yt|cliamp|the music player)$", re.I)
+
+# Not a name to search for: the generic asks (synsh's "play music", or the
+# model's), transport, things on a screen, and pronouns.
+_PLAY_NOT = frozenset({
+    "music", "some music", "the music", "my music", "songs", "a song",
+    "some songs", "tunes", "some tunes", "something", "anything",
+    "something else", "something random", "random music", "a playlist",
+    "my playlist", "the radio", "radio",
+    "next", "next song", "the next song", "next track", "the next track",
+    "previous", "the previous song", "the last song", "last song",
+    "again", "pause", "resume",
+    "a video", "video", "videos", "the video", "a movie", "movie",
+    "the movie", "a film", "film", "an episode",
+    "youtube", "youtube music", "spotify", "plex", "jellyfin", "cliamp",
+})
+_PLAY_NOT_FIRST = frozenset({
+    # pronouns — "play it again", "play that one", "play them all"
+    "it", "that", "this", "them", "me", "us", "you", "him", "her",
+    # not music — "play along", "play around with", "play dead", "play nice"
+    "along", "around", "with", "dead", "fair", "nice", "safe", "pretend",
+    "back", "hard", "catch", "hide", "tag", "hooky",
+})
+_GAME_WORD_RE = re.compile(r"\b(?:game|games|match|round|level)\b", re.I)
+_FILEISH_RE = re.compile(r"(?:^[-~/.]|://|^www\.|\.[A-Za-z0-9]{2,4}$)")
+
+_games: list | None = None
+
+
+def _game_names() -> list:
+    """syn-arcade's game library, folded. Asked once per process."""
+    global _games
+    if _games is None:
+        _games = [g for g in (_fold(n) for n in desktop.installed_games()) if g]
+    return _games
+
+
+def _fold(s: str) -> str:
+    """Lowercase words only — "Diablo® IV" and "diablo iv" compare equal."""
+    return " ".join(re.sub(r"[^\w\s]", " ", s.lower()).split())
+
+
+def _is_game_or_app(what: str) -> bool:
+    w = _fold(what)
+    if len(w) >= 3:
+        for g in _game_names():
+            # "diablo" for "Diablo® IV" (whole words of a name), and "diablo
+            # iv please" for it too (a name, then more words). ⚠ WHOLE WORDS
+            # both ways: a game called "Q" must not take "queen", nor "Hades"
+            # take "hadestown".
+            if f" {w} " in f" {g} " or (len(g) >= 3 and f"{w} ".startswith(f"{g} ")):
+                return True
+    return desktop._desktop_entry(what, whole_words=True) is not None
+
+
+def _match_play(line: str) -> Intent | None:
+    for rx in _PLAY_RES:
+        m = rx.match(line)
+        if not m:
+            continue
+        raw = m.group("what").strip()
+        if _FILEISH_RE.search(raw):
+            return None
+        what = _PLAY_TAIL_RE.sub("", _PLAY_LEAD_RE.sub("", raw)).strip()
+        low = what.lower()
+        if not what or low in _PLAY_NOT or raw.lower() in _PLAY_NOT:
+            return None
+        if low.split()[0] in _PLAY_NOT_FIRST or _GAME_WORD_RE.search(low):
+            return None
+        if _is_game_or_app(what):
+            return None
+        return Intent("play_music", {"query": what}, why="play")
+    return None
+
+
 # ── the one entry point ─────────────────────────────────────────────────────
 #
 # ⚠ ORDER IS MEANING. The listing forms are tried before the opening ones
@@ -414,7 +519,8 @@ def _match_facts(line: str) -> Intent | None:
 # and reading a folder is the narrower reading of it. Settings and compositor
 # verbs go before the general open, so "show the dock" is a dock that comes
 # back rather than a search for something called "dock".
-_RULES = (_match_facts, _match_list, _match_action, _match_setting, _match_open)
+_RULES = (_match_facts, _match_list, _match_action, _match_setting, _match_play,
+          _match_open)
 
 
 def match(text: str) -> Intent | None:
@@ -459,4 +565,6 @@ def describe() -> list[str]:
         "move the bar to the bottom / turn the dock off — asks first",
         "pc stats / what are my specs / how much ram do i have "
         "— reads the hardware, does not guess",
+        "play <artist|song|album> / listen to <…> — YouTube Music's songs for "
+        "it, in the music player",
     ]

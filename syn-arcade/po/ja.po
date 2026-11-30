@@ -920,6 +920,12 @@ msgid_plural ""
 msgstr[0] ""
 "syn-arcade: そのリストの先頭 %d 曲は再生できません — その後から始めます\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play には検索する語が必要です\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: 検索するには長すぎます\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search には検索する語が必要です\n"
 

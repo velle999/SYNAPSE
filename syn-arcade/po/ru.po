@@ -937,6 +937,12 @@ msgstr[2] ""
 "syn-arcade: %d треков в начале этого списка не проиграются — начинаю после "
 "них\n"
 
+msgid "syn-arcade: big music yt play takes something to search for\n"
+msgstr "syn-arcade: big music yt play требует, что искать\n"
+
+msgid "syn-arcade: that is too long to search for\n"
+msgstr "syn-arcade: это слишком длинно для поиска\n"
+
 msgid "syn-arcade: big music yt search takes something to search for\n"
 msgstr "syn-arcade: big music yt search требует, что искать\n"
 
