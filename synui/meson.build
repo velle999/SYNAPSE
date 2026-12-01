@@ -2500,6 +2500,16 @@ test('assistant_state', assistant_state,
      args    : [meson.current_source_dir() / 'quickshell'],
      timeout : 30)
 
+# `hdmi_audio`: synui-hdmi-audio against stub wpctl/pw-dump/pw-metadata and a
+# fake ELD tree — never the real graph. A hand pick of the speakers survives the
+# TV sleeping and waking (restore + follow), an unplug puts back the PIN that
+# was there before (none = none, so a headset can still take over), and an
+# unplug whose sink has already gone is not read as a hand pick.
+hdmi_audio_test = find_program('tests/hdmi_audio_test.sh')
+test('hdmi_audio', hdmi_audio_test,
+     args    : [meson.current_source_dir() / 'systemd' / 'synui-hdmi-audio.sh'],
+     timeout : 60)
+
 # `bar_enabled`: turning the bar off turns off THE BAR. It used to be a
 # `pkill -x quickshell`, and that process is also every desktop widget, the OSD,
 # the start menu, the mixer and the notes — so the switch cleared the desktop.

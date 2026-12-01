@@ -4106,7 +4106,24 @@ pkgver=0.1.0
 #   The control panel's "on · laptop" / "off · desktop" label follows.
 #   lid_test: 3 new checks (controller only, BAT0 with no scope, scope=System);
 #   the first fails against 650.
-pkgrel=651
+# 652: A SCREEN THAT SLEEPS NO LONGER TAKES SOUND BACK. synui-hdmi-audio's
+#   header promised it would not move audio off a sink chosen by hand since it
+#   last acted; only `restore` checked, and it then deleted the state. A TV in
+#   standby drops hotplug, so every DPMS wake or resume is restore + follow,
+#   and `follow` found no state and moved sound back to the TV. Moving sound
+#   off a screen is now a DECLINE, kept per screen (the ELD's monitor name, not
+#   the per-port sink) until that screen is picked by hand again; up to 8.
+#   Two more from the same lines: "changed by hand" compared the PLAYING sink,
+#   which falls back to the speakers by itself once the screen's sink is gone,
+#   so a plain unplug read as a hand pick and left the TV pinned; it now reads
+#   default.configured.audio.sink. And `restore` pinned the old sink as a
+#   fresh choice, which stops a headset taking over on connect (synui-eq's
+#   313 bug); it now puts back the pin as it was, deleting it when there was
+#   none. State files without prev_pin still restore their sink.
+#   tests/hdmi_audio_test.sh (new, meson `hdmi_audio`): stub wpctl, pw-dump
+#   and pw-metadata over a world in files plus a fake ELD tree; 12 checks,
+#   7 fail against 651.
+pkgrel=652
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

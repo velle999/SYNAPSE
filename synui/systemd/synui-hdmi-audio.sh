@@ -45,16 +45,49 @@
 # that overrode a deliberate choice would have to be switched off permanently by
 # anyone who ever plugs in a screen and wants sound to stay on their headphones.
 #
+# ⚠ "Since it last acted" has to survive the screen SLEEPING. A TV in standby
+# drops hotplug, so DPMS and resume look exactly like unplug + plug: `restore`
+# then `follow`. Up to 651 `restore` saw the hand pick, deleted the state as
+# "served its purpose", and the next `follow` found no state, took the speakers
+# for a fresh start and moved sound back to the TV. Every wake undid the pick.
+# So moving sound off a screen is now remembered as a DECLINE of that screen
+# (keyed by the display's ELD name), and `follow` leaves a declined screen
+# alone until the user picks it again by hand.
+#
+# ── WHICH "DEFAULT" ─────────────────────────────────────────────────────────
+#
+# `wpctl set-default` does not merely point the audio somewhere: it writes
+# WirePlumber's `default.configured.audio.sink` — the user's CHOICE, which wins
+# by +30000 over anything that turns up later, a bluetooth headset included. Two
+# consequences, both of which 651 and earlier got wrong:
+#
+#   * A hand pick is seen in that key, not in @DEFAULT_AUDIO_SINK@. The actual
+#     default falls back to the speakers on its own the moment the screen's
+#     sink disappears, so comparing against it read every unplug as "the user
+#     moved it" and left the screen pinned for good.
+#   * `restore` puts back what the key said BEFORE `follow` — deleting it when
+#     there was none — rather than pinning the old sink as a fresh choice. A
+#     fresh pin of the speakers is what silently stopped a headset from taking
+#     over on connect (the same bug synui-eq had, synui 313).
+#
 # SynapseOS Project
 # SPDX-License-Identifier: GPL-2.0-or-later
 # https://github.com/velle999/SYNAPSE
 set -uo pipefail
 
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/synui"
-# What the default sink was before we moved it, so `restore` can put it back.
-# Also how `follow` knows the current default is one it set rather than one the
-# user picked.
+# key=value, every key optional:
+#   set=       the sink `follow` pinned; empty when it has not acted
+#   screen=    the screen it pinned it for (see screen_key)
+#   prev_pin=  default.configured.audio.sink before that — EMPTY IS A VALUE,
+#              "there was no pin", so the line is written even when empty
+#   prev=      the sink that was playing before, for the messages and for state
+#              files written before prev_pin existed
+#   declined=  a screen the user moved sound off by hand; one line per screen
 PREV="$STATE_DIR/hdmi-audio.state"
+# Declines are kept per screen so a laptop that visits two TVs keeps both
+# answers. The oldest falls off past this many.
+DECLINED_MAX=8
 
 ELD_DIR="${SYNUI_ELD_DIR:-/proc/asound}"
 
@@ -86,6 +119,14 @@ live_elds() {
 }
 
 has_live_eld() { [[ -n "$(live_elds)" ]]; }
+
+# What a decline is remembered against: the names of the displays attached
+# now. Not the sink — a laptop's one HDMI sink is the same node for every TV
+# it is ever plugged into, and turning one TV down must not turn down the
+# monitor at work.
+screen_key() {
+    live_elds | cut -d' ' -f3- | sort -u | paste -sd, -
+}
 
 # ── The graph ───────────────────────────────────────────────────────────────
 #
@@ -131,6 +172,87 @@ sink_id_by_name() {   # <node.name>
     pw_sinks | awk -F'\t' -v n="$1" '$2 == n { print $1; exit }'
 }
 
+# default.configured.audio.sink — see "WHICH DEFAULT" above. ⚠ The JSON has
+# two spellings: pactl and wpctl write `{ "name": "x" }`, WirePlumber's state
+# file restores compact `{"name":"x"}`. A reader matching one form returns
+# empty for the other, which is indistinguishable from "no pin".
+configured_sink() {
+    need pw-metadata || return 0
+    pw-metadata 0 default.configured.audio.sink 2>/dev/null |
+        sed -n "/key:'default.configured.audio.sink'/s/.*\"name\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"
+}
+
+set_configured_sink() {   # <node.name>, or "" for no pin
+    need pw-metadata || return 1
+    if [[ -n $1 ]]; then
+        pw-metadata 0 default.configured.audio.sink \
+            "{ \"name\": \"$1\" }" Spa:String:JSON >/dev/null 2>&1
+    else
+        pw-metadata -d 0 default.configured.audio.sink >/dev/null 2>&1
+    fi
+}
+
+# ── The state file ──────────────────────────────────────────────────────────
+
+st_set="" st_screen="" st_prev="" st_prev_pin="" st_has_prev_pin=0
+st_declined=()
+
+load_state() {
+    st_set="" st_screen="" st_prev="" st_prev_pin="" st_has_prev_pin=0
+    st_declined=()
+    [[ -f $PREV ]] || return 0
+    local k v
+    while IFS='=' read -r k v; do
+        case "$k" in
+            set)      st_set=$v ;;
+            screen)   st_screen=$v ;;
+            prev)     st_prev=$v ;;
+            prev_pin) st_prev_pin=$v; st_has_prev_pin=1 ;;
+            declined) [[ -n $v ]] && st_declined+=("$v") ;;
+        esac
+    done < "$PREV"
+}
+
+# Writes what is held, or removes the file when nothing is.
+save_state() {
+    if [[ -z $st_set && ${#st_declined[@]} -eq 0 ]]; then
+        rm -f "$PREV"
+        return 0
+    fi
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    local d tmp="$PREV.tmp.$$"
+    {
+        if [[ -n $st_set ]]; then
+            printf 'set=%s\nscreen=%s\nprev=%s\n' "$st_set" "$st_screen" "$st_prev"
+            (( st_has_prev_pin )) && printf 'prev_pin=%s\n' "$st_prev_pin"
+        fi
+        for d in "${st_declined[@]}"; do printf 'declined=%s\n' "$d"; done
+    } > "$tmp" && mv -f "$tmp" "$PREV"
+}
+
+clear_acted() { st_set="" st_screen="" st_prev="" st_prev_pin="" st_has_prev_pin=0; }
+
+is_declined() {   # <screen key>
+    local d
+    for d in "${st_declined[@]}"; do [[ $d == "$1" ]] && return 0; done
+    return 1
+}
+
+drop_declined() {   # <screen key>
+    local d keep=()
+    for d in "${st_declined[@]}"; do [[ $d == "$1" ]] || keep+=("$d"); done
+    st_declined=("${keep[@]}")
+}
+
+add_declined() {   # <screen key> — newest last, oldest dropped past the cap
+    [[ -n $1 ]] || return 0
+    drop_declined "$1"
+    st_declined+=("$1")
+    while (( ${#st_declined[@]} > DECLINED_MAX )); do
+        st_declined=("${st_declined[@]:1}")
+    done
+}
+
 first_digital_sink() {   # -> "<id>\t<node.name>\t<description>"
     pw_sinks | awk -F'\t' '$4 == 1 { print $1 "\t" $2 "\t" $3; exit }'
 }
@@ -140,7 +262,8 @@ first_digital_sink() {   # -> "<id>\t<node.name>\t<description>"
 cmd_follow() {
     has_live_eld || { echo "synui-hdmi-audio: no display with audio attached"; return 0; }
 
-    local cur; cur=$(default_sink_name)
+    local screen; screen=$(screen_key)
+    load_state
 
     # Wait for the sink. See "WHY IT WAITS" above.
     local waited=0 row=""
@@ -162,20 +285,59 @@ cmd_follow() {
     local id name desc
     IFS=$'\t' read -r id name desc <<<"$row"
 
+    local pin cur
+    pin=$(configured_sink)
+    cur=$(default_sink_name)
+
+    # Already chosen. A pin on this sink that is not ours is the user picking
+    # the screen by hand, which withdraws any earlier "no" to it.
+    if [[ $pin == "$name" ]]; then
+        if [[ $st_set == "$name" ]]; then
+            # Ours. The sink is per port, so this may be a different screen on
+            # it (swapped while suspended); a later decline is of THIS one.
+            if [[ $st_screen != "$screen" ]]; then
+                st_screen=$screen
+                save_state
+            fi
+        elif is_declined "$screen"; then
+            drop_declined "$screen"
+            save_state
+        fi
+        echo "synui-hdmi-audio: already on $desc"
+        return 0
+    fi
+
+    # It acted, and the pin has moved since: the screen slept and woke without
+    # `restore` getting to see it (the ELD stayed valid through standby, or the
+    # helper never ran). Same answer as `restore` gives — a decline. A pin
+    # still on st_set is ours, and this is a second screen arriving.
+    if [[ -n $st_set && $pin != "$st_set" ]]; then
+        add_declined "$st_screen"
+        clear_acted
+        save_state
+    fi
+
+    if is_declined "$screen"; then
+        echo "synui-hdmi-audio: sound was moved off ${screen:-this screen} by hand — leaving it"
+        return 0
+    fi
+
     [[ $name == "$cur" ]] && { echo "synui-hdmi-audio: already on $desc"; return 0; }
 
     # Remember where we came from, so `restore` has somewhere to go back to.
-    # Only a NON-digital sink is worth remembering: coming back from one screen
-    # to another screen is not a restore, and overwriting the saved speaker with
-    # a TV would strand the user on a disconnected sink later.
-    if [[ -n $cur && $cur != "$name" ]]; then
-        local cur_digital
-        cur_digital=$(pw_sinks | awk -F'\t' -v n="$cur" '$2 == n { print $4; exit }')
-        if [[ ${cur_digital:-0} != 1 ]]; then
-            mkdir -p "$STATE_DIR" 2>/dev/null
-            printf 'prev=%s\nset=%s\n' "$cur" "$name" > "$PREV"
-        fi
+    # st_set is empty here unless the pin is still ours, and a pin still ours
+    # means one screen's sound is being handed to another: keep
+    # the saved state, which describes the machine before ANY screen took it —
+    # overwriting it with the first screen would strand the user on a
+    # disconnected sink later.
+    if [[ -z $st_set ]]; then
+        st_prev=$cur
+        st_prev_pin=$pin
+        st_has_prev_pin=1
     fi
+    st_set=$name
+    st_screen=$screen
+    save_state
 
     wpctl set-default "$id" 2>/dev/null &&
         echo "synui-hdmi-audio: sound -> $desc" ||
@@ -187,35 +349,38 @@ cmd_restore() {
     # and there is nothing to restore to.
     has_live_eld && { echo "synui-hdmi-audio: a display with audio is still attached"; return 0; }
 
-    [[ -f $PREV ]] || return 0
-    local prev="" set=""
-    while IFS='=' read -r k v; do
-        case "$k" in prev) prev=$v ;; set) set=$v ;; esac
-    done < "$PREV"
-    [[ -n $prev ]] || return 0
+    load_state
+    # Nothing it set. Declines stay: a screen in standby is not a screen gone.
+    [[ -n $st_set ]] || return 0
 
-    # ⚠ Only undo what we did. If the default is no longer the sink this script
-    # set, the user has moved it since and restoring would override a choice
-    # they made by hand. The saved state goes either way — it has served its
-    # purpose and keeping it would fire at the next unplug instead.
-    local cur; cur=$(default_sink_name)
-    if [[ -n $set && -n $cur && $cur != "$set" ]]; then
-        rm -f "$PREV"
+    # ⚠ Only undo what we did — and ask the PIN, not the playing sink, which
+    # has already fallen back to the speakers if the screen's sink is gone.
+    local pin; pin=$(configured_sink)
+    if [[ $pin != "$st_set" ]]; then
+        add_declined "$st_screen"
+        clear_acted
+        save_state
         echo "synui-hdmi-audio: default sink was changed by hand — leaving it"
         return 0
     fi
 
-    local id; id=$(sink_id_by_name "$prev")
-    if [[ -z $id ]]; then
-        rm -f "$PREV"
-        echo "synui-hdmi-audio: previous sink '$prev' is gone" >&2
-        return 0
+    if (( st_has_prev_pin )); then
+        set_configured_sink "$st_prev_pin" &&
+            echo "synui-hdmi-audio: sound -> ${st_prev_pin:-the best available output}" ||
+            echo "synui-hdmi-audio: could not restore the default sink" >&2
+    else
+        # A state file from before prev_pin: all it knows is the sink.
+        local id; id=$(sink_id_by_name "$st_prev")
+        if [[ -n $id ]]; then
+            wpctl set-default "$id" 2>/dev/null &&
+                echo "synui-hdmi-audio: sound -> $st_prev" ||
+                echo "synui-hdmi-audio: could not restore sink $id" >&2
+        else
+            echo "synui-hdmi-audio: previous sink '$st_prev' is gone" >&2
+        fi
     fi
-
-    wpctl set-default "$id" 2>/dev/null &&
-        echo "synui-hdmi-audio: sound -> $prev" ||
-        echo "synui-hdmi-audio: could not restore sink $id" >&2
-    rm -f "$PREV"
+    clear_acted
+    save_state
 }
 
 cmd_status() {
@@ -223,6 +388,7 @@ cmd_status() {
     live_elds | sed 's/^/  /'
     [[ -n "$(live_elds)" ]] || echo "  (none — no display with audio attached)"
     echo "default=$(default_sink_name)"
+    echo "chosen=$(configured_sink)"
     echo "sinks:"
     pw_sinks | awk -F'\t' '{ printf "  %-6s %-52s digital=%s\n", $1, $2, $4 }'
     [[ -f $PREV ]] && { echo "saved:"; sed 's/^/  /' "$PREV"; }
