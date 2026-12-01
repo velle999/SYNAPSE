@@ -4094,7 +4094,19 @@ pkgver=0.1.0
 #   quickshell with a tone into the ALSA loopback: -10.5 dB read for a -10 dB
 #   tone. qmllint: nothing new. i18n_bar, i18n_bar_runtime, popup_hover_dismiss,
 #   qs_module, assistant_state green.
-pkgrel=650
+# 651: A DESKTOP WITH A CONTROLLER PAIRED IS NOT A LAPTOP. power_has_battery()
+#   counted every power_supply of type Battery, and a game controller, wireless
+#   mouse or headset registers one too, with `scope` = Device. A desktop whose
+#   only screen is a TV and with a Switch controller paired read as a laptop, so
+#   `hdmi_audio = auto` resolved on and every time the TV woke (DPMS, resume),
+#   synui-hdmi-audio `follow` moved the default sink to the TV with
+#   `wpctl set-default`, i.e. a +30000 pin the speakers never won back from.
+#   hdmi-audio.state's mtime matched the TV's hotplug to the second. A Battery
+#   with scope=Device is now skipped; a laptop battery has no scope or System.
+#   The control panel's "on · laptop" / "off · desktop" label follows.
+#   lid_test: 3 new checks (controller only, BAT0 with no scope, scope=System);
+#   the first fails against 650.
+pkgrel=651
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

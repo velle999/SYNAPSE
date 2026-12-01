@@ -181,6 +181,42 @@ static void set_ac(bool online)
     }
 }
 
+/* One entry in the fake power_supply tree, for power_has_battery(). A NULL
+ * scope leaves the file out, as an ACPI laptop battery does. */
+static void drop_supply(const char *name)
+{
+    char p[512], f[600];
+    snprintf(p, sizeof(p), "%s/%s", SYNUI_POWER_SUPPLY_DIR, name);
+    for (const char **a = (const char *[]){ "type", "scope", "online", NULL }; *a; a++) {
+        snprintf(f, sizeof(f), "%s/%s", p, *a);
+        unlink(f);
+    }
+    rmdir(p);
+}
+
+static void write_supply(const char *name, const char *type, const char *scope)
+{
+    char p[512], f[600];
+    drop_supply(name);
+    snprintf(p, sizeof(p), "%s", SYNUI_POWER_SUPPLY_DIR);
+    mkdir(p, 0700);
+    snprintf(p, sizeof(p), "%s/%s", SYNUI_POWER_SUPPLY_DIR, name);
+    mkdir(p, 0700);
+
+    snprintf(f, sizeof(f), "%s/type", p);
+    FILE *fp = fopen(f, "w");
+    assert(fp);
+    fprintf(fp, "%s\n", type);
+    fclose(fp);
+
+    if (!scope) return;
+    snprintf(f, sizeof(f), "%s/scope", p);
+    fp = fopen(f, "w");
+    assert(fp);
+    fprintf(fp, "%s\n", scope);
+    fclose(fp);
+}
+
 /* The fake /sys/class/drm output_sink_present() reads (meson points
  * SYNUI_DRM_SYSFS_DIR here). ⚠ Without it the "DP-2" below was the build
  * machine's own DP-2: power.c releases a head whose sink reads disconnected,
@@ -475,6 +511,21 @@ int main(void)
               "'%s' parses to %d, not %d", syn_lid_action_names[i],
               lid_action_from_name(syn_lid_action_names[i]), i);
     CHECK(lid_action_from_name("nonsense") == -1, "a junk action name parsed");
+
+    /* power_has_battery() is "is this a laptop?" — `hdmi_audio = auto` hangs
+     * off it. A paired controller's battery (scope=Device) made a desktop read
+     * as a laptop, and its TV then took the default sink on every wake. */
+    drop_supply("BAT0");
+    write_supply("nintendo_switch_controller_battery_0", "Battery", "Device");
+    CHECK(!power_has_battery(),
+          "a controller's battery (scope=Device) made a desktop read as a laptop");
+    write_supply("BAT0", "Battery", NULL);
+    CHECK(power_has_battery(), "a laptop battery with no scope was not counted");
+    write_supply("BAT0", "Battery", "System");
+    CHECK(power_has_battery(), "a laptop battery with scope=System was not counted");
+    drop_supply("nintendo_switch_controller_battery_0");
+    drop_supply("BAT0");
+    set_ac(true);   /* back to the tree every case above assumes */
 
     {
         char path[256];

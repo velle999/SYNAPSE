@@ -303,6 +303,13 @@ bool power_docked(syn_server_t *s)
  * A machine with no power supplies at all reads as a desktop, which is the safe
  * direction: the failure is "sound did not follow", not "sound moved to a
  * screen I am not using".
+ *
+ * ⚠ Only a battery that powers the MACHINE counts. A game controller, a
+ * wireless mouse or a bluetooth headset registers a power_supply of type
+ * Battery too, with `scope` = Device. Counting those turned a desktop with a
+ * controller paired into a "laptop", and the desktop's own TV then took the
+ * default sink every time it woke. A laptop's own battery has no `scope` or
+ * reads System, so only Device is skipped (upower draws the same line).
  */
 bool power_has_battery(void)
 {
@@ -322,8 +329,20 @@ bool power_has_battery(void)
         if (!fgets(type, sizeof(type), f)) type[0] = '\0';
         fclose(f);
         type[strcspn(type, "\r\n")] = '\0';
+        if (strcmp(type, "Battery") != 0) continue;
 
-        if (strcmp(type, "Battery") == 0) found = true;
+        char scope[32] = "";
+        snprintf(path, sizeof(path), "%s/%s/scope",
+                 SYNUI_POWER_SUPPLY_DIR, e->d_name);
+        f = fopen(path, "r");
+        if (f) {
+            if (!fgets(scope, sizeof(scope), f)) scope[0] = '\0';
+            fclose(f);
+            scope[strcspn(scope, "\r\n")] = '\0';
+        }
+        if (strcmp(scope, "Device") == 0) continue;
+
+        found = true;
     }
     closedir(d);
     return found;
