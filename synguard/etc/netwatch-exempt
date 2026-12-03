@@ -14,3 +14,9 @@
 # Syncthing's relay pool connects to dozens of relays on 22067/22070 to measure
 # them, which reads as a port scan once per boot.
 /usr/bin/syncthing
+
+# A BitTorrent client connects to dozens of peers, each on whatever port that
+# peer chose (6881, 31506, 49875, 51413, 57570, ...), which reads as a port
+# scan whenever a torrent starts: 29 HIGH alerts in one day.
+/usr/bin/qbittorrent
+/usr/bin/qbittorrent-nox

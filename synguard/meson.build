@@ -208,7 +208,9 @@ test('syscall_ret', syscall_ret_test, timeout: 60)
 netwatch_test = executable('netwatch_test',
   files('tests/netwatch_test.c', 'src/event_processor.c', 'src/core.c', 'src/sg_log.c'),
   include_directories: inc,
-  dependencies: [dep_threads, dep_systemd])
+  dependencies: [dep_threads, dep_systemd],
+  c_args: ['-DSYNGUARD_SHIPPED_EXEMPT="@0@/etc/netwatch-exempt"'.format(
+    meson.current_source_dir())])
 test('netwatch', netwatch_test, timeout: 60)
 
 # Attacker-chosen comm/path text against the AI classifier: the prompt it

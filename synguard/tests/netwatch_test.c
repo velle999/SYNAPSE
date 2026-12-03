@@ -396,6 +396,42 @@ static void test_exempt_by_executable(void)
     unlink(path);
 }
 
+/* The list as SHIPPED: every line is an absolute path that loads, and the
+ * programs that make a scan's shape by design are on it — syncthing's relay
+ * pool, and a BitTorrent client's peers (qbittorrent: 29 HIGH alerts in one
+ * day, 2026-11-27, every one a peer on its own port). */
+static void test_shipped_list(void)
+{
+#ifdef SYNGUARD_SHIPPED_EXEMPT
+    printf("the shipped exemption list\n");
+    static const char *const want[] = {
+        "/usr/bin/syncthing", "/usr/bin/qbittorrent", "/usr/bin/qbittorrent-nox",
+    };
+    const int nwant = (int)(sizeof(want) / sizeof(want[0]));
+    int got = netwatch_exempt_load(SYNGUARD_SHIPPED_EXEMPT);
+    CHECK(got == nwant, "the shipped list loads %d paths (got %d)", nwant, got);
+
+    FILE *f = fopen(SYNGUARD_SHIPPED_EXEMPT, "r");
+    char line[512];
+    int found[8] = {0}, other = 0;
+    while (f && fgets(line, sizeof(line), f)) {
+        char *p = line, *end;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '#' || *p == '\n' || !*p) continue;
+        end = p + strcspn(p, " \t#\n");
+        *end = '\0';
+        int k;
+        for (k = 0; k < nwant; k++)
+            if (!strcmp(p, want[k])) { found[k] = 1; break; }
+        if (k == nwant) other++;
+    }
+    if (f) fclose(f);
+    for (int k = 0; k < nwant; k++)
+        CHECK(found[k], "%s is on the shipped list", want[k]);
+    CHECK(other == 0, "nothing else is on it (%d other lines)", other);
+#endif
+}
+
 int main(void)
 {
     printf("netwatch tests\n\n");
@@ -411,6 +447,7 @@ int main(void)
     test_loopback_ignored();
     test_reason_fits_the_secfeed();
     test_exempt_by_executable();
+    test_shipped_list();
 
     printf("\n%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

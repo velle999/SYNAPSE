@@ -213,7 +213,15 @@ pkgver=0.1.0
 #   tests/ai_budget_test.c against a fake synapd, red on 52 (30 identical
 #   sudos = 30 calls; the model held 3000 ms of 3003 ms wall; asked again 2 s
 #   after a timeout), ok on 53; ASan/UBSan clean.
-pkgrel=53
+# 54: a BitTorrent client is not a port scan. qbittorrent connects to dozens
+#   of peers, each on the port that peer chose, which netwatch reads as "N
+#   hosts on non-web ports in <10s": 29 HIGH alerts on 2026-11-27. The shipped
+#   netwatch-exempt (backup=, matched on /proc/<pid>/exe, never the name) now
+#   lists /usr/bin/qbittorrent and /usr/bin/qbittorrent-nox beside syncthing.
+#   The connections still go through the rules; only netwatch's alert is
+#   logged instead. tests/netwatch_test.c reads the shipped list: 3 FAIL on 53,
+#   all passed on 54.
+pkgrel=54
 pkgdesc="SynapseOS AI-driven security monitor and threat classifier"
 arch=('x86_64')
 license=('GPL-2.0-or-later')
