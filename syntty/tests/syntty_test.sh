@@ -2130,6 +2130,40 @@ else
     [ "${held_cpu:-999}" -lt 100 ]
     check "...and a held window idles rather than spinning (${held_cpu}0 ms cpu)" $?
 
+    # ⚠ THE KEY THAT CLOSES A HELD WINDOW MUST NOT CRASH IT. The press releases
+    # the last tab, which leaves no terminal behind it; the RELEASE of the same
+    # key is usually already read and is dispatched in the same batch, before
+    # the loop sees that the window is closed. syntty ≤38 then read the key
+    # flags of a terminal that was gone and died of SIGSEGV — every time
+    # `syn-update apply` finished in a held window and somebody pressed Space.
+    #
+    # The batch is made deterministic: wtype's virtual keyboard exists first
+    # (so the window has bound a keyboard), the window is SIGSTOPped, the key
+    # is typed while it cannot read, and SIGCONT hands it press and release in
+    # one read. A private cage, never the live seat. 0 is the key closing the
+    # window with the child's status; 143 is the key never arriving (the rig,
+    # under load), which is said as a skip rather than called a pass.
+    if command -v wtype >/dev/null 2>&1; then
+        rc=$(WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+             XDG_CACHE_HOME="$FC" timeout 30 cage -- /bin/sh -c '
+            ulimit -c 0
+            "$0" --hold -e /bin/true & p=$!
+            sleep 2
+            wtype -s 2000 -k space -s 1000 &
+            sleep 1; kill -STOP $p
+            sleep 2; kill -CONT $p
+            sleep 2; kill $p 2>/dev/null
+            wait $p; echo "held-exit=$?"' "$ST" 2>/dev/null |
+             sed -n 's/^held-exit=//p')
+        case "$rc" in
+            0)   ok "...and the key that closes it does not crash it" ;;
+            143) echo "  skip  the closing key (the virtual keyboard never reached the window)" ;;
+            *)   bad "...and the key that closes it does not crash it (status ${rc:-none})" ;;
+        esac
+    else
+        echo "  skip  the closing key (wtype is not installed)"
+    fi
+
     # ⚠ THE OUTPUT MUST SURVIVE THE HANGUP. POLLHUP arrives on the same
     # revents that carry the child's last write, so a loop that checks for
     # hangup before draining throws away everything the child printed as it

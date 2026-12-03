@@ -301,6 +301,21 @@
 # `check "…" $?` and flags head, grep -m, and an awk RULE that exits; an awk
 # that sets a flag and exits from END has already read to EOF, and `sed -n '1p'`
 # is the safe `head -1`.
+#
+# ── 0.1.0-39: the key that closes a held window no longer crashes it ─────────
+#
+# Two coredumps on the desktop, 11-30 14:52 and 15:37, both
+# `syntty --hold -e syn-update apply`, both SIGSEGV at the same offset with
+# keycode 65 (Space) in hand. The press releases the last held tab, which sets
+# the window's grid, vt and pty to NULL; the release of the same key is already
+# in the batch libwayland is dispatching, and key_input read the key flags of
+# the vt that was gone (st_vt_kbd_flags(NULL)) before the loop saw w->closed.
+# A click, a wheel notch or the end of a paste in that batch read the same NULL
+# grid. All four now return when no tab is left (no_terminal()).
+#
+# Test: the --hold section types Space through wtype's virtual keyboard while
+# the window is SIGSTOPped, so press and release arrive in one read, in a
+# headless cage. 38: status 139, 283 ok / 1 FAIL. 39: 284 ok, meson test 2/2.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -308,7 +323,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=38
+pkgrel=39
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

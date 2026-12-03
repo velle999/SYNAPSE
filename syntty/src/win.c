@@ -1747,8 +1747,23 @@ static bool is_modifier_sym(xkb_keysym_t k)
 	    || k == XKB_KEY_ISO_Level3_Shift || k == XKB_KEY_ISO_Level5_Shift;
 }
 
+/* ⚠ INPUT CAN OUTLIVE THE LAST TAB. Closing it sets w->g, w->vt and w->pty to
+ * NULL, but the loop only sees w->closed after the whole batch of events it read
+ * has been dispatched. The release of the key that closed a held window is
+ * usually in that batch already, and so can be a click, a wheel notch or the end
+ * of a paste. Every input path that reads the active tab asks this first:
+ * syntty ≤38 died of SIGSEGV in st_vt_kbd_flags(NULL) whenever Space closed a
+ * held `syn-update apply` window. */
+static bool no_terminal(const win_t *w)
+{
+	return w->ntabs == 0;
+}
+
 static void key_input(win_t *w, xkb_keycode_t code, bool pressed)
 {
+	if (no_terminal(w))
+		return;
+
 	/* ── a HELD tab, whose child is gone ────────────────────────────────────
 	 *
 	 * There is nothing to type at: the pty is closed and the pid reaped, so
@@ -2346,6 +2361,8 @@ static const struct zwp_primary_selection_device_v1_listener ps_device_listener 
 /* Everything a paste ends in: the transform, then the pty. */
 static void paste_finish(win_t *w, const char *text, size_t len)
 {
+	if (no_terminal(w))
+		return;
 	size_t n = 0;
 	char *out = st_paste_encode(text, len, w->g->bracketed_paste, &n);
 	if (n)
@@ -2665,6 +2682,8 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
 	case BTN_RIGHT:  b = ST_BTN_RIGHT;  break;
 	default:         return;            /* side buttons: nothing to say yet */
 	}
+	if (no_terminal(w))
+		return;
 
 	if (down)
 		w->buttons |= 1u << b;
@@ -2740,7 +2759,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial,
 /* One wheel notch, once the frame that describes it has arrived. */
 static void wheel(win_t *w, int axis, int notches)
 {
-	if (notches == 0)
+	if (notches == 0 || no_terminal(w))
 		return;
 
 	if (mouse_reporting(w)) {
