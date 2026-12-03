@@ -530,7 +530,15 @@ pkgver=0.1.0
 #   xz test files). Its row here says "unreadable" and not "needs a look", and
 #   a sweep with only those says nothing was flagged but some files could not
 #   be scanned. One string, all thirteen catalogs, 535/535.
-pkgrel=68
+# 69: PAIRING CAN SAY WHICH CLIENT. With two Moonlight clients waiting at
+#   once, `syn-remote stream pair` will not guess which one the PIN is for and
+#   lists their addresses; Settings sent the PIN alone and had nowhere to give
+#   one back. `set remote-stream-pair <PIN> [address]` passes an address on
+#   (inet_pton, v4 or v6, nothing else), and the pairing row has an optional
+#   "client address, if asked" box beside the PIN that Pair sends when it is
+#   filled. tests: 8 FAIL on 68 (the address was dropped, and five malformed
+#   ones were accepted), 438/438 on 69. One string, all thirteen catalogs.
+pkgrel=69
 pkgdesc="SynapseOS settings: displays and resolution, keyboard and language, date and time, network addresses and interfaces, Bluetooth, power and sleep, kernels, and where configuration lives"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

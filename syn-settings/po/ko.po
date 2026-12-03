@@ -364,6 +364,9 @@ msgstr "synui 전용 — 실행 중인 세션은 %1입니다"
 msgid "the PIN Moonlight shows"
 msgstr "Moonlight가 표시하는 PIN"
 
+msgid "client address, if asked"
+msgstr "요청되면 클라이언트 주소"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

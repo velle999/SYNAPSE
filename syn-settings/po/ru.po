@@ -373,6 +373,9 @@ msgstr "только synui — запущенный сеанс: %1"
 msgid "the PIN Moonlight shows"
 msgstr "PIN-код, который показывает Moonlight"
 
+msgid "client address, if asked"
+msgstr "адрес клиента, если его спросят"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

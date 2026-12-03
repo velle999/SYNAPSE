@@ -1454,6 +1454,35 @@ FloatingWindow {
                           leftMargin: 12; verticalCenter: parent.verticalCenter }
                 spacing: 8
 
+                // ── Pairing: which client, when two are waiting ─────────────
+                // Optional. syn-remote pairs the one Moonlight client that is
+                // waiting; with two at once it will not guess (the PIN only
+                // works for the client that showed it) and lists their
+                // addresses — this is where one is typed back.
+                Rectangle {
+                    visible: root.actionArgFor(root.selAction, "set") === "remote-stream-pair"
+                    width: 170; height: 26; radius: 4
+                    color: root.cBg
+                    border { width: 1; color: pairAddrField.activeFocus ? root.cAccent : root.wash(0.25) }
+                    clip: true
+                    TextInput {
+                        id: pairAddrField
+                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: root.cText
+                        font { family: root.uiFont; pixelSize: root.ui(12) }
+                        selectByMouse: true
+                    }
+                    Text {
+                        anchors { fill: parent; leftMargin: 8 }
+                        verticalAlignment: Text.AlignVCenter
+                        visible: pairAddrField.text === ""
+                        text: I18n.tr("client address, if asked")
+                        color: root.cDim
+                        font { family: root.uiFont; pixelSize: root.ui(11) }
+                    }
+                }
+
                 // ── Users: a password, typed twice ──────────────────────────
                 // Twice because nothing on this machine will ever show it back:
                 // a typo here is an account nobody can sign in to.
@@ -1611,9 +1640,12 @@ FloatingWindow {
                         // called "X drop:X".
                         const arg = root.actionArgFor(root.selAction, v)
                         if (v === "set" && arg === "remote-stream-pair") {
-                            root.runWrite(["set", arg, editField.text.trim()],
+                            const from = pairAddrField.text.trim()
+                            root.runWrite(["set", arg, editField.text.trim()]
+                                              .concat(from ? [from] : []),
                                           I18n.tr("pairing…"))
                             editField.text = ""
+                            pairAddrField.text = ""
                         } else if (v === "set")
                             root.runWrite(["set", arg, editField.text],
                                           I18n.tr("setting %1…").arg(arg))

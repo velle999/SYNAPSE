@@ -364,6 +364,9 @@ msgstr "केवल synui — चल रहा सत्र %1 है"
 msgid "the PIN Moonlight shows"
 msgstr "Moonlight जो PIN दिखाता है"
 
+msgid "client address, if asked"
+msgstr "क्लाइंट का पता, अगर पूछा जाए"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

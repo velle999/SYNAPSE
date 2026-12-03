@@ -368,6 +368,9 @@ msgstr "synui 専用 — 実行中のセッションは %1 です"
 msgid "the PIN Moonlight shows"
 msgstr "Moonlight に表示された PIN"
 
+msgid "client address, if asked"
+msgstr "求められた場合はクライアントのアドレス"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

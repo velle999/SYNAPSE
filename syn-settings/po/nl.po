@@ -374,6 +374,9 @@ msgstr "alleen synui — de draaiende sessie is %1"
 msgid "the PIN Moonlight shows"
 msgstr "de pincode die Moonlight toont"
 
+msgid "client address, if asked"
+msgstr "adres van de client, als erom gevraagd wordt"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

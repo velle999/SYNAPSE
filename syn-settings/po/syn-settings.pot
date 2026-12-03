@@ -259,6 +259,9 @@ msgstr ""
 msgid "again"
 msgstr ""
 
+msgid "client address, if asked"
+msgstr ""
+
 msgid "connecting %1…"
 msgstr ""
 

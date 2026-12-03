@@ -372,6 +372,9 @@ msgstr "apenas synui — a sessão em execução é %1"
 msgid "the PIN Moonlight shows"
 msgstr "o PIN que o Moonlight mostra"
 
+msgid "client address, if asked"
+msgstr "endereço do cliente, se for pedido"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

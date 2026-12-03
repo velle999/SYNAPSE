@@ -363,6 +363,9 @@ msgstr "仅限 synui — 当前运行的会话是 %1"
 msgid "the PIN Moonlight shows"
 msgstr "Moonlight 显示的 PIN"
 
+msgid "client address, if asked"
+msgstr "客户端地址（如被询问）"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

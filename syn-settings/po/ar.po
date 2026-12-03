@@ -370,6 +370,9 @@ msgstr "synui فقط — الجلسة العاملة هي %1"
 msgid "the PIN Moonlight shows"
 msgstr "الرمز الذي يعرضه Moonlight"
 
+msgid "client address, if asked"
+msgstr "عنوان العميل، إن طُلب"
+
 msgid ""
 "the accounts on this machine — adding one, its password, whether it can "
 "administer the machine, its fingerprints, and removing it"

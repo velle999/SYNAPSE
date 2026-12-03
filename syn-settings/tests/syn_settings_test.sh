@@ -2999,6 +2999,23 @@ PATH="$pairbin:$PATH" "$BIN" set remote-stream-pair 4368 >/dev/null 2>&1 \
 PATH="$pairbin:$PATH" "$BIN" set remote-stream-pair 0000 >/dev/null 2>&1 \
     && bad "a PIN syn-remote refused was reported as paired" \
     || ok "...and a PIN it refuses is a failure, not a success"
+# With two clients waiting syn-remote asks which, by address, and the window
+# had nowhere to say it. The address goes on as `stream pair <PIN> <address>`,
+# and only an address literal does.
+: > "$pairlog"
+PATH="$pairbin:$PATH" "$BIN" set remote-stream-pair 4368 192.0.2.7 >/dev/null 2>&1
+PATH="$pairbin:$PATH" "$BIN" set remote-stream-pair 4368 2001:db8::7 >/dev/null 2>&1
+got=$(paste -sd'|' "$pairlog")
+[ "$got" = "stream pair 4368 192.0.2.7|stream pair 4368 2001:db8::7" ] \
+    && ok "an address after the PIN reaches syn-remote, v4 and v6" \
+    || bad "an address after the PIN did not reach syn-remote as given: [$got]"
+: > "$pairlog"
+for badaddr in '192.0.2.7;id' '-h' 'host.example' '192.0.2.300' '192.0.2.7 x'; do
+    PATH="$pairbin:$PATH" "$BIN" set remote-stream-pair 4368 "$badaddr" >/dev/null 2>&1 \
+        && bad "an address of [$badaddr] was accepted"
+done
+[ -s "$pairlog" ] && bad "a malformed address reached syn-remote: [$(cat "$pairlog")]" \
+                  || ok "...and anything that is not an address is refused before it runs"
 rm -rf "$pairbin"
 # The window and the binary name the same key: the row's action in remote.c,
 # and the key the window turns into a Pair button and a hint.
@@ -3008,6 +3025,12 @@ if [ -r "$qml" ]; then
         && [ "$(grep -c '"remote-stream-pair"' "$qml")" -ge 3 ] \
         && ok "the pairing row and the window's Pair button name the same key" \
         || bad "remote.c's pairing action and the window's Pair button disagree"
+    # The Pair button sends the address box when it holds something, and the
+    # box is shown on the pairing row only.
+    npa=$(grep -c "pairAddrField" "$qml" || :)
+    grep -qF '.concat(from ? [from] : [])' "$qml" && [ "$npa" -ge 4 ] \
+        && ok "the window's Pair button sends the client address when one is typed" \
+        || bad "the window has no address to send with the PIN (pairAddrField x$npa)"
 fi
 
 # ── a stopped streaming server, and the session services under a switch ────

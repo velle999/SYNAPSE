@@ -20,6 +20,8 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 
 static int refuse(const char *msg)
 {
@@ -317,10 +319,24 @@ int do_set(int argc, char **argv)
 		size_t n = strlen(val);
 		if (n < 4 || n > 8 || strspn(val, "0123456789") != n)
 			return refuse("remote-stream-pair takes the digits Moonlight shows");
+		/* ⚠ THE ADDRESS ONLY CHOOSES. With two Moonlight clients waiting at
+		 * once, syn-remote will not guess which one the PIN is for — the PIN
+		 * is the key that client's pairing is encrypted with, and offering it
+		 * to the other fails that one — so it refuses and lists both
+		 * addresses. The window had nowhere to give one back. An address
+		 * literal and nothing else, checked by inet_pton rather than by a
+		 * character class, because it is handed on as an argument. */
+		const char *from = argc > 2 && argv[2][0] ? argv[2] : NULL;
+		if (from) {
+			unsigned char ab[sizeof(struct in6_addr)];
+			if (inet_pton(AF_INET, from, ab) != 1 &&
+			    inet_pton(AF_INET6, from, ab) != 1)
+				return refuse("remote-stream-pair takes an IP address after the PIN");
+		}
 		if (!have_cmd("syn-remote"))
 			return refuse("syn-remote is not installed");
 		char *a[] = { (char *)"syn-remote", (char *)"stream",
-		              (char *)"pair", (char *)val, NULL };
+		              (char *)"pair", (char *)val, (char *)from, NULL };
 		return run_or_show(a);
 	}
 
