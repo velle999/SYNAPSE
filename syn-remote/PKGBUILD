@@ -365,7 +365,22 @@ pkgver=0.1.0
 #   focused, scaled, primary-only, sizeless and absent — and the setting; red
 #   8 of 11 on 21 (the three that pass are the no-size cases, which 21 already
 #   got right), 278/278 on 22.
-pkgrel=22
+#
+# 23: THE PAM SIGN-IN HAS A LOCKOUT. `auth pam` signs a VNC viewer in through
+#   /etc/pam.d/wayvnc, the wayvnc package's: pam_unix with pam_tally2's
+#   deny=3 unlock_time=600, which Linux-PAM >= 1.5 ignores, plus nodelay — so
+#   no wrong password was counted or delayed. pam_faillock cannot help (wayvnc
+#   runs as the user; the tally is root's) and the file is replaced on every
+#   wayvnc upgrade. syn-remote-pamguard.c is preloaded into wayvnc by `run`
+#   when PAM is on: three failures lock the sign-in for ten minutes from the
+#   last (a locked sign-in is refused without asking PAM, so the right
+#   password waits too), each failure costs 2 s, a success clears the count,
+#   kept in $XDG_RUNTIME_DIR so a wayvnc restart does not reset it. Without
+#   the library installed, `run` and `auth pam` say there is no lockout. The
+#   comments that reasoned from a deny=3 that never worked are reworded.
+#   syn_remote_test §4b builds it and signs in through real libpam
+#   (pam_start_confdir, pam_deny/pam_permit): 3 FAIL on 22, 290/290 on 23.
+pkgrel=23
 pkgdesc="Remote desktop for SynapseOS — VNC or a Moonlight stream on a display of its own, with the screen woken, the machine held awake while somebody is connected, and a magic packet to wake it when it is not"
 arch=('any')
 url="https://github.com/velle999/SYNAPSE"
@@ -433,6 +448,10 @@ build() {
     # ⚠ Two ioctls and no libraries. This is what ethtool would have been
     # installed for, and it is smaller than the dependency.
     gcc -O2 -Wall -Wextra -o syn-remote-wol syn-remote-wol.c
+
+    # The PAM sign-in lockout, preloaded into wayvnc by `syn-remote run`.
+    gcc -O2 -Wall -Wextra -shared -fPIC -o libsyn-remote-pamguard.so \
+        syn-remote-pamguard.c -ldl
 }
 
 package() {
@@ -477,6 +496,9 @@ package() {
     # in that the action does not cover, and a setuid bit would make it one
     # that answers to anybody rather than to an active local session.
     install -Dm755 syn-remote-wol "$pkgdir/usr/lib/syn-remote/syn-remote-wol"
+    # A preload, not a program: 0644, and only `syn-remote run` names it.
+    install -Dm644 libsyn-remote-pamguard.so \
+        "$pkgdir/usr/lib/syn-remote/libsyn-remote-pamguard.so"
     install -Dm644 org.synapseos.syn-remote.policy \
         "$pkgdir/usr/share/polkit-1/actions/org.synapseos.syn-remote.policy"
 

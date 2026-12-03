@@ -51,6 +51,11 @@ SETTINGS="$CONF_DIR/syn-remote.conf"
 UNIT=syn-remote.service
 # wayvnc's PAM service. Overridable so the suite can run without wayvnc.
 WAYVNC_PAM="${SYN_REMOTE_WAYVNC_PAM:-/etc/pam.d/wayvnc}"
+# The lockout preloaded into wayvnc when PAM sign-in is on (see cmd_auth), and
+# where it keeps its count: the runtime dir, so restarting wayvnc does not
+# reset it. Overridable so the suite can build its own.
+PAMGUARD="${SYN_REMOTE_PAMGUARD:-/usr/lib/syn-remote/libsyn-remote-pamguard.so}"
+PAMGUARD_STATE="${XDG_RUNTIME_DIR:-/tmp}/syn-remote.pam-failures"
 IDLE_INHIBIT=/usr/lib/synui/synui-idle-inhibit
 # The one file anything else reads to know somebody is watching. In the runtime
 # dir because it describes THIS session and must not outlive it.
@@ -287,8 +292,8 @@ write_wayvnc_config() {
         printf 'private_key_file=%s\n' "$KEY"
         if [ "$(setting pam off)" = on ]; then
             # PAM overrides username/password and authenticates against this
-            # machine's own accounts — one fewer secret to keep, and NO
-            # lockout: see cmd_auth.
+            # machine's own accounts — one fewer secret to keep. Its lockout
+            # is syn-remote's own, preloaded by `run`: see cmd_auth.
             echo 'enable_pam=true'
         else
             printf 'username=%s\n' "$(setting username "${USER:-$(id -un)}")"
@@ -580,8 +585,8 @@ watch_clients() {
     # in the unit: a remote desktop that gives up is one nobody can use to reach
     # a machine they are not standing next to.
     # ⚠ Retrying here is safe — wayvncctl speaks the UNIX control socket, which
-    # does no authentication. Never write a retry loop against port 5900; that
-    # is PAM, and this desktop ships a lockout. See tests/17.
+    # does no authentication. Never write a loop that SIGNS IN on port 5900:
+    # with PAM sign-in on, three failures lock it for ten minutes (cmd_auth).
     # ⚠ Unbounded in real use, boundable for tests. A suite cannot assert
     # anything about a loop that never returns, and killing one from outside
     # races the backoff -- so the COUNT is a knob, defaulting to no limit.
@@ -764,6 +769,19 @@ cmd_run() {
     start=$(startup_output) || start=
     printf '%s\n' "$start" > "$BOUND" 2>/dev/null
     watcher_main &
+    # ⛔ THE LOCKOUT GOES IN WITH PAM. wayvnc's own PAM policy counts nothing
+    # (cmd_auth), so with PAM sign-in on, wayvnc runs with the guard in front
+    # of pam_authenticate: three wrong passwords lock it for ten minutes. A
+    # machine without the guard says so rather than serving PAM unguarded
+    # silently.
+    if [ "$(setting pam off)" = on ]; then
+        if [ -r "$PAMGUARD" ]; then
+            LD_PRELOAD="$PAMGUARD${LD_PRELOAD:+:$LD_PRELOAD}" \
+            SYN_REMOTE_PAMGUARD_STATE="$PAMGUARD_STATE" \
+                exec wayvnc --config="$WAYVNC_CONF" ${start:+"--output=$start"}
+        fi
+        err "the sign-in lockout is not installed ($PAMGUARD): wrong passwords are not counted"
+    fi
     exec wayvnc --config="$WAYVNC_CONF" ${start:+"--output=$start"}
 }
 
@@ -965,19 +983,25 @@ cmd_password() {
 cmd_auth() {
     case "${1:-}" in
         pam)
-            # ⛔ NO LOCKOUT, AND NONE IS POSSIBLE HERE. /etc/pam.d/wayvnc (the
+            # ⛔ WAYVNC'S OWN POLICY COUNTS NOTHING. /etc/pam.d/wayvnc (the
             # wayvnc package's) is pam_unix alone. Its deny=3 and unlock_time
             # are pam_tally2's options, gone from Linux-PAM since 1.5: pam_unix
             # logs "unrecognized option" for both and ignores them, and its
             # nodelay drops the failure delay too. pam_faillock cannot be added
             # either — wayvnc runs as the user, and the tally is root's, in
-            # /run/faillock. Wrong guesses cost nothing, so the generated
-            # password stays the default and this says so.
+            # /run/faillock — and the file is replaced on every wayvnc upgrade.
+            # So the lockout is syn-remote's own: `run` preloads
+            # syn-remote-pamguard.c into wayvnc. Without it, this says there
+            # is none.
             [ -r "$WAYVNC_PAM" ] ||
                 die "wayvnc ships no PAM policy on this machine"
             set_setting pam on
             printf 'Sign in with your own account password.\n'
-            printf 'This sign-in has no lockout: wrong passwords are neither counted nor delayed.\n' ;;
+            if [ -r "$PAMGUARD" ]; then
+                printf 'Three wrong passwords lock this sign-in for 10 minutes.\n'
+            else
+                printf 'This sign-in has no lockout: wrong passwords are neither counted nor delayed.\n'
+            fi ;;
         password)
             set_setting pam off
             ensure_credentials
@@ -1726,12 +1750,12 @@ RFB
 }
 
 # ⛔ AT MOST TWO PROBES, EVER, AND NEVER A STREAM OF THEM. Each probe is a real
-# RFB session that ends without authenticating, and wayvnc authenticates through
-# PAM — where this desktop ships `deny=3`. A poll loop at one probe a second
-# therefore walks a person straight into a lockout on their own machine, which
-# is far worse than the grey frame it was trying to avoid. Two is under the
-# limit with room to spare, and the second one is what catches a compositor
-# that was still bringing its outputs back.
+# RFB session on the machine being reached: wayvnc accepts it, sets it up and
+# logs it, and it ends without authenticating. It never reaches PAM, so it
+# never counts toward the sign-in lockout — but a poll loop at one probe a
+# second is forty-five sessions in somebody's log for one connect. Two is
+# enough: the second one is what catches a compositor that was still bringing
+# its outputs back.
 #
 # ⚠ It answers "ready or not" and the caller carries on either way — a machine
 # that is answering is worth handing to the viewer even if it has not greeted
@@ -2055,9 +2079,9 @@ cmd_connect() {
                 # exactly the grey screen this is here to avoid.
                 # ⛔ THE SECOND WAIT IS VNC'S ALONE. It watches for wayvnc's
                 # "RFB 003.00x" greeting, which a streaming host does not speak
-                # — and every probe is an unauthenticated session against a
-                # server whose PAM stack has deny=3 on it, which is why that
-                # wait is bounded even where it applies. Moonlight does its own
+                # — and every probe is a session on the far machine that ends
+                # without authenticating, which is why that wait is bounded
+                # even where it applies. Moonlight does its own
                 # reachability check and says so; there is nothing useful to
                 # add here for a stream.
                 if [ "$kind" = stream ]; then

@@ -124,17 +124,83 @@ set_setting pam off
 write_wayvnc_config
 grep -q '^password=' "$wv" && ok "...and comes back when PAM is off" || bad "password not restored"
 
-# ⛔ AND IT SAYS THERE IS NO LOCKOUT, because there is none: wayvnc's PAM
-# service is pam_unix alone, and wayvnc runs as the user, where pam_faillock
-# cannot keep a tally. Up to 18 this was presented as "the same three-try
-# lockout as any other login".
+# ⛔ AND IT SAYS WHETHER THERE IS A LOCKOUT. wayvnc's PAM service is pam_unix
+# alone, and wayvnc runs as the user, where pam_faillock cannot keep a tally.
+# Up to 18 this was presented as "the same three-try lockout as any other
+# login" when there was none; since 23 the lockout is syn-remote's own
+# (syn-remote-pamguard.c), and a machine without it is told so.
 printf 'auth required pam_unix.so nodelay deny=3 unlock_time=600\n' > "$T/wayvnc.pam"
-out=$(SYN_REMOTE_WAYVNC_PAM="$T/wayvnc.pam" SYN_REMOTE_SOURCE_ONLY=1 \
-      bash -c '. "$0"; cmd_auth pam' "$SR" 2>&1)
+out=$(SYN_REMOTE_WAYVNC_PAM="$T/wayvnc.pam" SYN_REMOTE_PAMGUARD="$T/no-such.so" \
+      SYN_REMOTE_SOURCE_ONLY=1 bash -c '. "$0"; cmd_auth pam' "$SR" 2>&1)
 printf '%s\n' "$out" | grep -q 'has no lockout' \
-    && ok "auth pam says the sign-in has no lockout" \
+    && ok "without the guard, auth pam says the sign-in has no lockout" \
     || bad "auth pam does not say there is no lockout: $out"
 set_setting pam off
+
+# ── 4b. the lockout in front of PAM ───────────────────────
+#
+# Built from the shipped source and driven through REAL libpam: pamtry signs
+# in once against a private policy (pam_deny = a wrong password, pam_permit =
+# the right one), with the guard preloaded exactly as `run` preloads it into
+# wayvnc. Numbers shortened: a 3 s lock, a 200 ms delay.
+if command -v gcc >/dev/null 2>&1 && [ -r /usr/include/security/pam_appl.h ] &&
+   gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o "$T/pamguard.so" \
+       "$here/../syn-remote-pamguard.c" -ldl 2>"$T/gcc.log" &&
+   gcc -O2 -Wall -Wextra -Werror -o "$T/pamtry" "$here/pamtry.c" -lpam 2>>"$T/gcc.log"; then
+    mkdir -p "$T/pam.d"
+    echo 'auth required pam_deny.so'   > "$T/pam.d/wrong"
+    echo 'auth required pam_permit.so' > "$T/pam.d/right"
+    try() {
+        LD_PRELOAD="$T/pamguard.so" SYN_REMOTE_PAMGUARD_STATE="$T/pamfails" \
+        SYN_REMOTE_PAMGUARD_UNLOCK_S=3 SYN_REMOTE_PAMGUARD_DELAY_MS=200 \
+            "$T/pamtry" "$T/pam.d" "$1" 2>>"$T/pamguard.log"
+    }
+    check "without the guard, wrong is wrong and right is right" "fail ok" \
+          "$("$T/pamtry" "$T/pam.d" wrong) $("$T/pamtry" "$T/pam.d" right)"
+    t0=$(date +%s%N); first=$(try wrong); t1=$(date +%s%N)
+    check "a wrong password is refused" fail "$first"
+    check "...and costs the failure delay" yes \
+          "$([ $(( (t1 - t0) / 1000000 )) -ge 200 ] && echo yes || echo no)"
+    check "two more are refused too" "fail fail" "$(try wrong) $(try wrong)"
+    check "⛔ after three, even the RIGHT password is refused" locked "$(try right)"
+    check "...and the journal says it is locked" 1 \
+          "$(grep -c 'PAM sign-in locked for 3 s' "$T/pamguard.log")"
+    check "the count is kept where only this user can write it" 600 \
+          "$(stat -c '%a' "$T/pamfails" 2>/dev/null)"
+    sleep 3.3
+    check "the lock lifts by itself" ok "$(try right)"
+    check "a success clears the count" "fail fail ok fail" \
+          "$(try wrong) $(try wrong) $(try right) $(try wrong)"
+else
+    bad "the lockout could not be built here: $(head -3 "$T/gcc.log" 2>/dev/null)"
+fi
+
+# `run` preloads it into wayvnc when PAM is on, and only then. The session and
+# the watcher are stood in for; the stub wayvnc only prints what it was given.
+cat > "$T/wayvnc-env" <<'EOF2'
+#!/bin/sh
+printf 'preload=%s state=%s\n' "${LD_PRELOAD:-}" "${SYN_REMOTE_PAMGUARD_STATE:-}"
+EOF2
+chmod +x "$T/wayvnc-env"
+runenv() {
+    mkdir -p "$T/envbin"; ln -sf "$T/wayvnc-env" "$T/envbin/wayvnc"
+    PATH="$T/envbin:$PATH" SYN_REMOTE_PAMGUARD="$1" SYN_REMOTE_SOURCE_ONLY=1 \
+        bash -c '. "$0"; wait_for_session() { echo wayland-test; }
+                 startup_output() { return 1; }; watcher_main() { :; }
+                 cmd_run' "$SR" 2>&1
+}
+: > "$T/guard.so"
+set_setting pam on
+out=$(runenv "$T/guard.so")
+check "with PAM on, run starts wayvnc behind the lockout" \
+      "preload=$T/guard.so state=$XDG_RUNTIME_DIR/syn-remote.pam-failures" \
+      "$(grep '^preload=' <<<"$out")"
+out=$(runenv "$T/no-such.so")
+check "...and without it installed, says so and starts anyway" "1 preload= state=" \
+      "$(grep -c 'lockout is not installed' <<<"$out") $(grep '^preload=' <<<"$out")"
+set_setting pam off
+out=$(runenv "$T/guard.so")
+check "with PAM off there is nothing to guard" "preload= state=" "$(grep '^preload=' <<<"$out")"
 
 # ── 5. the record ─────────────────────────────────────────
 #
@@ -1019,11 +1085,10 @@ check "the address it learned is saved" "aa:bb:cc:dd:ee:09" \
 
 # ── 17. the readiness probe is BOUNDED ────────────────────
 #
-# ⛔ EVERY PROBE IS A REAL RFB SESSION THAT DOES NOT AUTHENTICATE, and wayvnc
-# authenticates through PAM with deny=3 on this desktop. The first version of
-# this wait polled once a second for 45s, which is a lockout on the machine the
-# person is trying to reach — worse than the grey frame it exists to avoid.
-# So the count is the assertion, not the timing.
+# ⛔ EVERY PROBE IS A REAL RFB SESSION ON THE MACHINE BEING REACHED. The first
+# version of this wait polled once a second for 45s: forty-five sessions that
+# end without authenticating, in the far machine's log, for one connect. So
+# the count is the assertion, not the timing.
 PROBE_LOG="$T/probes.log"; : > "$PROBE_LOG"
 (
     SYN_REMOTE_SOURCE_ONLY=1 . "$SR"
@@ -1033,7 +1098,7 @@ PROBE_LOG="$T/probes.log"; : > "$PROBE_LOG"
 ) >/dev/null 2>&1
 probes=$(grep -c '^probe$' "$PROBE_LOG" 2>/dev/null || :)
 [ "$probes" -le 2 ] && ok "a desktop that never greets is probed at most twice (got $probes)" \
-                    || bad "the readiness wait probed $probes times — PAM deny=3 makes that a lockout"
+                    || bad "the readiness wait probed $probes times — a stream of sessions on the far machine"
 [ "$probes" -ge 1 ] && ok "...and at least once" || bad "it never probed at all"
 grep -q 'returned 1' "$PROBE_LOG" && ok "...and says it is not ready rather than hanging" \
                                   || bad "wait_for_rfb did not report failure"
