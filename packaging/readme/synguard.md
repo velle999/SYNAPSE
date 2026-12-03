@@ -27,6 +27,12 @@ Two switches gate the parts that can act:
   only rule verdicts can kill. In either mode an `escalate` rule is at least
   an alert: the classifier adds a threat level and a reason, and cannot make
   the event quieter.
+
+  The model gets at most 20% of the time in any 10 seconds, and an identical
+  question (the same program, user, call and path) is asked once every 10
+  minutes; repeats reuse that answer. After a question times out, the model
+  is not asked for 15 seconds. An event the model is not asked about is still
+  reported as an alert, and its reason starts with `AI skipped`.
 - `--bpf-enforce` arms the BPF-LSM gate, so an enforceable deny is refused
   in-kernel rather than the process being killed after the fact. The packaged
   unit passes it. `/etc/synguard/bpf-enforce` containing `off` leaves the gate

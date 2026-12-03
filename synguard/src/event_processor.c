@@ -690,9 +690,6 @@ sg_threat_t netwatch_connect(const sg_event_t *e, char *reason, size_t rlen)
 #define SG_READER_LAG_WARN_S   60
 #define SG_RING_SPAN_HINT_S    250
 
-static uint64_t ai_win_start_ns;   /* reader thread only — no lock needed */
-static uint64_t ai_win_spent_ns;
-
 static uint64_t mono_ns(void)
 {
     struct timespec ts;
@@ -700,29 +697,171 @@ static uint64_t mono_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+/* One budget per thread that classifies, each touched only by its own
+ * thread: the reader's for the inline path, the worker's for everything else.
+ *
+ * The worker's is the one that matters on a desktop. The duty cap was written
+ * for the reader, and when classification moved to the worker it stayed
+ * behind on the inline path — which runs only if the worker thread cannot
+ * start. So nothing limited the worker: on 2026-11-30 it asked a 12B model,
+ * on the GPU that also draws the desktop, 708 questions in 26 minutes, back to
+ * back, and the desktop hung until the AI was switched off. The same share of
+ * the wall clock now bounds both. */
+typedef struct {
+    uint64_t start_ns;
+    uint64_t spent_ns;
+} sg_duty_t;
+
+static sg_duty_t reader_duty;   /* reader thread only */
+static sg_duty_t worker_duty;   /* classifier worker only */
+
 /* Nonzero if the classifier may run now. Rolls the window when it expires so
  * a single early stall cannot disable classification forever. */
-static int ai_duty_allows(void)
+static int duty_allows(sg_duty_t *d, uint64_t now)
 {
-    uint64_t now = mono_ns();
-
-    if (!ai_win_start_ns) {
-        ai_win_start_ns = now;
+    if (!d->start_ns) {
+        d->start_ns = now;
         return 1;
     }
 
-    uint64_t elapsed = now - ai_win_start_ns;
+    uint64_t elapsed = now - d->start_ns;
     if (elapsed >= (uint64_t)SG_AI_DUTY_WINDOW_S * 1000000000ull) {
-        ai_win_start_ns = now;
-        ai_win_spent_ns = 0;
+        d->start_ns = now;
+        d->spent_ns = 0;
         return 1;
     }
 
     /* Compare as spent*100 vs elapsed*PCT to stay in integers. */
-    return (ai_win_spent_ns * 100) <= (elapsed * SG_AI_DUTY_PCT);
+    return (d->spent_ns * 100) <= (elapsed * SG_AI_DUTY_PCT);
 }
 
-static void ai_duty_charge(uint64_t ns) { ai_win_spent_ns += ns; }
+static void duty_charge(sg_duty_t *d, uint64_t ns) { d->spent_ns += ns; }
+
+/* ── The same question is asked once ──────────────────────────
+ *
+ * Every sudo is a setuid-to-root event, and every one asks the model the same
+ * question: the prompt names the call, the comm, the uid and the path, and
+ * only the pid and the timestamp differ. On 2026-11-30 that was up to 31
+ * identical questions a minute, each a full model call.
+ *
+ * So the model's answer is kept for SG_AI_CACHE_TTL_S, keyed on the WHOLE
+ * question it was shown with pid and time left out: anything else that
+ * differs — a comm, a path, a uid, which call — is a different question and is
+ * asked on its own, so no event can borrow an answer given about another.
+ * Only the model's own parsed answer is kept, never a fallback (a timeout, a
+ * parse error, a skip): the next asker gets a real try.
+ *
+ * Only one thread ever classifies — the worker, or the reader when the worker
+ * could not start — so the table needs no lock. */
+#ifndef SG_AI_CACHE_TTL_S
+#define SG_AI_CACHE_TTL_S  600
+#endif
+#define SG_AI_CACHE_SLOTS  64
+
+static struct {
+    char           q[SG_AI_CTX_MAX];
+    sg_ai_result_t a;
+    uint64_t       at_ns;          /* 0 = empty */
+} ai_cache[SG_AI_CACHE_SLOTS];
+
+/* The question as the model is shown it, minus what every event has its own
+ * of. Returns -1 if it cannot be built (the event is then not cached). */
+static int ai_question(const sg_event_t *e, char *q, size_t qlen)
+{
+    sg_event_t k = *e;
+    k.pid = 0;
+    k.timestamp_ns = 0;
+    return sg_ai_build_context(&k, q, qlen) < 0 ? -1 : 0;
+}
+
+static int ai_cache_get(const char *q, uint64_t now, sg_ai_result_t *out)
+{
+    for (int i = 0; i < SG_AI_CACHE_SLOTS; i++) {
+        if (!ai_cache[i].at_ns ||
+            now - ai_cache[i].at_ns >= (uint64_t)SG_AI_CACHE_TTL_S * 1000000000ull)
+            continue;
+        if (strcmp(ai_cache[i].q, q) == 0) {
+            *out = ai_cache[i].a;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void ai_cache_put(const char *q, const sg_ai_result_t *a, uint64_t now)
+{
+    int slot = 0;
+    for (int i = 0; i < SG_AI_CACHE_SLOTS; i++) {
+        if (ai_cache[i].at_ns && strcmp(ai_cache[i].q, q) == 0) { slot = i; break; }
+        if (ai_cache[i].at_ns < ai_cache[slot].at_ns) slot = i;   /* empty = 0 = oldest */
+    }
+    snprintf(ai_cache[slot].q, sizeof(ai_cache[slot].q), "%s", q);
+    ai_cache[slot].a     = *a;
+    ai_cache[slot].at_ns = now;
+}
+
+/* ── A question that timed out is still running ───────────────
+ *
+ * synguard gives up after ai_timeout_ms and reconnects, but synapd finishes the
+ * question it was already running — it drops only the ones still waiting
+ * (synapd's worker_thread). Asking the next question at once queues it behind
+ * that one, where it times out in turn. After a timeout nothing is asked for
+ * SG_AI_PAUSE_S; events in the pause get the timeout's own fallback (ALERT). */
+#ifndef SG_AI_PAUSE_S
+#define SG_AI_PAUSE_S  15
+#endif
+
+static uint64_t ai_quiet_until_ns;   /* the classifying thread only */
+
+static void ai_fallback(sg_ai_result_t *out, const char *why)
+{
+    memset(out, 0, sizeof(*out));
+    out->verdict      = VERDICT_ALERT;
+    out->threat_level = THREAT_LOW;
+    snprintf(out->reason, sizeof(out->reason), "%s", why);
+}
+
+/* Classify `e` on the calling thread, within that thread's budget. Returns
+ * nonzero when `out` is to be applied — the model's answer, fresh or kept, or
+ * a fallback ALERT that says why the model was not asked — and zero when the
+ * rule verdict should stand (no synapd, or a question that cannot be built). */
+static int ai_classify_budgeted(synguard_state_t *s, const sg_event_t *e,
+                                sg_ai_result_t *out, sg_duty_t *duty,
+                                const char *over_budget)
+{
+    char ctx[SG_AI_CTX_MAX], q[SG_AI_CTX_MAX];
+    if (sg_ai_build_context(e, ctx, sizeof(ctx)) < 0)
+        return 0;
+    int keyed = ai_question(e, q, sizeof(q)) == 0;
+
+    uint64_t now = mono_ns();
+    if (keyed && ai_cache_get(q, now, out)) {
+        s->stats.ai_cached++;
+        return 1;
+    }
+    if (now < ai_quiet_until_ns) {
+        s->stats.ai_skipped++;
+        ai_fallback(out, "AI skipped (synapd is still on a question that timed "
+                         "out) — defaulting to alert");
+        return 1;
+    }
+    if (!duty_allows(duty, now)) {
+        s->stats.ai_skipped++;
+        ai_fallback(out, over_budget);
+        return 1;
+    }
+
+    int rc = synguard_ai_classify(s, e, ctx, out);
+    uint64_t done = mono_ns();
+    duty_charge(duty, done - now);
+    if (rc != 0)
+        return 0;
+    if (out->outcome == SG_AI_ANSWERED && keyed)
+        ai_cache_put(q, out, done);
+    else if (out->outcome == SG_AI_NO_REPLY)
+        ai_quiet_until_ns = done + (uint64_t)SG_AI_PAUSE_S * 1000000000ull;
+    return 1;
+}
 
 /* ── Classifier worker ────────────────────────────────────── */
 /*
@@ -730,8 +869,9 @@ static void ai_duty_charge(uint64_t ns) { ai_win_spent_ns += ns; }
  * of inside the ring-drain loop. The duty cycle above bounded that coupling;
  * this removes it.
  *
- * THE WORKER DOES EXACTLY ONE THING: it calls synguard_ai_classify(). It
- * touches no stats, no baseline, no actions, no audit log. Classified jobs go
+ * THE WORKER DOES EXACTLY ONE THING: it classifies, within its budget
+ * (ai_classify_budgeted). It touches no baseline, no actions, no audit log,
+ * and no stats but the atomic AI counters. Classified jobs go
  * back to the reader on a completion queue and the reader dispatches them, so
  * every piece of mutable daemon state keeps a single writer and this change
  * introduces no locking around any of it. Handing a security daemon a second
@@ -825,12 +965,12 @@ static void *ai_worker_fn(void *arg)
 
         /* A context that cannot be built is not sent: the job comes back
          * unclassified and the rule verdict stands (ESCALATE → ALERT). */
-        char ctx[SG_AI_CTX_MAX];
         j.ai.threat_level = THREAT_NONE;
         j.ai.verdict      = j.verdict;
         j.ai.confidence   = 0.0f;
-        j.ai_ok = sg_ai_build_context(&j.e, ctx, sizeof(ctx)) >= 0 &&
-                  synguard_ai_classify(s, &j.e, ctx, &j.ai) == 0;
+        j.ai_ok = ai_classify_budgeted(s, &j.e, &j.ai, &worker_duty,
+                      "AI skipped (classifier at its time budget) — "
+                      "defaulting to alert");
 
         /* Wait for room rather than dropping: the reader has NOT acted on this
          * event, so losing it here would lose the event outright — the exact
@@ -848,7 +988,7 @@ static void *ai_worker_fn(void *arg)
     return NULL;
 }
 
-static void ai_worker_start(synguard_state_t *s)
+void synguard_ai_worker_start(synguard_state_t *s)
 {
     pthread_mutex_init(&aiq.lock, NULL);
     pthread_cond_init(&aiq.work, NULL);
@@ -936,6 +1076,31 @@ static sg_verdict_t apply_ai_verdict(synguard_state_t *s, const sg_event_t *e,
 static void dispatch_verdict(synguard_state_t *s, const sg_event_t *e,
                              sg_verdict_t verdict, const char *rule_name,
                              const sg_ai_result_t *ai);
+
+/* Reader thread: dispatch everything the classifier has finished. Returns how
+ * many. Drained to empty so a completion cannot sit for more than one cycle. */
+int synguard_ai_drain(synguard_state_t *s)
+{
+    sg_ai_job_t fin;
+    int n = 0;
+    while (ai_done_pop(&fin) == 0) {
+        sg_verdict_t v = fin.verdict;
+        if (fin.ai_ok) {
+            sg_log(LOG_DEBUG,
+                   "AI: threat=%d verdict=%s confidence=%.2f concern=%s",
+                   (int)fin.ai.threat_level,
+                   verdict_name(fin.ai.verdict),
+                   fin.ai.confidence, sg_concern_word(fin.ai.concern));
+            v = apply_ai_verdict(s, &fin.e, v, &fin.ai);
+        } else {
+            sg_log(LOG_DEBUG,
+                   "AI classification failed — keeping rule verdict");
+        }
+        dispatch_verdict(s, &fin.e, v, fin.rule, &fin.ai);
+        n++;
+    }
+    return n;
+}
 
 /* ── One event, two witnesses ─────────────────────────────────
  *
@@ -1126,26 +1291,12 @@ void synguard_process_event(synguard_state_t *s, const sg_event_t *e)
     } else if (wants_ai) {
         /* No worker thread. Classify inline, but keep the duty cap so this
          * degrades to "late verdicts" instead of back to "blind". */
-        if (!ai_duty_allows()) {
-            s->stats.ai_skipped++;
-            ai_result.verdict      = VERDICT_ALERT;
-            ai_result.threat_level = THREAT_LOW;
-            strncpy(ai_result.reason,
-                    "AI skipped (reader falling behind) — defaulting to alert",
-                    sizeof(ai_result.reason) - 1);
+        if (ai_classify_budgeted(s, e, &ai_result, &reader_duty,
+                "AI skipped (reader falling behind) — defaulting to alert"))
             verdict = apply_ai_verdict(s, e, verdict, &ai_result);
-        } else {
-            char ctx[SG_AI_CTX_MAX];
-            uint64_t ai_t0 = mono_ns();
-            int ai_rc = sg_ai_build_context(e, ctx, sizeof(ctx)) < 0 ? -1
-                      : synguard_ai_classify(s, e, ctx, &ai_result);
-            ai_duty_charge(mono_ns() - ai_t0);
-            if (ai_rc == 0)
-                verdict = apply_ai_verdict(s, e, verdict, &ai_result);
-            else
-                sg_log(LOG_DEBUG,
-                       "AI classification failed — keeping rule verdict");
-        }
+        else
+            sg_log(LOG_DEBUG,
+                   "AI classification failed — keeping rule verdict");
     }
 
     dispatch_verdict(s, e, verdict, rname, &ai_result);
@@ -1524,24 +1675,7 @@ static void *reader_thread_fn(void *arg)
          * stats, actions and the audit log stay single-writer on this thread.
          * Drained to empty so a completion cannot sit for more than one cycle.
          */
-        {
-            sg_ai_job_t fin;
-            while (ai_done_pop(&fin) == 0) {
-                sg_verdict_t v = fin.verdict;
-                if (fin.ai_ok) {
-                    sg_log(LOG_DEBUG,
-                           "AI: threat=%d verdict=%s confidence=%.2f concern=%s",
-                           (int)fin.ai.threat_level,
-                           verdict_name(fin.ai.verdict),
-                           fin.ai.confidence, sg_concern_word(fin.ai.concern));
-                    v = apply_ai_verdict(s, &fin.e, v, &fin.ai);
-                } else {
-                    sg_log(LOG_DEBUG,
-                           "AI classification failed — keeping rule verdict");
-                }
-                dispatch_verdict(s, &fin.e, v, fin.rule, &fin.ai);
-            }
-        }
+        synguard_ai_drain(s);
 
         /* Runs whether or not anything arrived, so blinding is caught even on
          * a silent system. */
@@ -1566,7 +1700,7 @@ int kmod_reader_start(synguard_state_t *s)
 
     /* Start the classifier before the reader, so the very first cycle already
      * has somewhere to hand work and never classifies inline. */
-    ai_worker_start(s);
+    synguard_ai_worker_start(s);
 
     if (pthread_create(&s->reader_thread, NULL, reader_thread_fn, s) != 0) {
         sg_log(LOG_ERR, "synguard: failed to start reader thread: %s",

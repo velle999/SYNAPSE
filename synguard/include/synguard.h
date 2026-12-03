@@ -94,6 +94,7 @@
 
 /* ── synapd socket ────────────────────────────────────────── */
 #define SYNAPD_SOCKET_PATH    "/run/synapd/synapd.sock"
+extern const char *sg_synapd_socket_path;   /* = SYNAPD_SOCKET_PATH */
 
 /* ── Event types (mirrors kmod SYNAPSE_EVT_*) ────────────── */
 typedef enum {
@@ -232,7 +233,16 @@ const char  *sg_concern_phrase(sg_concern_t c);
 sg_concern_t sg_concern_parse(const char *s);
 
 /* ── AI classification result ─────────────────────────────── */
+/* Where a result came from. Only ANSWERED is the model's word, and only an
+ * ANSWERED result is kept for the next event that asks the same question. */
+typedef enum {
+    SG_AI_FALLBACK = 0,   /* synguard's own: not asked, or an unusable reply */
+    SG_AI_ANSWERED,       /* the model's parsed answer */
+    SG_AI_NO_REPLY,       /* asked, and synapd did not answer in time */
+} sg_ai_outcome_t;
+
 typedef struct {
+    sg_ai_outcome_t outcome;
     sg_threat_t   threat_level;
     sg_verdict_t  verdict;
     sg_concern_t  concern;
@@ -338,7 +348,10 @@ typedef struct {
     _Atomic uint64_t  rules_matched;
     _Atomic uint64_t  ai_queries;
     _Atomic uint64_t  ai_timeouts;
-    _Atomic uint64_t  ai_skipped;      /* classifications skipped, queue full */
+    _Atomic uint64_t  ai_skipped;      /* not asked: queue full, over the time
+                                          budget, or paused after a timeout */
+    _Atomic uint64_t  ai_cached;       /* answered from an earlier identical
+                                          question, no model call */
     _Atomic uint64_t  denials;
     _Atomic uint64_t  alerts;
     _Atomic uint64_t  quarantines;
@@ -443,6 +456,10 @@ void sg_str_unescape(char *dst, size_t dlen, const char *src);
 
 /* Event processing */
 void synguard_process_event(synguard_state_t *s, const sg_event_t *e);
+/* The classifier worker: started by kmod_reader_start(), its finished jobs
+ * dispatched on the reader by synguard_ai_drain() (returns how many). */
+void synguard_ai_worker_start(synguard_state_t *s);
+int  synguard_ai_drain(synguard_state_t *s);
 
 /* Stops the AI classifier worker and joins it. Call before joining the reader:
  * the worker only ever produces results for the reader to dispatch, so the

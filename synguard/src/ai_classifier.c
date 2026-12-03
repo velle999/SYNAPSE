@@ -72,6 +72,10 @@ typedef struct {
 #pragma pack(pop)
 
 /* ── Connect to synapd ────────────────────────────────────── */
+/* A variable only so a test can point the reconnect at its fake synapd
+ * instead of whatever answers on the real socket. */
+const char *sg_synapd_socket_path = SYNAPD_SOCKET_PATH;
+
 int sg_synapd_connect(synguard_state_t *s)
 {
     s->synapd_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -79,7 +83,7 @@ int sg_synapd_connect(synguard_state_t *s)
 
     struct sockaddr_un addr = {0};
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, SYNAPD_SOCKET_PATH, sizeof(addr.sun_path) - 1);
+    strncpy(addr.sun_path, sg_synapd_socket_path, sizeof(addr.sun_path) - 1);
 
     struct timeval tv = { .tv_sec = 3, .tv_usec = 0 };
     setsockopt(s->synapd_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -413,6 +417,7 @@ int synguard_ai_classify(synguard_state_t *s,
 
     /* Every path below writes reason; none may leave a previous answer's
      * concern or sentence behind for this event to inherit. */
+    out->outcome = SG_AI_FALLBACK;
     out->concern = CONCERN_NONE;
     out->reason[0] = '\0';
     out->note[0] = '\0';
@@ -443,6 +448,7 @@ int synguard_ai_classify(synguard_state_t *s,
     int r = sg_synapd_query(s, prompt, response, sizeof(response));
     if (r < 0) {
         s->stats.ai_timeouts++;
+        out->outcome     = SG_AI_NO_REPLY;
         out->verdict     = VERDICT_ALERT;  /* safe fallback */
         out->threat_level = THREAT_LOW;
         strncpy(out->reason, "AI timeout — defaulting to alert",
@@ -455,6 +461,8 @@ int synguard_ai_classify(synguard_state_t *s,
         out->verdict      = VERDICT_ALERT;
         out->threat_level = THREAT_LOW;
         strncpy(out->reason, "AI response parse error", sizeof(out->reason) - 1);
+    } else {
+        out->outcome = SG_AI_ANSWERED;
     }
 
     return 0;

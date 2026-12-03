@@ -221,6 +221,19 @@ ai_inject_test = executable('ai_inject_test',
   dependencies: [dep_threads, dep_systemd])
 test('ai_inject', ai_inject_test, timeout: 60)
 
+# How much of the GPU the classifier may take: one call per question however
+# often it is asked, the duty cap on the WORKER (it guarded only the inline
+# path, and the worker hung the desktop 2026-11-30), and a pause after a
+# timeout. Against a fake synapd on a private socket; the pause is shortened
+# to 3 s so the case can wait it out.
+ai_budget_test = executable('ai_budget_test',
+  files('tests/ai_budget_test.c', 'src/event_processor.c', 'src/ai_classifier.c',
+        'src/core.c', 'src/sg_log.c'),
+  include_directories: inc,
+  dependencies: [dep_threads, dep_systemd],
+  c_args: ['-DSG_AI_PAUSE_S=3'])
+test('ai_budget', ai_budget_test, timeout: 90)
+
 # What the BPF-LSM hooks are told to report, derived from the shipped rules and
 # checked against fnmatch — the watch list must never miss a path a rule
 # matches — plus the two-witness dedup and the events synapse_kmod 30 added.

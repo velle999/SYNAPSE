@@ -199,7 +199,21 @@ pkgver=0.1.0
 #   install is gone, and pacman removes the old copy on upgrade (not backup=).
 #   tests/rules_owner.sh reads meson's install manifest: red on 51
 #   ("/etc/synguard/rules"), ok on 52.
-pkgrel=52
+# 53: the AI classifier has a budget again. The 20%-of-10-s duty cap guarded
+#   only the inline path, which runs only if the worker thread cannot start, so
+#   the worker asked the model about every escalated event back to back. On
+#   2026-11-30 that was 708 questions in 26 min (up to 31 identical sudo
+#   setuid questions a minute) to a 12B model on the GPU that also draws the
+#   desktop, which hung until the AI was switched off. Now the worker has the
+#   same cap; an identical question (everything the model is shown but pid and
+#   time) is answered from the model's last answer for 10 min, never from a
+#   fallback; and after a timeout nothing is asked for 15 s, because synapd is
+#   still running the abandoned question. Events past the budget are alerts
+#   whose reason starts "AI skipped". The stats line gains ai-cached=.
+#   tests/ai_budget_test.c against a fake synapd, red on 52 (30 identical
+#   sudos = 30 calls; the model held 3000 ms of 3003 ms wall; asked again 2 s
+#   after a timeout), ok on 53; ASan/UBSan clean.
+pkgrel=53
 pkgdesc="SynapseOS AI-driven security monitor and threat classifier"
 arch=('x86_64')
 license=('GPL-2.0-or-later')
