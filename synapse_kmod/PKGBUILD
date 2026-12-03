@@ -159,7 +159,29 @@ pkgver=0.1.0
 #   tests/run-vm-tests.sh main: the fsmount case FAILED before and passes
 #   after; the open_tree file and directory binds pass before and after, on
 #   7.2.7-cachyos and 7.2.9-arch.
-pkgrel=35
+# 36: OPENAT AND CONNECT ARE SEEN ON THE 7.3 CLANG KERNEL. 7.3.5-cachyos
+#   (clang 23, ThinLTO) inlines the whole openat case of the x64_sys_call()
+#   switch: it calls build_open_flags, do_getname, get_unused_fd_flags,
+#   do_file_open and fd_install directly, and connect's case calls
+#   __sys_connect directly. The probes on __x64_sys_openat and
+#   __x64_sys_connect registered (25/25) and never fired. From the first boot
+#   of 7.3.5 (11-30) every libc open of a sensitive path and every connect went
+#   unreported: synguard's canary missed every 20 s (9,099 warnings by 12-03),
+#   and netwatch saw 0 connects (29 on the 11-26 boot on 7.2.7). 5,000 openat()
+#   of /sys/kernel/synapse/version raised events_captured by 4; legacy open()
+#   by 5,004. objdump of both vmlinux: only these two of the 25 probed
+#   symbols are not called from the switch on clang; gcc 7.3.6-arch calls all.
+#   connect now sits on __sys_connect (plain C, every entry calls it, 32-bit
+#   ones too). openat now sits on do_file_open (do_filp_open before 7.3),
+#   which every open of a path reaches, filtered to the caller's syscall being
+#   openat and reading the same saved registers the wrapper was handed. Its
+#   ret is now 0 on success: the descriptor is installed after the open
+#   returns. A path in a not-yet-faulted page is now reported, because the
+#   kernel copies the name first. dkms.conf drops CLEAN, which dkms 3.4.5
+#   ignores and warned about on every kernel update.
+#   tests/run-vm-tests.sh, all five modes: 7.3.5-cachyos 8 FAIL (main) before,
+#   0 after; 7.3.6-arch 1 FAIL before (the new one-event/ret-0 case), 0 after.
+pkgrel=36
 pkgdesc="SynapseOS kernel module — AI_CTX syscalls, kprobes, AI scheduler bridge"
 arch=('x86_64')
 license=('GPL-2.0-only')

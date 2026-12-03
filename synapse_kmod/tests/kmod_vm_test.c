@@ -391,6 +391,57 @@ static void test_open_gaps(int dev)
            "open: creat() is reported, as a create for writing (arg0=%s)", l ? fl : "none");
 }
 
+/* How many lines of the feed carry the needle. */
+static int count_lines(const char *a)
+{
+    int n = 0;
+    for (const char *p = feed; (p = strstr(p, a)) != NULL; p += strlen(a))
+        n++;
+    return n;
+}
+
+/*
+ * One open, one event, whichever way the kernel dispatches it.
+ *
+ * openat is reported from the open itself (do_file_open) since kmod 36: the
+ * clang-built kernel inlines its wrapper into the syscall switch, and the probe
+ * there never fired. The open path is shared with open(), creat() and openat2(),
+ * which still report from their wrappers, so this also proves none of them is
+ * reported twice. The file is made with mknod(), which nothing probes, so the
+ * only events are the opens below.
+ */
+static void test_open_once(int dev)
+{
+    char ret[32], want[32];
+    int rc = mknod("/etc/shadow-kft-once", S_IFREG | 0600, 0);
+    EXPECT(rc == 0, "open: the test file is made without an open (mknod rc=%d)", rc);
+    drain(dev);
+
+    int fd;
+
+    fd = (int)syscall(SYS_openat, AT_FDCWD, "/etc/shadow-kft-once", O_RDONLY);
+    drain(dev);
+    if (fd >= 0) close(fd);
+    int n = count_lines("shadow-kft-once");
+    EXPECT(fd >= 0 && n == 1, "open: one openat() is one event (got %d)", n);
+    const char *l = find_line("shadow-kft-once", NULL);
+    EXPECT(l && strstr(l, " 257 "), "open: ...reported as syscall 257");
+    if (l) field(l, 8, ret, sizeof(ret));
+    EXPECT(l && strcmp(ret, "0") == 0,
+           "open: an openat() that worked has ret 0 (ret=%s)", l ? ret : "none");
+
+    fd = (int)syscall(SYS_open, "/etc/shadow-kft-once", O_RDONLY);
+    drain(dev);
+    n = count_lines("shadow-kft-once");
+    l = find_line("shadow-kft-once", NULL);
+    snprintf(want, sizeof(want), "%d", fd);
+    if (l) field(l, 8, ret, sizeof(ret));
+    if (fd >= 0) close(fd);
+    EXPECT(fd >= 0 && n == 1 && l && strcmp(ret, want) == 0,
+           "open: one legacy open() is one event, ret its descriptor "
+           "(%d event(s), ret=%s, fd %d)", n, l ? ret : "none", fd);
+}
+
 static void test_connect(int dev)
 {
     int s = socket(AF_INET, SOCK_DGRAM, 0);
@@ -689,6 +740,7 @@ static void mode_main(void)
     test_exec(dev);
     test_open(dev);
     test_open_gaps(dev);
+    test_open_once(dev);
     test_connect(dev);
     test_ptrace(dev);
     test_setuid(dev);

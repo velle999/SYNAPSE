@@ -153,7 +153,7 @@ machine controls updates; `SECURITY.md` has the fingerprint.
 ## What this does not cover
 
 - **What the probes cannot see.** synapse_kmod reports an open or an exec from
-  the path the caller passed, at syscall entry. synguard 47's BPF-LSM hooks
+  the path the caller passed, not the file it resolves to. synguard 47's BPF-LSM hooks
   report the path the kernel resolved, for the paths the rules watch — a
   relative path, a symlink, `..`, openat2, io_uring or a path in a page not
   yet faulted in all reach them — but only while synguard runs, since the

@@ -54,6 +54,9 @@
 #include <linux/cred.h>
 #include <linux/pid.h>
 #include <linux/sched/signal.h>
+#include <linux/sched/task_stack.h>   /* task_pt_regs() */
+#include <linux/compat.h>             /* in_compat_syscall() */
+#include <asm/syscall.h>              /* syscall_get_nr() */
 #include <linux/mount.h>
 #include <uapi/linux/mount.h>
 #include "synapse_kmod.h"
@@ -607,12 +610,52 @@ static int open_entry_common(struct kretprobe_instance *ri,
     return 0;
 }
 
-/* openat(dfd, filename, flags, mode): filename is 2nd arg, flags is 3rd. */
+/*
+ * openat(dfd, filename, flags, mode) — probed where the OPEN happens, not on
+ * the syscall wrapper.
+ *
+ * ⚠ __x64_sys_openat IS NOT CALLED ON THE CLANG KERNEL. Since 6.9 x86 dispatches
+ * through the switch in x64_sys_call(), and 7.3.5-cachyos (clang 23, ThinLTO)
+ * inlines the whole openat case into x64_sys_call.cold: build_open_flags,
+ * do_getname, get_unused_fd_flags, do_file_open and fd_install are called from
+ * the switch directly, and the out-of-line __x64_sys_openat and do_sys_openat2
+ * are never entered for openat (objdump of both vmlinux). The kretprobe on the
+ * wrapper registered ("25/25 probes registered") and never fired: from the
+ * first boot of 7.3.5 every libc open() of a sensitive path went unreported,
+ * and synguard's canary logged a miss every 20 s (9,099 by 12-03). 5,000
+ * openat() of /sys/kernel/synapse/version raised events_captured by 4, the same
+ * calls through legacy open() by 5,004. This is kmod 33's setuid problem again,
+ * one call deeper.
+ *
+ * do_file_open (do_filp_open before 7.3) is where every open of a path is done,
+ * out of line on both the clang and the gcc kernel. It also runs for open(),
+ * creat(), openat2(), io_uring and the kernel's own filp_open(), so this handler
+ * keeps to the caller's openat: its SYSCALL number, read from the task's own
+ * pt_regs, must be __NR_openat. The others keep their wrapper probes, which both
+ * kernels still call. The filename and flags are read from the same saved
+ * registers the wrapper was handed, so the filter sees exactly what it saw.
+ *
+ * Two things move with the probe point. ret is the OPEN's result: -errno on
+ * failure, 0 on success, because the descriptor is installed after the open
+ * returns. And an openat the kernel refuses before it opens anything (invalid
+ * flags, no free descriptor) is not reported. A name the kernel cannot copy
+ * still is: since 7.3 do_file_open receives the failed name and returns its
+ * error.
+ */
 static int openat_entry_handler(struct kretprobe_instance *ri,
                                 struct pt_regs *regs)
 {
+    (void)regs;
     if (!synapse_events_enabled()) return 1;
-    struct pt_regs *u = syscall_uregs(regs);
+    /* Kernel threads and io_uring workers have no syscall of their own; their
+     * saved registers are zeroed at creation, which is not __NR_openat, but
+     * that is not something to lean on. */
+    if (current->flags & (PF_KTHREAD | PF_IO_WORKER)) return 1;
+    /* A 32-bit caller's numbers are the ia32 table's: its openat is not 257. */
+    if (in_compat_syscall()) return 1;
+
+    struct pt_regs *u = task_pt_regs(current);
+    if (syscall_get_nr(current, u) != __NR_openat) return 1;
     return open_entry_common(ri, (const char __user *)u->si, (int)u->dx,
                              __NR_openat);
 }
@@ -658,13 +701,11 @@ static int openat2_entry_handler(struct kretprobe_instance *ri,
                              __NR_openat2);
 }
 
-static int openat_ret_handler(struct kretprobe_instance *ri,
-                              struct pt_regs *regs)
+static void open_report(const struct openat_ctx *ctx, int32_t ret)
 {
-    struct openat_ctx *ctx = (struct openat_ctx *)ri->data;
     struct synapse_syscall_event e = {0};
 
-    /* Still the same task at syscall exit, so comm/pid/uid are the caller's.
+    /* Still the same task at the return, so comm/pid/uid are the caller's.
      * The timestamp is now the completion time rather than the attempt time —
      * a sub-microsecond shift on a syscall, and the more accurate one to
      * report for an access that did occur. */
@@ -676,11 +717,28 @@ static int openat_ret_handler(struct kretprobe_instance *ri,
      * than whatever was on the stack. It already is. */
     strscpy(e.filename, ctx->kbuf, sizeof(e.filename));
 
-    e.ret     = (int32_t)regs_return_value(regs);
+    e.ret     = ret;
     e.has_ret = 1;
 
     ring_push(&e);
     synapse_stat_event();
+}
+
+/* open(), creat(), openat2(): the wrapper returns the syscall's own value. */
+static int open_ret_handler(struct kretprobe_instance *ri, struct pt_regs *regs)
+{
+    open_report((struct openat_ctx *)ri->data,
+                (int32_t)regs_return_value(regs));
+    return 0;
+}
+
+/* openat: do_file_open returns the struct file, or ERR_PTR(-errno). */
+static int openat_ret_handler(struct kretprobe_instance *ri,
+                              struct pt_regs *regs)
+{
+    struct file *f = (struct file *)regs_return_value(regs);
+    open_report((struct openat_ctx *)ri->data,
+                IS_ERR(f) ? (int32_t)PTR_ERR(f) : 0);
     return 0;
 }
 
@@ -691,8 +749,11 @@ static int openat_ret_handler(struct kretprobe_instance *ri,
  * sensitive opens are blocked in lookup at once. 64 is generous for that, and
  * nmissed says so if it ever is not.
  */
+/* do_file_open since 7.3; synapse_probe_init() falls back to the older name. */
+static const char *const openat_funnel_syms[] = { "do_file_open", "do_filp_open" };
+
 static struct kretprobe kr_openat = {
-    .kp.symbol_name = "__x64_sys_openat",
+    .kp.symbol_name = "do_file_open",
     .entry_handler  = openat_entry_handler,
     .handler        = openat_ret_handler,
     .data_size      = sizeof(struct openat_ctx),
@@ -702,7 +763,7 @@ static struct kretprobe kr_openat = {
 static struct kretprobe kr_open = {
     .kp.symbol_name = "__x64_sys_open",
     .entry_handler  = open_entry_handler,
-    .handler        = openat_ret_handler,
+    .handler        = open_ret_handler,
     .data_size      = sizeof(struct openat_ctx),
     .maxactive      = 64,
 };
@@ -710,7 +771,7 @@ static struct kretprobe kr_open = {
 static struct kretprobe kr_creat = {
     .kp.symbol_name = "__x64_sys_creat",
     .entry_handler  = creat_entry_handler,
-    .handler        = openat_ret_handler,
+    .handler        = open_ret_handler,
     .data_size      = sizeof(struct openat_ctx),
     .maxactive      = 64,
 };
@@ -718,7 +779,7 @@ static struct kretprobe kr_creat = {
 static struct kretprobe kr_openat2 = {
     .kp.symbol_name = "__x64_sys_openat2",
     .entry_handler  = openat2_entry_handler,
-    .handler        = openat_ret_handler,
+    .handler        = open_ret_handler,
     .data_size      = sizeof(struct openat_ctx),
     .maxactive      = 64,
 };
@@ -786,9 +847,10 @@ static int connect_pre_handler(struct kprobe *p, struct pt_regs *regs)
 {
     if (!synapse_events_enabled()) return 0;
 
-    struct pt_regs *u = syscall_uregs(regs);
-    void __user *uaddr = (void __user *)u->si;
-    int addrlen = (int)u->dx;
+    /* __sys_connect(fd, uservaddr, addrlen) is a plain C function: its
+     * arguments are in its own registers, not behind a pt_regs pointer. */
+    void __user *uaddr = (void __user *)regs->si;
+    int addrlen = (int)regs->dx;
     /*
      * Zeroed, and it must stay that way. addrlen is attacker-controlled and
      * only has to clear sizeof(sa_family_t) (2) to get past the check below,
@@ -841,8 +903,18 @@ static int connect_pre_handler(struct kprobe *p, struct pt_regs *regs)
     return 0;
 }
 
+/*
+ * ⚠ ON __sys_connect, NOT THE WRAPPER. 7.3.5-cachyos (clang 23, ThinLTO) inlines
+ * __x64_sys_connect into the x64_sys_call() switch, which calls __sys_connect
+ * directly; the probe on the wrapper registered and never fired, and from the
+ * first boot of 7.3.5 synguard's netwatch saw no connect at all (29 connect
+ * events on the 11-26 boot on 7.2.7, 0 on 11-30..12-03). __sys_connect is out
+ * of line on the clang and the gcc kernel and every entry calls it: x64, the
+ * ia32 connect and the compat socketcall (objdump of both vmlinux). So 32-bit
+ * callers are reported too now; the event still says syscall 42.
+ */
 static struct kprobe kp_connect = {
-    .symbol_name = "__x64_sys_connect",
+    .symbol_name = "__sys_connect",
     .pre_handler = connect_pre_handler,
 };
 
@@ -1377,6 +1449,15 @@ int synapse_probe_init(int ring_size)
      * with nothing feeding it. */
     for (i = 0; i < (int)N_KRETPROBES; i++) {
         ret = register_kretprobe(all_kretprobes[i]);
+        /* The open funnel was renamed: do_filp_open → do_file_open in 7.3.
+         * A missing symbol fails before register_kretprobe() touches the
+         * struct, so the next name can simply be tried in its place. */
+        for (int k = 1; ret == -ENOENT && all_kretprobes[i] == &kr_openat &&
+                        k < (int)ARRAY_SIZE(openat_funnel_syms); k++) {
+            kr_openat.kp.symbol_name = openat_funnel_syms[k];
+            kr_openat.kp.addr = NULL;
+            ret = register_kretprobe(&kr_openat);
+        }
         if (ret) {
             if (all_kretprobes[i] == &kr_openat)
                 pr_warn("synapse_kmod: kretprobe %s failed: %d — file-open "
@@ -1389,6 +1470,9 @@ int synapse_probe_init(int ring_size)
         } else {
             kretprobe_registered[i] = true;
             ok++;
+            if (all_kretprobes[i] == &kr_openat)
+                pr_info("synapse_kmod: openat is reported from %s\n",
+                        kr_openat.kp.symbol_name);
         }
     }
 

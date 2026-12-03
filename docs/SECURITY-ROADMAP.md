@@ -369,7 +369,7 @@ the limits below, confirmed rather than assumed.
       |---|---|---|
       | execve path | `strncpy_from_user` ≤127 into a zeroed 128 | path on the stack; a literal in a fresh child (GAP) |
       | execveat path | same — **it was read from the dfd argument, so every execveat had no filename; fixed**, and an fd exec is `fd:<n>` | `AT_FDCWD` path; memfd with `AT_EMPTY_PATH` |
-      | openat path | ≤127 into a zeroed 128 | space, newline, `\`, 0x01 and DEL escaped and still one field; a 4199-byte path captured as 127; pointer `0x1`; a non-resident page (GAP) |
+      | openat path | ≤127 into a zeroed 128 | space, newline, `\`, 0x01 and DEL escaped and still one field; a 4199-byte path captured as 127; pointer `0x1`; a non-resident page (reported since kmod 36: the kernel has copied the name before the open the probe sits on); one `openat` is one event, `ret` 0 on success |
       | connect sockaddr | ≤ `sizeof(sockaddr_storage)`, zeroed, per-family length required | 2-byte AF_INET; addrlen 1<<20 at the edge of a mapping |
       | comm | the kernel's own 16 bytes, escaped on output | covered by the escaping case; synguard's own tests cover its side |
       | sysfs stores | table above | 4095- and 8192-byte `status`; 20-digit ints, a 200-char class and an 8192-byte `ai_hints` |

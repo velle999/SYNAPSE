@@ -52,8 +52,10 @@ One event per line, nine space-separated fields:
 - `type` is the event type (`01` exec, `02` open, `04` socket, `08` ptrace,
   `10` module, `40` setuid). `arg0` is the open flags, the ptrace request or
   the target uid.
-- `ret` is the syscall's return value for `openat` (negative is `-errno`), and
-  `-` for the probes that report at syscall entry.
+- `ret` is the result of an open: `-errno` when it failed. For `open`, `creat`
+  and `openat2` a success is the new descriptor; for `openat` it is `0`, because
+  `openat` is reported when the file is opened, before its descriptor exists.
+  `ret` is `-` for the probes that report at syscall entry.
 
 ## /sys/kernel/synapse/
 
