@@ -23,6 +23,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 
 static int die(const char *fmt, ...)
 {
@@ -1595,6 +1598,126 @@ static int parse_colour(const char *s, float *r, float *g, float *b, float *a)
 
 /* Run a graph, or print it. One argument per line so a filter graph
  * containing spaces and semicolons stays readable and copy-pasteable. */
+/* ---- an ffmpeg that stops ----
+ *
+ * ffmpeg 9.1's native AAC encoder can re-encode one frame for ever: audio that
+ * starts after silence, through alimiter, into `aac` — which is exactly the
+ * export chain for a clip placed after 0 (FFmpeg issue 25580, fixed on master
+ * by 2083d6053 and 72844226e, in no 9.1 release as of 2026-12-03). The encoder
+ * thread spins at 100% and every other thread waits behind it; SIGTERM does
+ * not end it. The export used to wait for it with no limit, so the window's
+ * Export button stayed busy for good.
+ *
+ * So ffmpeg reports its progress on a pipe, and when neither the output time
+ * nor the bytes written move for the stall limit it is killed. A stalled
+ * export that encodes AAC is run once more with `-aac_coder fast`, which got
+ * through all 24 cases of the trigger matrix where 9.1's default coder hung
+ * on 4 (measured on Arch's 9.1-2). On an ffmpeg without the bug nothing
+ * stalls and nothing changes.
+ *
+ * SYNSTUDIO_STALL_S sets the limit (default 60 s); the suite shortens it. */
+#define TL_STALLED 2
+
+static int stall_limit_s(void)
+{
+    const char *e = getenv("SYNSTUDIO_STALL_S");
+    int n = e ? atoi(e) : 0;
+    return n > 0 ? n : 60;
+}
+
+static double mono_s(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* One run of av, watched. 0 = it finished, 1 = it failed, TL_STALLED = it
+ * made no progress for `limit` seconds and was killed. Does not free av. */
+static int tl_run_watched(char **av, int ac, int limit)
+{
+    int pfd[2], i, st, stalled = 0;
+    char fdarg[32], buf[4096];
+    size_t have = 0;
+    long long best_t = -1, best_sz = -1;
+    char **argv2;
+    pid_t pid;
+    double last;
+
+    if (pipe(pfd) < 0) { die("cannot make a pipe: %s", strerror(errno)); return 1; }
+    fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+    snprintf(fdarg, sizeof fdarg, "pipe:%d", pfd[1]);
+
+    /* -progress is a global option: it goes straight after the program. */
+    argv2 = calloc((size_t)ac + 3, sizeof *argv2);
+    if (!argv2) { close(pfd[0]); close(pfd[1]); die("out of memory"); return 1; }
+    argv2[0] = av[0];
+    argv2[1] = (char *)"-progress";
+    argv2[2] = fdarg;
+    for (i = 1; i < ac; i++) argv2[i + 2] = av[i];
+    argv2[ac + 2] = NULL;
+
+    pid = fork();
+    if (pid == 0) {
+        fcntl(pfd[1], F_SETFD, 0);    /* the one fd ffmpeg is meant to keep */
+        execvp(argv2[0], argv2);
+        _exit(127);
+    }
+    free(argv2);
+    close(pfd[1]);
+    if (pid < 0) { close(pfd[0]); die("cannot start ffmpeg"); return 1; }
+
+    last = mono_s();
+    for (;;) {
+        struct pollfd p = { .fd = pfd[0], .events = POLLIN };
+        int r = poll(&p, 1, 500);
+        if (r < 0 && errno != EINTR) break;
+        if (r > 0) {
+            ssize_t n = read(pfd[0], buf + have, sizeof buf - 1 - have);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;        /* ffmpeg closed it: it is finishing */
+            have += (size_t)n;
+            buf[have] = '\0';
+            char *line = buf, *nl;
+            while ((nl = strchr(line, '\n'))) {
+                long long v;
+                *nl = '\0';
+                if (sscanf(line, "out_time_us=%lld", &v) == 1 && v > best_t) {
+                    best_t = v; last = mono_s();
+                } else if (sscanf(line, "total_size=%lld", &v) == 1 && v > best_sz) {
+                    best_sz = v; last = mono_s();
+                }
+                line = nl + 1;
+            }
+            have = strlen(line);
+            memmove(buf, line, have + 1);
+            if (have >= sizeof buf - 1) have = 0;   /* a line with no end */
+        }
+        if (mono_s() - last >= limit) {
+            kill(pid, SIGKILL);
+            stalled = 1;
+            break;
+        }
+    }
+    close(pfd[0]);
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
+    if (stalled) return TL_STALLED;
+    return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : 1;
+}
+
+/* Where av names the native AAC encoder (`-c:a aac`) with no coder of its
+ * own; -1 if it does not. */
+static int tl_aac_at(char **av, int ac)
+{
+    int i, at = -1;
+    for (i = 0; i + 1 < ac; i++) {
+        if (!strcmp(av[i], "-aac_coder")) return -1;
+        if (!strcmp(av[i], "-c:a") && !strcmp(av[i + 1], "aac")) at = i + 1;
+    }
+    return at;
+}
+
 static int tl_run(char **av, int ac, int print)
 {
     int i, rc;
@@ -1603,14 +1726,31 @@ static int tl_run(char **av, int ac, int print)
         for (i = 0; i < ac; i++) printf("%s\n", av[i]);
         rc = 0;
     } else {
-        pid_t pid = fork();
-        if (pid == 0) { execvp(av[0], av); _exit(127); }
-        if (pid < 0) rc = die("cannot start ffmpeg");
-        else {
-            int st;
-            while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
-            rc = (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : die("ffmpeg failed");
+        int limit = stall_limit_s(), aac = tl_aac_at(av, ac);
+        rc = tl_run_watched(av, ac, limit);
+        if (rc == TL_STALLED && aac >= 0) {
+            char **av2 = calloc((size_t)ac + 3, sizeof *av2);
+            fprintf(stderr, "synstudio: ffmpeg's AAC encoder made no progress for "
+                    "%d s (a known ffmpeg 9.1 bug); exporting again with "
+                    "-aac_coder fast\n", limit);
+            if (av2) {
+                int k = 0;
+                for (i = 0; i < ac; i++) {
+                    av2[k++] = av[i];
+                    if (i == aac) {
+                        av2[k++] = (char *)"-aac_coder";
+                        av2[k++] = (char *)"fast";
+                    }
+                }
+                av2[k] = NULL;
+                rc = tl_run_watched(av2, k, limit);
+                free(av2);
+            }
         }
+        if (rc == TL_STALLED)
+            rc = die("ffmpeg made no progress for %d s and was stopped", limit);
+        else if (rc != 0)
+            rc = die("ffmpeg failed");
     }
     for (i = 0; i < ac; i++) free(av[i]);
     free(av);

@@ -2904,16 +2904,72 @@ if have ffmpeg; then
     $BIN timeline export "$shp" --out "$TMP/shift.m4a" --print \
         | seen "the expression is shifted by the clip's start" "(t)+4.000000"
 
-    $BIN timeline export "$shp" --out "$TMP/shift.m4a" >/dev/null 2>&1
+    # A short stall limit on the two real exports: on ffmpeg 9.1 this project
+    # trips the encoder loop described below, and the retry should not wait
+    # the default minute to start.
+    SYNSTUDIO_STALL_S=15 $BIN timeline export "$shp" --out "$TMP/shift.m4a" >/dev/null 2>&1
     at2() { ffmpeg -v info -ss "$2" -t 1 -i "$1" -af volumedetect -f null - 2>&1 \
             | awk -F': ' '/mean_volume/{print $2+0}'; }
     # Reference: the same bed with no automation at all.
     $BIN timeline auto "$shp" 0 clear >/dev/null
-    $BIN timeline export "$shp" --out "$TMP/flat.m4a" >/dev/null 2>&1
+    SYNSTUDIO_STALL_S=15 $BIN timeline export "$shp" --out "$TMP/flat.m4a" >/dev/null 2>&1
     flat=$(at2 "$TMP/flat.m4a" 4.5)
     rode=$(at2 "$TMP/shift.m4a" 4.5)
     check "and the render is 24 dB down where the fader is" "yes" \
           "$(awk -v f="$flat" -v r="$rode" 'BEGIN{d=f-r; print (d>20 && d<28)?"yes":"no"}')"
+
+    # ⚠ AN ENCODER THAT STOPS. ffmpeg 9.1's native AAC encoder can re-encode
+    # one frame for ever on audio that starts after silence — this very
+    # project, a clip at 4 s through adelay and alimiter (FFmpeg issue 25580).
+    # The export waited with no limit. A stand-in ffmpeg plays it: it writes
+    # no progress and never ends, unless it is given -aac_coder fast, which
+    # finishes. `exec sleep` makes the stalled process the one that gets
+    # killed, so a survivor shows up as a leftover sleep; 31.7 s, so a build
+    # without the limit fails in a minute instead of hanging the suite.
+    stall=$TMP/stall; mkdir -p "$stall"
+    mkstall() {   # mkstall <dir> <1 = -aac_coder fast finishes>
+        {
+            echo '#!/bin/bash'
+            echo 'fast=0; prog=; prev=; out='
+            echo 'for a in "$@"; do'
+            echo '    [ "$prev" = -aac_coder ] && [ "$a" = fast ] && fast=1'
+            echo '    [ "$prev" = -progress ] && prog=${a#pipe:}'
+            echo '    prev=$a; out=$a'
+            echo 'done'
+            echo "echo \"\$*\" >> '$1/argv'"
+            echo "[ \"\$fast\" = 1 ] && [ $2 = 1 ] || exec sleep 31.7"
+            echo '[ -n "$prog" ] && printf "out_time_us=6000000\ntotal_size=4096\nprogress=end\n" >&"$prog"'
+            echo ': > "$out"'
+        } > "$1/ffmpeg"
+        chmod +x "$1/ffmpeg"
+    }
+    mkdir -p "$stall/once" "$stall/always"
+    mkstall "$stall/once" 1
+    mkstall "$stall/always" 0
+    t0=$(date +%s)
+    SYNSTUDIO_STALL_S=2 PATH="$stall/once:$PATH" \
+        $BIN timeline export "$shp" --out "$TMP/stall.m4a" > /dev/null 2> "$stall/once.err"
+    rc=$?; t1=$(date +%s)
+    check "a stalled AAC export is retried and finishes" "0" "$rc"
+    check "after one stall limit, not ffmpeg's lifetime" "yes" \
+          "$([ $((t1 - t0)) -lt 15 ] && echo yes || echo no)"
+    check "the retry is the same command with -aac_coder fast" "2 1" \
+          "$(grep -c . "$stall/once/argv") $(grep -c -- '-c:a aac -aac_coder fast' "$stall/once/argv")"
+    seen "and says why it ran twice" "made no progress for 2 s" < "$stall/once.err"
+    check "every run gets a progress pipe to be watched on" "2" \
+          "$(grep -c -- '^-progress pipe:[0-9]' "$stall/once/argv")"
+
+    t0=$(date +%s)
+    SYNSTUDIO_STALL_S=2 PATH="$stall/always:$PATH" \
+        $BIN timeline export "$shp" --out "$TMP/stall2.m4a" > /dev/null 2> "$stall/always.err"
+    rc=$?; t1=$(date +%s)
+    check "an ffmpeg that never moves is an export that fails" "1" "$rc"
+    check "in two stall limits, not never" "yes" \
+          "$([ $((t1 - t0)) -lt 15 ] && echo yes || echo no)"
+    seen "and the window's last line says so" "made no progress for 2 s and was stopped" \
+        < "$stall/always.err"
+    check "and the stalled ffmpeg is gone, not left spinning" "" \
+          "$(pgrep -f "^sleep 31[.]7\$" 2>/dev/null | head -1)"
 fi
 
 # --------------------------------------------- linked audio and video ----
@@ -4742,6 +4798,10 @@ if have quickshell && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -f "$qml" ]; then
         sleep 0.5
     done
     kill "$qpid" 2>/dev/null
+    # A deadline on the wait: a quickshell that ignores SIGTERM would hang
+    # the suite here until meson's timeout killed all of it.
+    for _ in $(seq 1 20); do kill -0 "$qpid" 2>/dev/null || break; sleep 0.25; done
+    kill -9 "$qpid" 2>/dev/null
     wait "$qpid" 2>/dev/null || rc=$?
     # ⚠ `ERROR`, not `Error:`. quickshell prints "ERROR: Failed to load
     # configuration" and then the reason; the needle this test shipped with

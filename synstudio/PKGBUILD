@@ -1722,7 +1722,20 @@ pkgver=0.1.0
 #   colour is longer than 159 characters". tests/run.sh: a 165-character
 #   fontsize=$size+0+0... is refused with "longer than" (FAIL before, PASS
 #   after).
-pkgrel=56
+#
+# 57: an export no longer waits for ever on ffmpeg 9.1's AAC encoder.
+#   9.1's native aac encoder can re-encode one frame for ever on audio that
+#   starts after silence through alimiter (FFmpeg issue 25580): any project
+#   with an audio clip placed after 0, 4 of 24 cases of the trigger matrix on
+#   Arch's 9.1-2. The export waited with no limit and the Export button stayed
+#   busy. ffmpeg now reports progress on a pipe; when neither its output time
+#   nor its bytes move for 60 s (SYNSTUDIO_STALL_S) it is killed, and an
+#   export that encodes AAC runs once more with -aac_coder fast (0 of 24 hang).
+#   Nothing changes on an ffmpeg that does not stall. tests/run.sh: a stand-in
+#   ffmpeg that stalls unless given -aac_coder fast, and one that always
+#   stalls: 7 FAIL on 56 (it waited the stand-in out, retried nothing), 9 PASS
+#   on 57. The quickshell probe's kill also gets a deadline before kill -9.
+pkgrel=57
 
 pkgdesc="SynapseOS darkroom and edit suite: RAW develop, masks, and a graded video timeline with a cutting room"
 arch=('x86_64')
