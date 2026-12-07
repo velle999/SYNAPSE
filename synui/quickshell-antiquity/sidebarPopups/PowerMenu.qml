@@ -86,8 +86,14 @@ PanelWindow {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 cursorShape: Qt.PointingHandCursor
                             }
+                            // suspend-then-hibernate needs hibernation set up
+                            // (swap and a resume device). Without it logind
+                            // answers "na", systemctl exits at once, and the
+                            // card did nothing — so it falls back to a plain
+                            // suspend, which is what synui's own power panel
+                            // runs (power_suspend_cmd).
                             onPressed: {
-                                Quickshell.execDetached(["systemctl", "suspend-then-hibernate"]);
+                                Quickshell.execDetached(["sh", "-c", "systemctl suspend-then-hibernate || systemctl suspend"]);
                             }
                         }
                     }

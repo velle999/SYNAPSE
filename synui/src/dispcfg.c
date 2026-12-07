@@ -835,13 +835,27 @@ static int scale_index_of(float v)
 #define SCALE_MIN_LOGICAL_W 1010
 #define SCALE_MIN_LOGICAL_H 620
 
-static bool scale_fits(struct wlr_output *wo, float want)
+static bool scale_fits_size(int w, int h, int transform, float want)
 {
     if (want <= 0.0f) return false;
-    int w = wo->width, h = wo->height;
-    if (wo->transform & WL_OUTPUT_TRANSFORM_90) { int t = w; w = h; h = t; }
+    if (transform & WL_OUTPUT_TRANSFORM_90) { int t = w; w = h; h = t; }
     return (float)w / want >= SCALE_MIN_LOGICAL_W &&
            (float)h / want >= SCALE_MIN_LOGICAL_H;
+}
+
+static bool scale_fits(struct wlr_output *wo, float want)
+{
+    return scale_fits_size(wo->width, wo->height, (int)wo->transform, want);
+}
+
+float dispcfg_scale_fit(int w, int h, int transform, float want)
+{
+    if (scale_fits_size(w, h, transform, want)) return want;
+    for (int i = SCALE_STEP_COUNT - 1; i >= 0; i--)
+        if (SCALE_STEPS[i] < want && SCALE_STEPS[i] >= 1.0f &&
+            scale_fits_size(w, h, transform, SCALE_STEPS[i]))
+            return SCALE_STEPS[i];
+    return 1.0f;
 }
 
 /* Commit one output's scale. Returns false and leaves the output alone when

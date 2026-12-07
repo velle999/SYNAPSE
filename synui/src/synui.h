@@ -6198,6 +6198,19 @@ struct syn_output {
      * which is the state outside mirror mode. */
     int                      saved_mode_w, saved_mode_h, saved_mode_refresh;
 
+    /* output_persist.c: what outputs.conf asked for when this screen came up,
+     * and the STAND-IN it is actually showing because the connector would not
+     * take that just then. A TV mid-handshake offers 4K at 30 Hz for a moment
+     * before its real modes; the saved 4K60 is refused, and the screen comes
+     * up on whatever was possible. `want_*` keeps writing the asked-for value
+     * to the file for as long as the screen is still on the stand-in, so a
+     * moment's handshake is never saved over the user's choice. The mode and
+     * the scale are tracked apart: changing one by hand ends that one's claim
+     * and leaves the other's. 0 = nothing was substituted. */
+    int                      persist_want_w, persist_want_h, persist_want_refresh;
+    int                      persist_stand_w, persist_stand_h, persist_stand_refresh;
+    float                    persist_want_scale, persist_stand_scale;
+
     /* dispcfg.c: 10-bit (deep colour) scanout — the colour-depth column in
      * the display panel. `deep_color` is what the user asked for and what
      * outputs.conf stores; `deep_color_ok` is whether the backend actually
@@ -8141,6 +8154,12 @@ void dispcfg_outputs_changed(syn_server_t *s);
 void  dispcfg_scale_step_all(syn_server_t *s, int dir);
 void  dispcfg_set_scale_all(syn_server_t *s, float want);
 float dispcfg_scale_now(syn_server_t *s);
+/* `want` if a w x h mode (rotated by `transform`) at that scale still leaves
+ * the settings panels room — the same floor the scale keys enforce — else the
+ * largest scale step below it that does, else 1.0. For a screen restored onto
+ * a mode it did not ask for: a saved 2x belongs to the 4K mode it was chosen
+ * on, and on a 1080p stand-in it would push the panels off screen. */
+float dispcfg_scale_fit(int w, int h, int transform, float want);
 
 /* ── session.c ───────────────────────────────────────────── */
 void session_lock_setup(syn_server_t *s);        /* ext-session-lock */

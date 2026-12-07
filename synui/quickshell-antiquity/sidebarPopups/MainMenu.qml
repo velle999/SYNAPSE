@@ -274,8 +274,13 @@ PanelWindow {
                                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                         cursorShape: Qt.PointingHandCursor
                                     }
+                                    // Upstream ran nm-connection-editor, which
+                                    // SynapseOS does not ship, so the button did
+                                    // nothing. This is the action Super+I runs:
+                                    // synui's `network_cmd` (nmtui in syntty by
+                                    // default), so the two cannot drift apart.
                                     onReleased: {
-                                        Quickshell.execDetached(["nm-connection-editor"]);
+                                        Quickshell.execDetached(["synctl", "dispatch", "network"]);
                                         root.closeCallback();
                                     }
                                 }

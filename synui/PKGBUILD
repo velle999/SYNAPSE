@@ -4123,7 +4123,25 @@ pkgver=0.1.0
 #   tests/hdmi_audio_test.sh (new, meson `hdmi_audio`): stub wpctl, pw-dump
 #   and pw-metadata over a world in files plus a fake ELD tree; 12 checks,
 #   7 fail against 651.
-pkgrel=652
+# 653: A TV MID-HANDSHAKE NO LONGER RESETS THE SCALE, AND THREE DEAD ANTIQUITY
+#   BUTTONS WORK. output_persist_apply() was one all-or-nothing commit. A TV
+#   waking offers 4K at 30 Hz for a moment; the saved 4K60 was refused and the
+#   whole entry went, 2x scale and position with it. The next save wrote that
+#   moment's 4K30 at 1x over the entry, and at the next boot 30.000 Hz matched
+#   nothing (the TV lists 29.970), was tried as a custom mode, was refused by
+#   nvidia-drm, and the screen came up at defaults again (journal, 2026-12-04:
+#   three rejections across two boots). Now: the exact entry, else the same
+#   size at the nearest refresh, else the preferred mode, keeping rotation and
+#   scale throughout (held to the settings-panel floor on a smaller stand-in,
+#   dispcfg_scale_fit). What was substituted is recorded on the output and
+#   output_persist_save() keeps writing the saved mode and scale until the
+#   user changes that one by hand. tests/output_persist_test.c: four new
+#   cases, 9 checks fail against 652. Antiquity: the Control Panel's network
+#   button ran nm-connection-editor and now dispatches `network` (Super+I,
+#   network_cmd); the sleep card ran suspend-then-hibernate, which is "na"
+#   without hibernation, and now falls back to `systemctl suspend`. Both were
+#   driven on a nested synui at 3840x2160 2x with a virtual pointer.
+pkgrel=653
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

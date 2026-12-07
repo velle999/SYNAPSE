@@ -32,6 +32,12 @@
  *     mistaken for a legacy one
  *   - primary is per monitor, not per connector name
  *   - a full table makes room by forgetting the oldest unplugged monitor
+ *   - a saved mode the connector refuses (a TV mid-handshake) costs only the
+ *     mode: scale, rotation and position still come back, the scale is held
+ *     to the settings-panel floor on a smaller stand-in, and a save made on
+ *     the stand-in writes the user's values, not the stand-in's
+ *   - a line the old code poisoned (30.000 Hz, listed as 29.970) still
+ *     brings its scale back
  *
  * Run as:
  *     ninja -C build output_persist_test && ./build/output_persist_test
@@ -71,10 +77,20 @@ static int checks;
  * is this monitor in" is read off the output the way the compositor would.
  */
 
+/* The backend's answer. `refuse_custom` is nvidia-drm, which takes only the
+ * modes the connector advertises; `refuse_all` is a connector that will take
+ * nothing it is asked for. */
+static int refuse_custom;
+static int refuse_all;
+
 bool wlr_output_test_state(struct wlr_output *o,
                            const struct wlr_output_state *st)
 {
-    (void)o; (void)st;
+    (void)o;
+    if (refuse_all) return false;
+    if (refuse_custom && (st->committed & WLR_OUTPUT_STATE_MODE) &&
+        st->mode_type == WLR_OUTPUT_STATE_MODE_CUSTOM)
+        return false;
     return true;
 }
 
@@ -139,6 +155,19 @@ int  dispcfg_set_deep_color(syn_server_t *s, syn_output_t *o, int enable)
 bool syn_config_path(char *buf, size_t n, const char *name)
 {
     (void)name; if (n) buf[0] = '\0'; return false;
+}
+/* dispcfg.c's floor, by its rule: the settings panels need a 1010x620 logical
+ * desktop. Only the case these tests reach — 2x on 1080p falls to 1.5. */
+float dispcfg_scale_fit(int w, int h, int transform, float want)
+{
+    (void)transform;
+    static const float steps[] = { 3.0f, 2.5f, 2.25f, 2.0f, 1.75f, 1.5f,
+                                   1.25f, 1.0f };
+    if (w / want >= 1010 && h / want >= 620) return want;
+    for (unsigned i = 0; i < sizeof steps / sizeof steps[0]; i++)
+        if (steps[i] < want && w / steps[i] >= 1010 && h / steps[i] >= 620)
+            return steps[i];
+    return 1.0f;
 }
 
 /* ── A desk, made by hand ────────────────────────────────── */
@@ -481,6 +510,140 @@ static void test_full_table(void)
           lines_with("id=ACME/M31/", NULL) == 1, "the rest stayed");
 }
 
+/* ── 9. a TV mid-handshake ───────────────────────────────── */
+
+/* What the TV offers for a moment while it wakes: 4K, but only at 30 Hz. */
+static const mode_t_ TV_WAKING[] = { {3840, 2160, 30000}, {1920, 1080, 60000},
+                                     {0, 0, 0} };
+/* And the moment where it offers nothing larger than 1080p. */
+static const mode_t_ TV_1080[] = { {1920, 1080, 60000}, {0, 0, 0} };
+/* Its real list, as the desktop's journal prints it: no 30.000 — 29.970. */
+static const mode_t_ TV_FULL[] = { {3840, 2160, 60000}, {3840, 2160, 59940},
+                                   {3840, 2160, 29970}, {1920, 1080, 60000},
+                                   {0, 0, 0} };
+
+#define TV_4K60_2X                                                        \
+    "output HDMI-A-1 " TV_ID " enabled=1 width=3840 height=2160 "        \
+    "refresh=60000 transform=0 scale=2.000000 grid_x=1 grid_y=0 x=0 y=0 " \
+    "primary=1\n"
+
+static float scale_of(syn_output_t *o) { return o->wlr_output->scale; }
+
+static void test_handshake_keeps_scale(void)
+{
+    printf("persist: a refused mode keeps the scale, and is not saved over\n");
+    refuse_custom = 1;
+
+    syn_server_t *s = login(TV_4K60_2X);
+    int applied = -1;
+    syn_output_t *tv = plug(s, "HDMI-A-1", TV, TV_WAKING, &applied);
+    CHECK(applied, "the entry was dropped whole because 4K60 was not offered");
+    CHECK(!strcmp(mode_of(tv), "3840x2160@30000"),
+          "the TV shows the 4K it offers, is at %s", mode_of(tv));
+    CHECK(scale_of(tv) > 1.99f && scale_of(tv) < 2.01f,
+          "the 2x scale survives the refused mode, is %.2f",
+          (double)scale_of(tv));
+
+    /* Anything that saves during the handshake — a vdisplay, an HDR toggle,
+     * the scale keys on another screen — must not write the stand-in. */
+    output_persist_save(s);
+    CHECK(lines_with(TV_ID, "refresh=60000") == 1 &&
+          lines_with(TV_ID, "scale=2.000000") == 1,
+          "the save kept 4K60 at 2x, not the handshake's 4K30");
+    if (failures) dump();
+
+    /* The next login, with the TV awake, gets the real thing back. */
+    s = login(NULL);
+    tv = plug(s, "HDMI-A-1", TV, TV_FULL, &applied);
+    CHECK(applied && !strcmp(mode_of(tv), "3840x2160@60000") &&
+          scale_of(tv) > 1.99f,
+          "the next login is 4K60 at 2x, is %s at %.2f", mode_of(tv),
+          (double)scale_of(tv));
+    refuse_custom = 0;
+}
+
+static void test_handshake_small_mode_floor(void)
+{
+    printf("persist: a 1080p stand-in does not get a scale that hides the "
+           "panels\n");
+    refuse_custom = 1;
+
+    syn_server_t *s = login(TV_4K60_2X);
+    int applied = -1;
+    syn_output_t *tv = plug(s, "HDMI-A-1", TV, TV_1080, &applied);
+    CHECK(applied && !strcmp(mode_of(tv), "1920x1080@60000"),
+          "the TV comes up on the 1080p it offers, is at %s", mode_of(tv));
+    CHECK(scale_of(tv) > 1.49f && scale_of(tv) < 1.51f,
+          "2x on 1080p would be 960x540 — held to 1.5, is %.2f",
+          (double)scale_of(tv));
+
+    output_persist_save(s);
+    CHECK(lines_with(TV_ID, "width=3840") == 1 &&
+          lines_with(TV_ID, "scale=2.000000") == 1,
+          "the file still says 4K60 at 2x");
+    if (failures) dump();
+    refuse_custom = 0;
+}
+
+static void test_standin_then_user_choice(void)
+{
+    printf("persist: what the user picks on a stand-in IS saved\n");
+    refuse_custom = 1;
+
+    syn_server_t *s = login(TV_4K60_2X);
+    syn_output_t *tv = plug(s, "HDMI-A-1", TV, TV_WAKING, NULL);
+
+    /* The user picks 1080p in the display panel... */
+    struct wlr_output_mode *m;
+    wl_list_for_each(m, &tv->wlr_output->modes, link)
+        if (m->width == 1920) {
+            tv->wlr_output->current_mode = m;
+            tv->wlr_output->width = 1920; tv->wlr_output->height = 1080;
+            tv->wlr_output->refresh = 60000;
+        }
+    output_persist_save(s);
+    CHECK(lines_with(TV_ID, "width=1920") == 1,
+          "a mode chosen by hand is saved");
+    CHECK(lines_with(TV_ID, "scale=2.000000") == 1,
+          "and the scale nobody touched is still the saved 2x");
+
+    /* ...then a scale. */
+    tv->wlr_output->scale = 1.25f;
+    output_persist_save(s);
+    CHECK(lines_with(TV_ID, "scale=1.250000") == 1,
+          "a scale chosen by hand is saved");
+    if (failures) dump();
+    refuse_custom = 0;
+}
+
+static void test_old_poisoned_line(void)
+{
+    printf("persist: a line saved at 30.000 Hz still brings its scale back\n");
+    refuse_custom = 1;
+
+    /* What the old code wrote after one handshake: the stand-in's 30.000 Hz,
+     * which the awake TV does not list (it has 29.970), so it was tried as a
+     * custom mode, refused, and the whole entry went at every boot. */
+    syn_server_t *s = login(
+        "output HDMI-A-1 " TV_ID " enabled=1 width=3840 height=2160 "
+        "refresh=30000 transform=0 scale=2.000000 grid_x=1 grid_y=0 "
+        "x=0 y=0 primary=1\n");
+    int applied = -1;
+    syn_output_t *tv = plug(s, "HDMI-A-1", TV, TV_FULL, &applied);
+    CHECK(applied && !strcmp(mode_of(tv), "3840x2160@29970") &&
+          scale_of(tv) > 1.99f,
+          "the nearest 4K and the 2x come back, is %s at %.2f",
+          mode_of(tv), (double)scale_of(tv));
+
+    /* A connector that takes nothing at all is still "using defaults". */
+    refuse_all = 1;
+    s = login(NULL);
+    tv = plug(s, "HDMI-A-1", TV, TV_FULL, &applied);
+    CHECK(!applied, "a connector that refuses everything falls to defaults");
+    refuse_all = 0;
+    refuse_custom = 0;
+}
+
 int main(void)
 {
     char dir[] = "/tmp/synui-persist.XXXXXX";
@@ -495,6 +658,10 @@ int main(void)
     test_no_identity();
     test_primary_per_monitor();
     test_full_table();
+    test_handshake_keeps_scale();
+    test_handshake_small_mode_floor();
+    test_standin_then_user_choice();
+    test_old_poisoned_line();
 
     unlink(conf);
     rmdir(dir);

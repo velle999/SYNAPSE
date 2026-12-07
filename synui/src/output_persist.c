@@ -300,6 +300,141 @@ static void table_load(void)
     fclose(f);
 }
 
+/* The advertised mode of exactly this size and refresh. A refresh of 0 matches
+ * any, as an entry written without one always has. */
+static struct wlr_output_mode *mode_exact(struct wlr_output *wo,
+                                          int w, int h, int refresh)
+{
+    struct wlr_output_mode *m;
+    wl_list_for_each(m, &wo->modes, link)
+        if (m->width == w && m->height == h &&
+            (refresh <= 0 || m->refresh == refresh))
+            return m;
+    return NULL;
+}
+
+/* The advertised mode of this size whose refresh is nearest the saved one. */
+static struct wlr_output_mode *mode_nearest(struct wlr_output *wo,
+                                            int w, int h, int refresh)
+{
+    struct wlr_output_mode *m, *best = NULL;
+    int bestd = 0;
+    wl_list_for_each(m, &wo->modes, link) {
+        if (m->width != w || m->height != h) continue;
+        int d = abs(m->refresh - refresh);
+        if (!best || d < bestd) { best = m; bestd = d; }
+    }
+    return best;
+}
+
+/* One test-then-commit of a saved entry. `mode` NULL with `custom` false keeps
+ * the mode the caller already committed. */
+static bool try_commit(struct wlr_output *wo, const persist_entry_t *e,
+                       struct wlr_output_mode *mode, bool custom, float scale)
+{
+    struct wlr_output_state st;
+    wlr_output_state_init(&st);
+    wlr_output_state_set_enabled(&st, e->enabled);
+    if (mode)
+        wlr_output_state_set_mode(&st, mode);
+    else if (custom)
+        wlr_output_state_set_custom_mode(&st, e->width, e->height, e->refresh);
+    wlr_output_state_set_transform(&st,
+        (enum wl_output_transform)(e->transform & 7));
+    if (scale > 0.0f)
+        wlr_output_state_set_scale(&st, scale);
+    bool ok = wlr_output_test_state(wo, &st) && wlr_output_commit_state(wo, &st);
+    wlr_output_state_finish(&st);
+    return ok;
+}
+
+/*
+ * Commit a saved entry, giving up as LITTLE of it as the connector forces.
+ *
+ * ⛔ A REFUSED MODE IS NOT A REFUSED SCALE. This used to be one all-or-nothing
+ * commit, and the failure that actually happens is a TV mid-handshake: it
+ * comes up offering 4K at 30 Hz for a moment before its real mode list, the
+ * saved 4K60 is not in it, and the whole entry went — the 2x scale, the
+ * position and the rotation with it. Worse, the next save (any layout change)
+ * then wrote that moment's 4K30 at 1x over the user's entry, and at the next
+ * boot "3840x2160@30.000" matched nothing (the TV lists 29.970), was tried as
+ * a custom mode, was refused by the driver, and the screen came up at defaults
+ * AGAIN. The scale "reset on every reboot" until it was set by hand.
+ *
+ * So, in order, stopping at the first the backend takes:
+ *   1. exactly the saved entry (an unadvertised mode as a custom mode, which
+ *      is how a mode set with `wlr-randr --custom-mode` comes back);
+ *   2. the same size at the nearest refresh the connector offers now;
+ *   3. the mode the caller already committed (the preferred one).
+ * 2 and 3 keep rotation and scale. The scale is held to the same floor the
+ * scale keys keep (dispcfg_scale_fit): a 2x chosen on a 4K mode would put the
+ * settings panels off screen on a 1080p stand-in.
+ *
+ * Whatever is substituted is recorded on the output (persist_want_* /
+ * persist_stand_*), and output_persist_save() keeps writing the saved values
+ * for as long as the screen is still on the stand-in. Returns false only when
+ * nothing of the entry could be committed at all.
+ */
+static bool persist_commit_saved(syn_output_t *output, const persist_entry_t *e)
+{
+    struct wlr_output *wo = output->wlr_output;
+    bool has_mode = e->width > 0 && e->height > 0;
+    struct wlr_output_mode *exact =
+        has_mode ? mode_exact(wo, e->width, e->height, e->refresh) : NULL;
+
+    if (try_commit(wo, e, exact, has_mode && !exact, e->scale))
+        return true;
+    /* Switching a screen OFF has no mode to fall back from. */
+    if (!e->enabled)
+        return false;
+
+    bool ok = false;
+    if (has_mode) {
+        struct wlr_output_mode *near =
+            mode_nearest(wo, e->width, e->height, e->refresh);
+        if (near && near != exact) {
+            float sc = e->scale > 0.0f
+                ? dispcfg_scale_fit(near->width, near->height, e->transform,
+                                    e->scale)
+                : 0.0f;
+            ok = try_commit(wo, e, near, false, sc);
+        }
+    }
+    if (!ok) {
+        float sc = e->scale > 0.0f
+            ? dispcfg_scale_fit(wo->width, wo->height, e->transform, e->scale)
+            : 0.0f;
+        ok = try_commit(wo, e, NULL, false, sc);
+    }
+    if (!ok)
+        return false;
+
+    if (has_mode &&
+        (wo->width != e->width || wo->height != e->height ||
+         (e->refresh > 0 && wo->refresh != e->refresh))) {
+        output->persist_want_w        = e->width;
+        output->persist_want_h        = e->height;
+        output->persist_want_refresh  = e->refresh;
+        output->persist_stand_w       = wo->width;
+        output->persist_stand_h       = wo->height;
+        output->persist_stand_refresh = wo->refresh;
+    }
+    float d = wo->scale - e->scale;
+    if (d < 0.0f) d = -d;
+    if (e->scale > 0.0f && d > 0.001f) {
+        output->persist_want_scale  = e->scale;
+        output->persist_stand_scale = wo->scale;
+    }
+    wlr_log(WLR_INFO,
+            "synui: %s does not take its saved %dx%d@%.3fHz right now — "
+            "showing %dx%d@%.3fHz at scale %.2f (saved %.2f), position and "
+            "rotation restored; outputs.conf keeps the saved values",
+            wo->name, e->width, e->height, e->refresh / 1000.0,
+            wo->width, wo->height, wo->refresh / 1000.0,
+            (double)wo->scale, (double)e->scale);
+    return true;
+}
+
 /* Restore a saved mode/transform/scale/position for this monitor, if we
  * have one. Returns the layout entry (as wlr_output_layout_add_auto()
  * would) on success, or NULL if there's no saved entry or the backend
@@ -322,39 +457,12 @@ struct wlr_output_layout_output *output_persist_apply(syn_server_t *s,
     if (!e) return NULL;
 
     struct wlr_output *wo = output->wlr_output;
-    struct wlr_output_state state;
-    wlr_output_state_init(&state);
-    wlr_output_state_set_enabled(&state, e->enabled);
-
-    if (e->width > 0 && e->height > 0) {
-        struct wlr_output_mode *mode, *match = NULL;
-        wl_list_for_each(mode, &wo->modes, link) {
-            if (mode->width == e->width && mode->height == e->height &&
-                (e->refresh <= 0 || mode->refresh == e->refresh)) {
-                match = mode;
-                break;
-            }
-        }
-        if (match)
-            wlr_output_state_set_mode(&state, match);
-        else
-            wlr_output_state_set_custom_mode(&state, e->width, e->height,
-                                             e->refresh);
-    }
-    wlr_output_state_set_transform(&state,
-        (enum wl_output_transform)(e->transform & 7));
-    if (e->scale > 0.0f)
-        wlr_output_state_set_scale(&state, e->scale);
-
-    if (!wlr_output_test_state(wo, &state) ||
-        !wlr_output_commit_state(wo, &state)) {
+    if (!persist_commit_saved(output, e)) {
         wlr_log(WLR_ERROR,
                 "synui: saved output config rejected for %s, using defaults",
                 wo->name);
-        wlr_output_state_finish(&state);
         return NULL;
     }
-    wlr_output_state_finish(&state);
 
     output->grid_x  = e->grid_x;
     output->grid_y  = e->grid_y;
@@ -462,8 +570,33 @@ void output_persist_save(syn_server_t *s)
             e->height  = o->saved_mode_h;
             e->refresh = o->saved_mode_refresh;
         }
+        /* ⛔ A STAND-IN IS NOT A CHOICE. persist_commit_saved() put this screen
+         * on a mode or a scale the user never picked, because the connector
+         * would not take theirs at that moment. While it is still on the
+         * stand-in the file keeps their values; once the mode (or the scale)
+         * differs from the stand-in, somebody chose it, and that is saved. */
+        if (o->persist_want_w > 0) {
+            if (e->width == o->persist_stand_w &&
+                e->height == o->persist_stand_h &&
+                e->refresh == o->persist_stand_refresh) {
+                e->width   = o->persist_want_w;
+                e->height  = o->persist_want_h;
+                e->refresh = o->persist_want_refresh;
+            } else {
+                o->persist_want_w = o->persist_want_h = 0;
+                o->persist_want_refresh = 0;
+            }
+        }
         e->transform = (int)wo->transform;
         e->scale     = wo->scale;
+        if (o->persist_want_scale > 0.0f) {
+            float d = wo->scale - o->persist_stand_scale;
+            if (d < 0.0f) d = -d;
+            if (d < 0.001f)
+                e->scale = o->persist_want_scale;
+            else
+                o->persist_want_scale = 0.0f;
+        }
         e->x         = box.x;
         e->y         = box.y;
     }
