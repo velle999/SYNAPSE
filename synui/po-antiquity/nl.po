@@ -37,13 +37,21 @@ msgstr "API-sleutel"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "Zet een schermvullende achtergrond achter de programmastarter."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "Aanpassen"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Antiquity-instellingen"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "Achtergrond van de programmastarter"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "Toepassingen"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "Maak een account aan en haal een sleutel op bij: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "OpenWeatherMap inschakelen"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "Equalizer"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "Favoriete programma's"
@@ -93,6 +106,14 @@ msgstr "Algemene instellingen"
 msgid "Information"
 msgstr "Informatie"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "Invoer"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "Mixer"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "Scherm:   %1"
@@ -104,6 +125,18 @@ msgstr "WORDT AFGESPEELD"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "Geen apparaat gevonden"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "Er speelt niets"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "Uitvoer"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "Opnemen"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "X-verschuiving"
 msgid "Y Offset"
 msgstr "Y-verschuiving"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "omzeild"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "cholerisch"
@@ -163,6 +200,14 @@ msgstr "humorale eukrasie"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "melancholisch"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "draait niet"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "uit"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

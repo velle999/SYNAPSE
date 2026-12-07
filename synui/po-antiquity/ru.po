@@ -37,13 +37,21 @@ msgstr "Ключ API"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "Добавляет полноэкранный фон за списком приложений."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "Настроить"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Настройки Antiquity"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "Фон списка приложений"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "Приложения"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "Заведите учётную запись и получите клю�
 msgid "Enable OpenWeatherMap"
 msgstr "Включить OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "Эквалайзер"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "Избранные приложения"
@@ -93,6 +106,14 @@ msgstr "Общие настройки"
 msgid "Information"
 msgstr "Сведения"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "Ввод"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "Микшер"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "Экран:   %1"
@@ -104,6 +125,18 @@ msgstr "СЕЙЧАС ИГРАЕТ"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "Устройство не обнаружено"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "Ничего не воспроизводится"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "Выход"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "Запись"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "Смещение по X"
 msgid "Y Offset"
 msgstr "Смещение по Y"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "обойдён"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "холерический"
@@ -163,6 +200,14 @@ msgstr "гуморальная эукразия"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "меланхолический"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "не запущен"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "выкл"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

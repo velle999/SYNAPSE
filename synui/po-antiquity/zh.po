@@ -37,13 +37,21 @@ msgstr "API 密钥"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "在应用启动器后面铺一层全屏背景。"
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "调整"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Antiquity 设置"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "应用启动器背景"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "应用程序"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "注册账户并获取密钥：%1"
 msgid "Enable OpenWeatherMap"
 msgstr "启用 OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "均衡器"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "常用应用"
@@ -93,6 +106,14 @@ msgstr "常规设置"
 msgid "Information"
 msgstr "信息"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "输入"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "混音器"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "显示器：   %1"
@@ -104,6 +125,18 @@ msgstr "正在播放"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "未检测到设备"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "没有正在播放的内容"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "输出"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "正在录制"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "X 偏移"
 msgid "Y Offset"
 msgstr "Y 偏移"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "已旁路"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "胆汁质"
@@ -163,6 +200,14 @@ msgstr "体液调和"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "忧郁质"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "未运行"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "关闭"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

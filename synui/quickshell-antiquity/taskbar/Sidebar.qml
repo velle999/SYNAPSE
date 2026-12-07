@@ -19,12 +19,17 @@ Scope {
             id: root
             required property var modelData
 
+            // The mixer is not one of currentPopup's values: it can also be
+            // summoned from outside this shell (`synctl dispatch mixer`), so its
+            // state is MixerState's and this screen only asks whether it is here.
+            readonly property bool mixerHere: MixerState.shownOn(modelData.name)
+
             // This is a "tap outside of popup to clise it" functionality. Might abstract it later.
             PanelWindow {
                 id: closerPanel
                 screen: root.modelData
                 WlrLayershell.layer: WlrLayer.Top
-                visible: !radialTaskbar.isOpen && radialTaskbar.currentPopup == Config.SidebarPopup.None ? false : true
+                visible: !radialTaskbar.isOpen && radialTaskbar.currentPopup == Config.SidebarPopup.None && !root.mixerHere ? false : true
                 //WlrLayershell.layer: WlrLayer.Bottom
                 exclusionMode: ExclusionMode.Ignore //Ignore
                 color: Qt.rgba(0, 0, 0, 0)
@@ -44,13 +49,16 @@ Scope {
             PanelWindow {
                 id: radialTaskbar
                 screen: root.modelData
-                WlrLayershell.layer: isOpen || currentPopup != Config.SidebarPopup.None ? WlrLayer.Top : WlrLayer.Bottom
+                WlrLayershell.layer: isOpen || currentPopup != Config.SidebarPopup.None || root.mixerHere ? WlrLayer.Top : WlrLayer.Bottom
 
                 //WlrLayershell.layer: WlrLayer.Bottom
                 exclusionMode: ExclusionMode.Ignore //Ignore
                 WlrLayershell.namespace: "diinki_celestialantiquity:bars"
 
                 property int currentPopup: Config.SidebarPopup.None
+                // One popup at a time: a planet opening its own closes the mixer.
+                onCurrentPopupChanged: if (currentPopup != Config.SidebarPopup.None)
+                    MixerState.close()
 
                 property bool isOpen: false
                 function refreshState(workspaceId) {
@@ -58,6 +66,7 @@ Scope {
                 }
                 function closeAllPopups() {
                     currentPopup = Config.SidebarPopup.None;
+                    MixerState.close();
 
                     radialTaskbar.isOpen = false;
                 }
@@ -391,6 +400,15 @@ Scope {
                             positionY: earthButton.y - height
                             positionX: earthButton.p.x + earthButton.width / 2
                             popupState: radialTaskbar.currentPopup
+                            closeCallback: radialTaskbar.closeAllPopups
+                        }
+                        // Beside the same planet as the Control Panel, whose
+                        // volume button opens it.
+                        Popups.MixerMenu {
+                            screen: root.modelData
+                            positionY: earthButton.p.y
+                            positionX: earthButton.p.x + earthButton.width / 2
+                            shown: root.mixerHere
                             closeCallback: radialTaskbar.closeAllPopups
                         }
                         RectangularShadow {

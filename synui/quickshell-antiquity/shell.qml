@@ -50,6 +50,25 @@ Scope {
             LauncherState.close();
         }
     }
+    /*
+     * The volume mixer, on the same contract as the SYNAPSE bar's `mixer`
+     * target — `synctl dispatch mixer` (the menu's Volume Mixer) runs
+     * `synui-bar ipc call mixer toggle <output>` whichever shell is up. With no
+     * target here that call answered nothing. See MixerState.qml.
+     */
+    IpcHandler {
+        target: "mixer"
+
+        function toggle(output: string): void {
+            MixerState.toggle(output);
+        }
+        function open(output: string): void {
+            MixerState.show(output);
+        }
+        function close(): void {
+            MixerState.close();
+        }
+    }
     FontLoader {
         id: iconFont
         source: "fonts/MaterialSymbolsSharp_Filled_36pt-Regular.ttf"

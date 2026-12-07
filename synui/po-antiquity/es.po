@@ -37,13 +37,21 @@ msgstr "Clave de API"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "Añade un fondo a pantalla completa detrás del lanzador de aplicaciones."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "Ajustar"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Ajustes de Antiquity"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "Fondo del lanzador de aplicaciones"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "Aplicaciones"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "Crea una cuenta y consigue una clave en: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "Activar OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "Ecualizador"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "Aplicaciones favoritas"
@@ -93,6 +106,14 @@ msgstr "Ajustes generales"
 msgid "Information"
 msgstr "Información"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "Entrada"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "Mezclador"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "Pantalla:   %1"
@@ -104,6 +125,18 @@ msgstr "SONANDO AHORA"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "No se detectó ningún dispositivo"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "No se está reproduciendo nada"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "Salida"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "Grabando"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "Desplazamiento X"
 msgid "Y Offset"
 msgstr "Desplazamiento Y"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "omitido"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "colérico"
@@ -163,6 +200,14 @@ msgstr "eucrasia humoral"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "melancólico"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "no está en marcha"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "apagado"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

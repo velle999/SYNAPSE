@@ -37,13 +37,21 @@ msgstr "APIキー"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "アプリランチャーの背後に全画面の背景を敷きます。"
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "調整"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Antiquity の設定"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "アプリランチャーの背景"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "アプリケーション"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "アカウントを作成してキーを取得: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "OpenWeatherMap を有効にする"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "イコライザー"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "お気に入りのアプリ"
@@ -93,6 +106,14 @@ msgstr "一般設定"
 msgid "Information"
 msgstr "情報"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "入力"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "ミキサー"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "モニター:   %1"
@@ -104,6 +125,18 @@ msgstr "再生中"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "デバイスが見つかりません"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "何も再生していません"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "出力"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "録画中"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "X オフセット"
 msgid "Y Offset"
 msgstr "Y オフセット"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "バイパス中"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "胆汁質"
@@ -163,6 +200,14 @@ msgstr "体液の均衡"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "黒胆汁質"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "動作していません"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "オフ"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

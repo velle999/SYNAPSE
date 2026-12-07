@@ -37,13 +37,21 @@ msgstr "Chiave API"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "Aggiunge uno sfondo a tutto schermo dietro il lanciatore di applicazioni."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "Regola"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Impostazioni di Antiquity"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "Sfondo del lanciatore di applicazioni"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "Applicazioni"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "Crea un account e ottieni una chiave su: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "Attiva OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "Equalizzatore"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "Applicazioni preferite"
@@ -93,6 +106,14 @@ msgstr "Impostazioni generali"
 msgid "Information"
 msgstr "Informazioni"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "Ingresso"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "Mixer"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "Schermo:   %1"
@@ -104,6 +125,18 @@ msgstr "IN RIPRODUZIONE"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "Nessun dispositivo rilevato"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "Non è in riproduzione nulla"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "Uscita"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "Registrazione"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "Scostamento X"
 msgid "Y Offset"
 msgstr "Scostamento Y"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "escluso"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "collerico"
@@ -163,6 +200,14 @@ msgstr "eucrasia umorale"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "malinconico"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "non in esecuzione"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "spento"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

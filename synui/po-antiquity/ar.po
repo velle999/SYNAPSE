@@ -37,13 +37,21 @@ msgstr "مفتاح الواجهة البرمجية"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "يضع خلفية بملء الشاشة خلف مُشغّل التطبيقات."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "اضبط"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "إعدادات Antiquity"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "خلفية مُشغّل التطبيقات"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "التطبيقات"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "أنشئ حساباً واحصل على مفتاح من: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "تفعيل OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "المعادل"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "التطبيقات المفضّلة"
@@ -93,6 +106,14 @@ msgstr "الإعدادات العامة"
 msgid "Information"
 msgstr "معلومات"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "الإدخال"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "المازج"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "الشاشة:   %1"
@@ -104,6 +125,18 @@ msgstr "قيد التشغيل"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "لم يُعثر على أي جهاز"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "لا شيء قيد التشغيل"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "الإخراج"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "يسجّل"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "الإزاحة الأفقية"
 msgid "Y Offset"
 msgstr "الإزاحة الرأسية"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "متجاوَز"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "صفراوي"
@@ -163,6 +200,14 @@ msgstr "اعتدال الأخلاط"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "سوداوي"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "لا يعمل"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "مغلق"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

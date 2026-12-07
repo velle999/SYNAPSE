@@ -37,13 +37,21 @@ msgstr "API 키"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "앱 실행기 뒤에 전체 화면 배경을 깝니다."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "조정"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Antiquity 설정"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "앱 실행기 배경"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "응용 프로그램"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "계정을 만들고 키를 받으세요: %1"
 msgid "Enable OpenWeatherMap"
 msgstr "OpenWeatherMap 사용"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "이퀄라이저"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "즐겨찾는 앱"
@@ -93,6 +106,14 @@ msgstr "일반 설정"
 msgid "Information"
 msgstr "정보"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "입력"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "믹서"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "모니터:   %1"
@@ -104,6 +125,18 @@ msgstr "재생 중"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "장치를 찾을 수 없음"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "재생 중인 항목이 없습니다"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "출력"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "녹화 중"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "X 오프셋"
 msgid "Y Offset"
 msgstr "Y 오프셋"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "우회됨"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "담즙질"
@@ -163,6 +200,14 @@ msgstr "체액의 균형"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "우울질"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "실행 중이 아님"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "꺼짐"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

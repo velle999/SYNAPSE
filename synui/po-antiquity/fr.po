@@ -37,13 +37,21 @@ msgstr "Clé d'API"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "Ajoute un fond plein écran derrière le lanceur d'applications."
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "Régler"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Réglages d'Antiquity"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "Fond du lanceur d'applications"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "Applications"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "Créez un compte et obtenez une clé sur : %1"
 msgid "Enable OpenWeatherMap"
 msgstr "Activer OpenWeatherMap"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "Égaliseur"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "Applications favorites"
@@ -93,6 +106,14 @@ msgstr "Réglages généraux"
 msgid "Information"
 msgstr "Informations"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "Entrée"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "Mixeur"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "Écran :   %1"
@@ -104,6 +125,18 @@ msgstr "LECTURE EN COURS"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "Aucun périphérique détecté"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "Rien n'est en lecture"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "Sortie"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "Enregistrement"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "Décalage X"
 msgid "Y Offset"
 msgstr "Décalage Y"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "contourné"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "colérique"
@@ -163,6 +200,14 @@ msgstr "eucrasie humorale"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "mélancolique"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "arrêté"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "arrêt"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

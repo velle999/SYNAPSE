@@ -59,14 +59,23 @@ ScrollBar {
     implicitWidth:  sb.vert ? 11 : 48
     implicitHeight: sb.vert ? 48 : 11
 
+    /*
+     * ⛔ THE RESTING HANDLE IS INK, NOT `outline`. It was `outline` at 0.6,
+     * and in four palettes of five — helios (the default), eris, priapus and
+     * eros — `outline` is #0c0b0c to #141612, drawn on `shadow`, `base` or
+     * the launcher's #252525. Near-black on near-black: the bar was visible at
+     * rest in hades alone, and every list here (themes, favourites, launcher,
+     * settings, mixer) looked like it simply ended where it was cut off.
+     * textLight is the ink every palette writes on exactly these surfaces, so
+     * it is legible wherever the bar can be, and resting dimmer than hover
+     * keeps the hover change readable.
+     */
     contentItem: Rectangle {
         implicitWidth:  sb.vert ? 7 : 32
         implicitHeight: sb.vert ? 32 : 7
         radius: Math.min(width, height) / 2
-        color: sb.pressed ? Config.colors.accent
-             : sb.hovered ? Config.colors.textLight
-                          : Config.colors.outline
-        opacity: sb.pressed || sb.hovered ? 1.0 : 0.6
+        color: sb.pressed ? Config.colors.accent : Config.colors.textLight
+        opacity: sb.pressed || sb.hovered ? 1.0 : 0.45
         Behavior on color   { ColorAnimation  { duration: 90 } }
         Behavior on opacity { NumberAnimation { duration: 90 } }
     }

@@ -4123,7 +4123,7 @@ pkgver=0.1.0
 #   tests/hdmi_audio_test.sh (new, meson `hdmi_audio`): stub wpctl, pw-dump
 #   and pw-metadata over a world in files plus a fake ELD tree; 12 checks,
 #   7 fail against 651.
-# 653: A TV MID-HANDSHAKE NO LONGER RESETS THE SCALE, AND THREE DEAD ANTIQUITY
+# 653: A TV MID-HANDSHAKE NO LONGER RESETS THE SCALE, AND TWO DEAD ANTIQUITY
 #   BUTTONS WORK. output_persist_apply() was one all-or-nothing commit. A TV
 #   waking offers 4K at 30 Hz for a moment; the saved 4K60 was refused and the
 #   whole entry went, 2x scale and position with it. The next save wrote that
@@ -4141,7 +4141,26 @@ pkgver=0.1.0
 #   network_cmd); the sleep card ran suspend-then-hibernate, which is "na"
 #   without hibernation, and now falls back to `systemctl suspend`. Both were
 #   driven on a nested synui at 3840x2160 2x with a virtual pointer.
-pkgrel=653
+# 654: THE ANTIQUITY SHELL HAS A VOLUME MIXER, AND ITS SCROLLBARS SHOW. The
+#   Control Panel's volume button ran pavucontrol, which SynapseOS does not
+#   ship, and `synctl dispatch mixer` (the menu's Volume Mixer) calls a
+#   `mixer` IPC target that only the SYNAPSE bar had, so under
+#   `bar_shell = antiquity` both did nothing. The bar's mixer is ported into
+#   this shell's look: sidebarPopups/MixerMenu.qml with MixerRow, MixerHeading
+#   and MixerEqRow, and MixerState/EqState singletons on the bar's contract.
+#   Output and input devices with a radio for the default, input meters only
+#   while it is open, the equalizer switch and Adjust through to synui's own
+#   panel, a slider per playing and recording stream. It opens beside the
+#   Control Panel on the screen whose button was pressed, or on the output
+#   synui names; a click away, Escape or another planet closes it.
+#   SynScrollBar drew its resting handle in `outline`, near-black in four
+#   palettes of five, on near-black panels, so every scrolling list in the
+#   shell (themes, favourites, launcher, settings) had a bar nobody could see.
+#   It rests in textLight now. Eleven new strings, in all thirteen catalogs.
+#   Driven on a nested synui at 3840x2160 2x with a private PipeWire of null
+#   devices and a virtual pointer and keyboard: every control read back from
+#   pw-dump/pw-metadata, two outputs, and a 640x360 screen for the scrollbar.
+pkgrel=654
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

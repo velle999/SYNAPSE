@@ -33,12 +33,20 @@ msgstr ""
 msgid "Adds a fullscreen background to the application launcher."
 msgstr ""
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr ""
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr ""
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
+msgstr ""
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
 msgstr ""
 
 #: popups/SettingsWindow.qml:905
@@ -73,6 +81,11 @@ msgstr ""
 msgid "Enable OpenWeatherMap"
 msgstr ""
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr ""
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr ""
@@ -89,6 +102,14 @@ msgstr ""
 msgid "Information"
 msgstr ""
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr ""
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr ""
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr ""
@@ -99,6 +120,18 @@ msgstr ""
 
 #: AudioSystem.qml:11
 msgid "No Device Detected"
+msgstr ""
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr ""
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr ""
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
 msgstr ""
 
 #: popups/SettingsWindow.qml:44
@@ -135,6 +168,10 @@ msgstr ""
 msgid "Y Offset"
 msgstr ""
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr ""
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr ""
@@ -158,6 +195,14 @@ msgstr ""
 
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
+msgstr ""
+
+#: EqState.qml:58
+msgid "not running"
+msgstr ""
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
 msgstr ""
 
 #: widgets/WeatherWidget.qml:95

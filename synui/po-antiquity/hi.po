@@ -37,13 +37,21 @@ msgstr "एपीआई कुंजी"
 msgid "Adds a fullscreen background to the application launcher."
 msgstr "ऐप्लिकेशन लॉन्चर के पीछे पूरी स्क्रीन की पृष्ठभूमि लगाता है।"
 
-#: shell.qml:106
+#: sidebarPopups/MixerEqRow.qml:154
+msgid "Adjust"
+msgstr "समायोजित करें"
+
+#: shell.qml:125
 msgid "Antiquity Settings"
 msgstr "Antiquity सेटिंग्स"
 
 #: popups/SettingsWindow.qml:276
 msgid "App Launcher Background"
 msgstr "ऐप्लिकेशन लॉन्चर की पृष्ठभूमि"
+
+#: sidebarPopups/MixerMenu.qml:285
+msgid "Applications"
+msgstr "अनुप्रयोग"
 
 #: popups/SettingsWindow.qml:905
 msgid "Background"
@@ -77,6 +85,11 @@ msgstr "खाता बनाकर कुंजी यहाँ से ले�
 msgid "Enable OpenWeatherMap"
 msgstr "OpenWeatherMap चालू करें"
 
+#: sidebarPopups/MixerEqRow.qml:89
+#: sidebarPopups/MixerMenu.qml:241
+msgid "Equalizer"
+msgstr "इक्वलाइज़र"
+
 #: sidebarPopups/FavoriteAppsMenu.qml:76
 msgid "Favorite Apps"
 msgstr "पसंदीदा ऐप्लिकेशन"
@@ -93,6 +106,14 @@ msgstr "सामान्य सेटिंग्स"
 msgid "Information"
 msgstr "जानकारी"
 
+#: sidebarPopups/MixerMenu.qml:263
+msgid "Input"
+msgstr "इनपुट"
+
+#: sidebarPopups/MixerMenu.qml:157
+msgid "Mixer"
+msgstr "मिक्सर"
+
 #: popups/SettingsWindow.qml:649
 msgid "Monitor:   %1"
 msgstr "मॉनिटर:   %1"
@@ -104,6 +125,18 @@ msgstr "अभी बज रहा है"
 #: AudioSystem.qml:11
 msgid "No Device Detected"
 msgstr "कोई उपकरण नहीं मिला"
+
+#: sidebarPopups/MixerMenu.qml:293
+msgid "Nothing is playing"
+msgstr "कुछ नहीं चल रहा"
+
+#: sidebarPopups/MixerMenu.qml:216
+msgid "Output"
+msgstr "आउटपुट"
+
+#: sidebarPopups/MixerMenu.qml:314
+msgid "Recording"
+msgstr "रिकॉर्ड हो रहा है"
 
 #: popups/SettingsWindow.qml:44
 msgid "Settings"
@@ -139,6 +172,10 @@ msgstr "X ऑफ़सेट"
 msgid "Y Offset"
 msgstr "Y ऑफ़सेट"
 
+#: EqState.qml:59
+msgid "bypassed"
+msgstr "बायपास"
+
 #: widgets/WeatherWidget.qml:101
 msgid "choleric"
 msgstr "पित्त प्रकृति"
@@ -163,6 +200,14 @@ msgstr "धातु-संतुलन"
 #: widgets/WeatherWidget.qml:104
 msgid "melancholic"
 msgstr "विषाद प्रकृति"
+
+#: EqState.qml:58
+msgid "not running"
+msgstr "चल नहीं रहा"
+
+#: sidebarPopups/MixerEqRow.qml:110
+msgid "off"
+msgstr "बंद"
 
 #: widgets/WeatherWidget.qml:95
 msgid "phlegmatic"

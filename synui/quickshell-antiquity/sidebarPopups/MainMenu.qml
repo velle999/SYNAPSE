@@ -365,9 +365,15 @@ PanelWindow {
                                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                         cursorShape: Qt.PointingHandCursor
                                     }
+                                    // Upstream ran pavucontrol, which SynapseOS
+                                    // does not ship. This opens the shell's own
+                                    // mixer (MixerMenu.qml) on this screen —
+                                    // after the close, which also closes the
+                                    // mixer, not before it. The sidebar's screen,
+                                    // because that one is set rather than inferred.
                                     onReleased: {
-                                        Quickshell.execDetached(["pavucontrol"]);
                                         root.closeCallback();
+                                        MixerState.show(root.anchorWindow && root.anchorWindow.screen ? root.anchorWindow.screen.name : "");
                                     }
                                 }
                             }
