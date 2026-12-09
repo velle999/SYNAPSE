@@ -301,14 +301,45 @@ if (( ! skip_ia )); then
     # per-release (synapseos-<ver>) and never reused — a bad 1.0.0 upload does
     # not contaminate 1.0.1.
     echo "item: $ia_item"
-    ia upload "$ia_item" "${uploads[@]}" \
-        --metadata="title:SynapseOS ${ver}" \
-        --metadata="mediatype:software" \
-        --metadata="collection:opensource_media" \
-        --metadata="subject:linux;operating system;arch linux;synapseos" \
-        --metadata="licenseurl:https://github.com/velle999/SYNAPSE/blob/main/LICENSE" \
-        --metadata="originalurl:https://soslinux.org/" \
-        --retries 5
+    ia_meta=(
+        --metadata="title:SynapseOS ${ver}"
+        --metadata="mediatype:software"
+        --metadata="collection:opensource_media"
+        --metadata="subject:linux;operating system;arch linux;synapseos"
+        --metadata="licenseurl:https://github.com/velle999/SYNAPSE/blob/main/LICENSE"
+        --metadata="originalurl:https://soslinux.org/"
+    )
+    # ⛔ A ReadTimeout ON THE ISO USUALLY MEANS IT LANDED. ia waits 120 s for
+    # archive.org to answer a PUT (hard-coded; the CLI has no flag for it), and
+    # after a ~5 GB body the answer can take longer. ia then raises ReadTimeout
+    # and exits non-zero although the file is already queued — `ia tasks
+    # <item>` shows a catalog task for it. With the ISO and its sidecars in ONE
+    # call, that exception aborted this script under set -e and the sidecars
+    # never went up (1.0.2, 2026-12-09). So the ISO goes alone, its failure is
+    # reported rather than fatal, and the sidecars always get their own call;
+    # the read-back below is what says what is servable.
+    #
+    # --checksum skips a file the item already lists with the same MD5, so a
+    # re-run sends only what is missing — but only once the catalog tasks have
+    # finished. Until then the item does not list the ISO and it goes again.
+    # --no-derive on the ISO: the sidecar call queues the one derive (which
+    # builds the torrent) after everything is in.
+    ia_upload_failed=0
+    ia upload "$ia_item" "$iso" "${ia_meta[@]}" --checksum --no-derive --retries 5 \
+        || ia_upload_failed=1
+    if (( ${#uploads[@]} > 1 )); then
+        ia upload "$ia_item" "${uploads[@]:1}" "${ia_meta[@]}" --checksum --retries 5 \
+            || ia_upload_failed=1
+    fi
+    if (( ia_upload_failed )); then
+        echo >&2
+        echo "publish-mirrors: 'ia upload' reported an error (above). After a large file" >&2
+        echo "  that is usually a slow answer, not a failed transfer. What archive.org" >&2
+        echo "  actually received:   ia tasks ${ia_item}" >&2
+        echo "  When no task is queued or running, re-run with --skip-r2; files already" >&2
+        echo "  in the item are skipped." >&2
+        echo >&2
+    fi
 
     # ⚠ THE TORRENT IS NOT THERE YET, and that is normal. The Archive's derive
     # queue builds <item>_archive.torrent after the upload settles; it can be
