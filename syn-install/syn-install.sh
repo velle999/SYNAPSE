@@ -2966,10 +2966,25 @@ success "Disk partitioned and mounted at /mnt"
 header
 step "Step 3 — Installing Base System"
 
+# ⚠ A COPY OF syn-update/mirrorlist, byte for byte, and syn-update's
+# tests/mirrorlist_test.sh fails when they differ. It is a copy because this
+# script also runs from an ISO that is not this tree. pacstrap copies the file
+# into the installed system.
 cat > /etc/pacman.d/mirrorlist << 'MIRROREOF'
+# Arch Linux mirrors, the SynapseOS default.
+#
+# pacman tries them in order and moves to the next when one fails. To use
+# mirrors near you instead, replace the Server lines: the full list is at
+# https://archlinux.org/mirrorlist/ and `reflector` ranks them by speed.
+# syn-update rewrites this file only while it holds an earlier SynapseOS
+# default unchanged, so an edit here is kept.
+
 Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
-Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
-Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://arch.mirror.constant.com/$repo/os/$arch
+Server = https://ftp.halifax.rwth-aachen.de/archlinux/$repo/os/$arch
+Server = https://london.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://mirrors.rit.edu/archlinux/$repo/os/$arch
 MIRROREOF
 
 pacman -Sy --noconfirm 2>/dev/null || true

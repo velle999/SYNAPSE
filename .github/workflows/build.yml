@@ -441,6 +441,14 @@ jobs:
       - name: syn-update keeps the last two retired packages
         run: ./syn-update/tests/superseded_trim_test.sh
 
+      # syn-update.install rewrites /etc/pacman.d/mirrorlist as root on every
+      # installed machine, but only while it is exactly an earlier SynapseOS
+      # default. The suite drives that on temporary files — the old default
+      # moves, every kind of edit stays — and fails when the installer's or the
+      # ISO's copy of the list drifts from syn-update/mirrorlist.
+      - name: syn-update moves only an unedited mirrorlist, and the lists agree
+        run: ./syn-update/tests/mirrorlist_test.sh
+
       # build-all.sh installs one package per transaction, and pacman deletes a
       # file that moved between packages when its old owner upgrades later —
       # synapse-voice lost both speech models that way. The heal it runs after

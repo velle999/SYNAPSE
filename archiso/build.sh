@@ -1272,11 +1272,10 @@ mkdir -p \
     "${SCRIPT_DIR}/airootfs/var/log/synguard"
 
 # ── Mirrorlist (must exist or pacman on live ISO has no servers) ──
-cat > "${SCRIPT_DIR}/airootfs/etc/pacman.d/mirrorlist" << 'MIRROREOF'
-Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
-Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
-Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
-MIRROREOF
+# The SynapseOS default, from the one file syn-update installs and migrates
+# installed machines to. airootfs/etc/pacman.d/mirrorlist is this output, tracked.
+install -m644 "${PROJECT_ROOT}/syn-update/mirrorlist" \
+    "${SCRIPT_DIR}/airootfs/etc/pacman.d/mirrorlist"
 ok "mirrorlist written"
 
 # ── pacman.conf for live ISO ──────────────────────────────────

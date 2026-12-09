@@ -1,0 +1,23 @@
+# syn-update.install — bring an installed machine's Arch mirrorlist up to the
+# current SynapseOS default.
+#
+# The work is /usr/lib/syn-update/mirrorlist-migrate, which says why and which
+# files it will and will not touch; tests/mirrorlist_test.sh drives it. Here it
+# only runs, on install as well as upgrade: a machine that gains syn-update
+# late still carries whatever list it was installed with.
+#
+# SynapseOS Project — GPL-2.0-or-later
+
+_syn_update_mirrorlist() {
+    # Absent on a partial install; nothing here is worth failing an upgrade for.
+    [ -x /usr/lib/syn-update/mirrorlist-migrate ] || return 0
+    /usr/lib/syn-update/mirrorlist-migrate || true
+}
+
+post_install() {
+    _syn_update_mirrorlist
+}
+
+post_upgrade() {
+    _syn_update_mirrorlist
+}

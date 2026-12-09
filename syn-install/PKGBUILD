@@ -463,7 +463,12 @@ pkgver=0.1.0
 #   ISO still carries copies so the live session can pacstrap them; once
 #   [cachyos] is usable on the target they are moved out of its local repo,
 #   which sits above [cachyos] and would otherwise hide every update to them.
-pkgrel=126
+# 127: the Arch mirrorlist written before pacstrap is the SynapseOS default in
+#   syn-update/mirrorlist, byte for byte: six current mirrors in place of three,
+#   of which mirror.rackspace.com could reach a node that stopped syncing on
+#   2026-10-25 and mirrors.kernel.org a host slow enough to time out.
+#   syn-update's tests/mirrorlist_test.sh fails when the two copies differ.
+pkgrel=127
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')

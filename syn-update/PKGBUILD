@@ -321,7 +321,19 @@ pkgver=0.1.0
 #   build-all.sh (in the tree, so the next apply already has it) now removes a
 #   script package's previous build before makepkg, as it always did for the
 #   others: /var/lib/synapse-src held 264 old packages, 12.5 GB.
-pkgrel=70
+# 71: the Arch mirrorlist. syn-install and the ISO wrote three servers and
+#   nothing ever rewrote them; by 2026-12 one worked. mirror.rackspace.com
+#   resolves by region to a node that stopped syncing on 2026-10-25 (404 for
+#   everything newer), and mirrors.kernel.org redirects to a host slow enough
+#   to time out. The default is now one file, `mirrorlist` here, installed to
+#   /usr/share/syn-update/mirrorlist: Arch's two CDNs and four tier-1 mirrors
+#   on two continents, each checked current against archlinux.org's mirror
+#   status. syn-update.install runs /usr/lib/syn-update/mirrorlist-migrate on
+#   install and upgrade, which rewrites /etc/pacman.d/mirrorlist ONLY while it
+#   is exactly the old default — an edited list is left alone.
+#   archiso/build.sh copies the file, syn-install carries a byte-for-byte copy,
+#   and tests/mirrorlist_test.sh fails when any of them differ.
+pkgrel=71
 pkgdesc="Update an installed SynapseOS from git — rebuilds changed components from source"
 arch=('any')
 license=('GPL-2.0-or-later')
@@ -355,14 +367,23 @@ optdepends=('quickshell: graphical updater (syn-update-gui, "SynapseOS Updates" 
             'zenity: dialog used to report a missing quickshell')
 source=("syn-update.sh" "syn-update-gui.sh" "shell.qml" "syn-update.desktop"
         "syn-update.svg" "syn-update-ping.service" "syn-update-ping.timer"
-        "synapseos-update.key")
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+        "synapseos-update.key" "mirrorlist" "mirrorlist-migrate.sh")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+# Moves an installed machine's /etc/pacman.d/mirrorlist to the default above,
+# only while it is exactly an earlier default. See mirrorlist-migrate.sh.
+install=syn-update.install
 
 package() {
     install -Dm755 "$srcdir/syn-update.sh"     "$pkgdir/usr/bin/syn-update"
     install -Dm755 "$srcdir/syn-update-gui.sh" "$pkgdir/usr/bin/syn-update-gui"
 
     install -Dm644 "$srcdir/shell.qml" "$pkgdir/usr/share/syn-update/shell.qml"
+
+    # The Arch mirrorlist SynapseOS installs with, and what moves a machine
+    # still on an earlier default to it (syn-update.install runs it).
+    install -Dm644 "$srcdir/mirrorlist" "$pkgdir/usr/share/syn-update/mirrorlist"
+    install -Dm755 "$srcdir/mirrorlist-migrate.sh" \
+        "$pkgdir/usr/lib/syn-update/mirrorlist-migrate"
 
     # The keys an update has to be signed by. Every *.asc here counts.
     # ⚠ .key IN THE TREE because makepkg takes any .asc source for a detached
