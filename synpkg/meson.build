@@ -113,6 +113,16 @@ test('synpkg', find_program('tests/synpkg_test.sh'),
      workdir: meson.current_source_dir(),
      timeout: 300)
 
+# A download that fails is retried once and then named. A real transaction,
+# which is why it is not in the suite above: it runs inside `unshare -r`
+# against a throwaway root, database and file:// mirrors (see its header), and
+# SKIPS (77) where user namespaces are unavailable or it is run as real root.
+# Two attempts with a 3 s pause between them, three times over.
+test('download-failure', find_program('tests/download_failure_test.sh'),
+     args: [meson.current_build_dir() / 'synpkg'],
+     workdir: meson.current_source_dir(),
+     timeout: 120)
+
 # The progress bar, driven directly. Its own binary because the one branch that
 # decides whether anything is drawn is isatty(stderr), and reaching that from
 # the real synpkg means a real transaction against a real mirror — see the

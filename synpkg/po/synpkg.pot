@@ -370,6 +370,10 @@ msgid "failed to retrieve some packages"
 msgstr ""
 
 #, c-format
+msgid "could not download %s"
+msgstr ""
+
+#, c-format
 msgid "%s optionally requires %s, which is being removed"
 msgstr ""
 

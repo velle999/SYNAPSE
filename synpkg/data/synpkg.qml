@@ -1022,9 +1022,10 @@ FloatingWindow {
             onStreamFinished: {
                 if (!this.text) return
                 const first = this.text.split("\n").find(l => l.trim() !== "") || ""
-                // synpkg prefixes every warning; the window has its own way of
-                // showing that something went wrong and does not need the word.
-                actProc.errLine = first.replace(/^warning:\s*/, "")
+                // synpkg prefixes every warning, and libalpm's own messages
+                // arrive as "error: …"; the window has its own way of showing
+                // that something went wrong and does not need either word.
+                actProc.errLine = first.replace(/^(warning|error):\s*/, "")
                 // Whether this arrives before or after onExited is not ours to
                 // decide, so handle both: if the exit already settled for a
                 // weaker message, replace it with the real one.

@@ -388,53 +388,65 @@ int cmd_install(int argc, char **argv)
 	if (refresh && do_refresh(h, false) != 0)
 		warn(_("continuing with the databases already on disk"));
 
-	/* NEEDED so re-installing something already at the target version is a
-	 * no-op. The GUI's Install button is one click away from a stray
-	 * reinstall, and a reinstall is not what anyone means by it. */
-	if (alpm_trans_init(h, ALPM_TRANS_FLAG_NEEDED) != 0) {
-		warn(_("cannot start a transaction: %s"), sp_alpm_err(h));
-		goto out;
-	}
-
-	int missing = 0;
-	for (alpm_list_t *t = targets; t; t = t->next) {
-		const char *name = t->data;
-		alpm_pkg_t *p = find_sync_pkg(h, name);
-		if (!p) {
-			warn(_("package '%s' was not found in any repository"), name);
-			missing++;
-			continue;
+	/* A LOOP FOR ONE REASON: a package download that failed is tried once
+	 * more, and libalpm cannot commit the same transaction twice, so the retry
+	 * builds it again. See sp_download_retry(). Asked once: the databases are
+	 * the same both times, so the second transaction is the first one. */
+	for (int attempt = 1; ; attempt++) {
+		/* NEEDED so re-installing something already at the target version
+		 * is a no-op. The GUI's Install button is one click away from a stray
+		 * reinstall, and a reinstall is not what anyone means by it. */
+		if (alpm_trans_init(h, ALPM_TRANS_FLAG_NEEDED) != 0) {
+			warn(_("cannot start a transaction: %s"), sp_alpm_err(h));
+			goto out;
 		}
-		if (alpm_add_pkg(h, p) != 0) {
-			warn(_("cannot install %s: %s"), name, sp_alpm_err(h));
-			missing++;
+
+		int missing = 0;
+		for (alpm_list_t *t = targets; t; t = t->next) {
+			const char *name = t->data;
+			alpm_pkg_t *p = find_sync_pkg(h, name);
+			if (!p) {
+				warn(_("package '%s' was not found in any repository"), name);
+				missing++;
+				continue;
+			}
+			if (alpm_add_pkg(h, p) != 0) {
+				warn(_("cannot install %s: %s"), name, sp_alpm_err(h));
+				missing++;
+			}
 		}
-	}
-	if (missing) {
-		alpm_trans_release(h);
-		goto out;
-	}
+		if (missing) {
+			alpm_trans_release(h);
+			goto out;
+		}
 
-	alpm_list_t *data = NULL;
-	if (alpm_trans_prepare(h, &data) != 0) {
-		report_trans_error(h, data);
-		FREELIST(data);
-		alpm_trans_release(h);
-		goto out;
-	}
+		alpm_list_t *data = NULL;
+		if (alpm_trans_prepare(h, &data) != 0) {
+			report_trans_error(h, data);
+			FREELIST(data);
+			alpm_trans_release(h);
+			goto out;
+		}
 
-	if (!confirm_transaction(h)) {
-		alpm_trans_release(h);
-		rc = confirm_possible() ? 0 : 1;
-		goto out;
-	}
+		if (attempt == 1 && !confirm_transaction(h)) {
+			alpm_trans_release(h);
+			rc = confirm_possible() ? 0 : 1;
+			goto out;
+		}
 
-	data = NULL;
-	if (alpm_trans_commit(h, &data) != 0) {
-		report_trans_error(h, data);
-		FREELIST(data);
-		alpm_trans_release(h);
-		goto out;
+		data = NULL;
+		if (alpm_trans_commit(h, &data) != 0) {
+			if (attempt == 1 && sp_download_retry()) {
+				FREELIST(data);
+				alpm_trans_release(h);
+				continue;
+			}
+			report_trans_error(h, data);
+			FREELIST(data);
+			alpm_trans_release(h);
+			goto out;
+		}
+		break;
 	}
 
 	alpm_trans_release(h);
@@ -846,50 +858,63 @@ int cmd_upgrade(int argc, char **argv)
 	if (refresh && do_refresh(h, true) != 0)
 		goto out;
 
-	if (alpm_trans_init(h, 0) != 0) {
-		warn(_("cannot start a transaction: %s"), sp_alpm_err(h));
-		goto out;
-	}
+	/* A LOOP FOR ONE REASON, the same as install's: a package download that
+	 * failed is tried once more, and libalpm cannot commit the same
+	 * transaction twice, so the retry builds it again. See
+	 * sp_download_retry(). Asked once: nothing was refreshed or installed in
+	 * between, so the second transaction is the first one. */
+	for (int attempt = 1; ; attempt++) {
+		if (alpm_trans_init(h, 0) != 0) {
+			warn(_("cannot start a transaction: %s"), sp_alpm_err(h));
+			goto out;
+		}
 
-	if (alpm_sync_sysupgrade(h, downgrade) != 0) {
-		warn(_("cannot prepare an upgrade: %s"), sp_alpm_err(h));
-		alpm_trans_release(h);
-		goto out;
-	}
+		if (alpm_sync_sysupgrade(h, downgrade) != 0) {
+			warn(_("cannot prepare an upgrade: %s"), sp_alpm_err(h));
+			alpm_trans_release(h);
+			goto out;
+		}
 
-	alpm_list_t *data = NULL;
-	if (alpm_trans_prepare(h, &data) != 0) {
-		report_trans_error(h, data);
-		FREELIST(data);
-		alpm_trans_release(h);
-		goto out;
-	}
+		alpm_list_t *data = NULL;
+		if (alpm_trans_prepare(h, &data) != 0) {
+			report_trans_error(h, data);
+			FREELIST(data);
+			alpm_trans_release(h);
+			goto out;
+		}
 
-	if (!alpm_trans_get_add(h) && !alpm_trans_get_remove(h)) {
-		if (g_out == OUT_HUMAN)
-			printf("%severything is up to date%s\n", C_OK(), C_RESET());
-		/* Nothing to install IS a completed full system upgrade: the databases
-		 * were refreshed and the machine came back current. Not marking it
-		 * would leave the news gate measuring from an ever-older upgrade on a
-		 * machine that keeps itself up to date. */
-		log_sysupgrade(h);
-		alpm_trans_release(h);
-		rc = 0;
-		goto out;
-	}
+		if (!alpm_trans_get_add(h) && !alpm_trans_get_remove(h)) {
+			if (g_out == OUT_HUMAN)
+				printf("%severything is up to date%s\n", C_OK(), C_RESET());
+			/* Nothing to install IS a completed full system upgrade: the
+			 * databases were refreshed and the machine came back current. Not
+			 * marking it would leave the news gate measuring from an
+			 * ever-older upgrade on a machine that keeps itself up to date. */
+			log_sysupgrade(h);
+			alpm_trans_release(h);
+			rc = 0;
+			goto out;
+		}
 
-	if (!confirm_transaction(h)) {
-		alpm_trans_release(h);
-		rc = confirm_possible() ? 0 : 1;
-		goto out;
-	}
+		if (attempt == 1 && !confirm_transaction(h)) {
+			alpm_trans_release(h);
+			rc = confirm_possible() ? 0 : 1;
+			goto out;
+		}
 
-	data = NULL;
-	if (alpm_trans_commit(h, &data) != 0) {
-		report_trans_error(h, data);
-		FREELIST(data);
-		alpm_trans_release(h);
-		goto out;
+		data = NULL;
+		if (alpm_trans_commit(h, &data) != 0) {
+			if (attempt == 1 && sp_download_retry()) {
+				FREELIST(data);
+				alpm_trans_release(h);
+				continue;
+			}
+			report_trans_error(h, data);
+			FREELIST(data);
+			alpm_trans_release(h);
+			goto out;
+		}
+		break;
 	}
 
 	log_sysupgrade(h);

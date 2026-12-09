@@ -133,6 +133,11 @@ void progress_end(void);   /* close the line, if one is open. Idempotent. */
  * a query handle skips them so nothing prints during a --tsv listing. */
 alpm_handle_t *sp_alpm_init(bool for_write);
 void           sp_alpm_free(alpm_handle_t *h);
+/* After a failed alpm_trans_commit(): true when it was the package download
+ * that failed, having said so and paused, so the caller may release, rebuild
+ * and commit once more. Needs a handle from sp_alpm_init(true), whose events
+ * set it. */
+bool           sp_download_retry(void);
 const char    *sp_alpm_err(alpm_handle_t *h);
 /* Registered sync dbs, in pacman.conf order. */
 alpm_list_t   *sp_syncdbs(alpm_handle_t *h);

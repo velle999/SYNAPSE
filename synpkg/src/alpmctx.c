@@ -7,6 +7,7 @@
 #include "synpkg.h"
 #include "i18n.h"
 
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -22,6 +23,97 @@ alpm_list_t *sp_syncdbs(alpm_handle_t *h)
 }
 
 /* ── callbacks ──────────────────────────────────────────────────────────── */
+
+/* ── WHICH FILES A FAILED DOWNLOAD COULD NOT GET ────────────────────────────
+ *
+ * libalpm says THAT a download failed (ALPM_EVENT_PKG_RETRIEVE_FAILED, then
+ * ALPM_ERR_RETRIEVE from the commit) and never WHICH file: the names exist only
+ * as download-callback results. Without this list an upgrade that died on one
+ * file out of six hundred said "failed to retrieve some packages" and
+ * "transaction failed: failed to retrieve some files", and nothing else, in the
+ * terminal, the journal or pacman.log.
+ *
+ * Seen 2026-12-08 on an installed machine: one package's .sig failed once on
+ * the mirror that had served the package (the only mirror libalpm asks for a
+ * .sig, see sp_download_retry below), libalpm stopped queueing at the first
+ * failure, and 312 packages sat un-upgraded behind a message that named none
+ * of it.
+ *
+ * ⚠ COLLECTED ONLY BETWEEN PKG_RETRIEVE_START AND ITS END. libalpm reports
+ * result -1 for an OPTIONAL file it could not get too: every refresh of an Arch
+ * repository "fails" core.db.sig, because the mirrors carry no database
+ * signature and DatabaseOptional says that is fine. A list that also gathered
+ * the refresh would name those as the reason a later package download failed.
+ * An optional package .sig (a repository set to `SigLevel = Optional`) can
+ * still land here, and naming it is true: no mirror had it. */
+static char **dl_failed;
+static size_t n_dl_failed;
+static bool dl_collecting;
+/* Set when libalpm reports that the package download as a whole failed; read
+ * by sp_download_retry() to tell a failed download from any other failure. */
+static bool dl_phase_failed;
+
+static void dl_failed_clear(void)
+{
+	for (size_t i = 0; i < n_dl_failed; i++)
+		free(dl_failed[i]);
+	free(dl_failed);
+	dl_failed = NULL;
+	n_dl_failed = 0;
+}
+
+static void dl_failed_note(const char *filename)
+{
+	if (!dl_collecting || !filename)
+		return;
+	for (size_t i = 0; i < n_dl_failed; i++)
+		if (!strcmp(dl_failed[i], filename))
+			return;
+	dl_failed = xrealloc(dl_failed, (n_dl_failed + 1) * sizeof *dl_failed);
+	dl_failed[n_dl_failed++] = xstrdup(filename);
+}
+
+/* libalpm's own messages: the server and the reason behind each failed
+ * download ("failed retrieving file 'x' from host : The requested URL returned
+ * error: 404"), a truncated file, a signature it could not check, a directory
+ * whose permissions differ from the package's. pacman's CLI prints every
+ * ERROR and WARNING; without a callback libalpm prints none of them, and synpkg
+ * had none.
+ *
+ * ⚠ ONLY ERRORS UNDER --tsv. The window shows the FIRST stderr line of a
+ * failed transaction as its reason (data/synpkg.qml, actProc), so a warning
+ * that came first, such as a mirror that failed before the next one served the
+ * file, would stand in for the real cause. In a terminal both levels print,
+ * as pacman prints them.
+ *
+ * The download half runs in a sandboxed child when DownloadUser is set, and
+ * libalpm forwards that child's log lines to this callback through a pipe
+ * (lib/libalpm/sandbox.c, _alpm_sandbox_cb_log), so they arrive here as well. */
+static void cb_log(void *ctx, alpm_loglevel_t level, const char *fmt,
+                   va_list args)
+{
+	(void)ctx;
+	const char *tag, *colour;
+	if (level == ALPM_LOG_ERROR) {
+		tag = "error:";
+		colour = C_ERR();
+	} else if (level == ALPM_LOG_WARNING && g_out != OUT_TSV) {
+		tag = "warning:";
+		colour = C_WARN();
+	} else {
+		return;
+	}
+
+	/* A download bar may be mid-line. Close it, or the message lands on top
+	 * of it and the next redraw wipes it. */
+	progress_end();
+	fprintf(stderr, "%s%s%s ", colour, tag, C_RESET());
+	vfprintf(stderr, fmt, args);
+	size_t n = strlen(fmt);
+	if (n == 0 || fmt[n - 1] != '\n')
+		fputc('\n', stderr);
+	fflush(stderr);
+}
 
 static void cb_event(void *ctx, alpm_event_t *event)
 {
@@ -75,8 +167,23 @@ static void cb_event(void *ctx, alpm_event_t *event)
 	case ALPM_EVENT_DB_RETRIEVE_FAILED:
 		warn(_("failed to retrieve some databases"));
 		break;
+	case ALPM_EVENT_PKG_RETRIEVE_START:
+		dl_failed_clear();
+		dl_collecting = true;
+		dl_phase_failed = false;
+		break;
+	case ALPM_EVENT_PKG_RETRIEVE_DONE:
+		dl_collecting = false;
+		dl_failed_clear();
+		break;
 	case ALPM_EVENT_PKG_RETRIEVE_FAILED:
-		warn(_("failed to retrieve some packages"));
+		dl_collecting = false;
+		dl_phase_failed = true;
+		if (n_dl_failed == 0)
+			warn(_("failed to retrieve some packages"));
+		for (size_t i = 0; i < n_dl_failed; i++)
+			warn(_("could not download %s"), dl_failed[i]);
+		dl_failed_clear();
 		break;
 	case ALPM_EVENT_OPTDEP_REMOVAL:
 		warn(_("%s optionally requires %s, which is being removed"),
@@ -198,6 +305,12 @@ static void cb_download(void *ctx, const char *filename,
 	 * two files at the same percent would suppress each other's lines. */
 	static int last_pct = -1;
 	static char last_file[256] = "";
+
+	/* BEFORE the TSV return: the window needs the name as much as a terminal
+	 * does, and the warning that carries it is printed in both modes. */
+	if (type == ALPM_DOWNLOAD_COMPLETED && data &&
+	    ((alpm_download_event_completed_t *)data)->result < 0)
+		dl_failed_note(filename);
 
 	if (g_out == OUT_TSV || !filename)
 		return;
@@ -416,9 +529,53 @@ alpm_handle_t *sp_alpm_init(bool for_write)
 		alpm_option_set_questioncb(h, cb_question, NULL);
 		alpm_option_set_progresscb(h, cb_progress, NULL);
 		alpm_option_set_dlcb(h, cb_download, NULL);
+		alpm_option_set_logcb(h, cb_log, NULL);
 	}
 
 	return h;
+}
+
+/* ── a failed download, tried once more ─────────────────────────────────────
+ *
+ * ⛔ A PACKAGE'S .sig IS FETCHED FROM ONE MIRROR ONLY. libalpm builds the
+ * signature download from the URL that served the package and gives it no
+ * server list (lib/libalpm/dload.c, pacman 7.1.0, and master as of 2026-12),
+ * so one failed request for a few hundred bytes ends the transaction however
+ * many mirrors pacman.conf names. A package file falls back across mirrors;
+ * its signature never does.
+ *
+ * That is how a 312-package upgrade stopped on 2026-12-08: the .sig of one
+ * package failed once on the mirror that had just served the package, and
+ * nothing was installed. Running it again would have worked.
+ *
+ * So install and upgrade build the transaction again and commit once more
+ * when THIS says the package download failed. Safe, which is the only reason
+ * it exists: libalpm downloads before it installs anything, so a failed
+ * download leaves the system exactly as it was, and every file that did
+ * arrive is already in the cache, so the second attempt fetches only what is
+ * missing.
+ *
+ * ⚠ REBUILT, NOT RECOMMITTED. libalpm moves the transaction to
+ * STATE_DOWNLOADING when the download starts and leaves it there on failure
+ * (sync.c), so a second alpm_trans_commit() on it fails with "transaction not
+ * prepared". The caller releases it and starts again from alpm_trans_init().
+ *
+ * ONLY for a failed DOWNLOAD — the PKG_RETRIEVE_FAILED event, not an errno,
+ * because a download failure arrives as RETRIEVE, LIBCURL or SERVER_BAD_URL
+ * depending on how it failed — and only once. A file that is really absent
+ * from a mirror fails twice and is reported; a conflict, a bad signature or a
+ * full disk is not a download and is not repeated. */
+#define SP_RETRY_PAUSE 3
+
+bool sp_download_retry(void)
+{
+	if (!dl_phase_failed)
+		return false;
+	dl_phase_failed = false;
+	info("retrying the download in %d seconds — files that already arrived are kept",
+	     SP_RETRY_PAUSE);
+	sleep(SP_RETRY_PAUSE);
+	return true;
 }
 
 void sp_alpm_free(alpm_handle_t *h)

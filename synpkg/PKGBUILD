@@ -320,7 +320,34 @@ pkgver=0.1.0
 #   count was never printed. gcc warned on every build since. meson.build now
 #   sets -Werror=format, so the unfixed tree no longer compiles (measured: two
 #   errors at tui.c:328), and `synpkg tui` → 6 shows the count.
-pkgrel=57
+# 58: a failed download is retried once, then NAMED. An upgrade of 312
+#   packages stopped after the 35 largest had arrived: one package's .sig
+#   failed a single request, and libalpm fetches a .sig only from the mirror
+#   that served its package (no server list, pacman 7.1 and master), so the
+#   other mirrors were never asked and nothing was installed. All synpkg said
+#   was "failed to retrieve some packages" and "transaction failed": it set no
+#   libalpm log callback, so every "failed retrieving file 'x' from host :
+#   reason" line went nowhere, and nothing reached the journal or pacman.log.
+#   · cb_log prints libalpm's errors and, in a terminal, its warnings, as
+#     pacman does. Under --tsv errors only: the window shows the FIRST stderr
+#     line, and a warning must not stand in for the cause.
+#   · The download callback keeps the files whose download failed, and the
+#     failure names each one ("could not download x.sig"), under libalpm's
+#     own line giving the mirror and the reason, in place of the generic
+#     line. Collected only during the package download: every refresh
+#     "fails" core.db.sig, which is optional.
+#   · install and upgrade try once more when the package download failed
+#     (sp_download_retry): release, build the same transaction again, commit,
+#     without asking twice. libalpm downloads before it installs anything and
+#     keeps what arrived in the cache, so the retry fetches only what is
+#     missing. Built again, not recommitted: libalpm leaves a transaction
+#     whose download failed in STATE_DOWNLOADING, and a second commit on it
+#     fails with "transaction not prepared". Not for any other failure.
+#   · The window strips "error:" as well as "warning:" from the reason.
+#   tests/download_failure_test.sh drives both cases as a real transaction in
+#   `unshare -r` against a throwaway root and file:// mirrors; 9 of its 15
+#   checks fail on 57.
+pkgrel=58
 pkgdesc="SynapseOS package manager: repositories, AUR, Flathub, BlackArch and SynapseOS itself"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
