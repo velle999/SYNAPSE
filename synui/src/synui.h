@@ -3155,6 +3155,7 @@ typedef enum {
     SYN_SAVER_MATRIX,         /* the matrix.c kanji rain, full screen */
     SYN_SAVER_FLOATERS,       /* the Synapse mark drifting on Bezier paths */
     SYN_SAVER_DVD,            /* the DVD bounce: constant velocity, hard reflect */
+    SYN_SAVER_SNOWFLAKES,     /* six-armed crystals falling through a night sky */
     SYN_SAVER_MODE_COUNT,     /* keep last — the Super+Z panel cycles on it */
 } syn_saver_mode_t;
 
@@ -3311,6 +3312,38 @@ typedef struct {
     double flash;             /* seconds left on the corner-hit flash */
 } syn_dvd_t;
 
+/* One flake in SYN_SAVER_SNOWFLAKES.
+ *
+ * Positions are NORMALISED to the output (x across, y down, both 0..1 on
+ * screen), not layout pixels, so one field of flakes draws correctly on every
+ * pane whatever its size — the DVD sprite can be in pixels because there is
+ * one of it and it lives on pane 0's geometry; a snowfall has to cover every
+ * monitor.
+ *
+ * `depth` drives everything that sells distance — size, fall speed, opacity,
+ * how hard the wind pushes — and is kept across a respawn, so the array stays
+ * sorted far-to-near and painting it in order puts near flakes on top. */
+typedef struct {
+    float x, y;               /* normalised; both run a margin past 0..1 */
+    float depth;              /* 0 = farthest, 1 = nearest */
+    float size;               /* diameter, as a fraction of the short edge */
+    float fall;               /* screen heights per second */
+    float alpha;
+    float phase, sway;        /* side-to-side sway: phase (rad), rad/s */
+    float amp;                /* sway amplitude, in screen widths */
+    float angle, spin;        /* rotation (rad) and rad/s */
+    int   kind;               /* crystal design, or -1 for a soft dot */
+} syn_flake_t;
+
+#define SYN_SAVER_FLAKES       240
+/* Distinct crystal designs, generated afresh each time the saver comes up. */
+#define SYN_SAVER_FLAKE_KINDS  8
+/* Each design is rendered at several sizes (16, 32, 64, 128 px) so a flake is
+ * never drawn from more than twice its own size. Bilinear filtering is all
+ * cairo does under a ROTATION, and a thin arm drawn from a sprite eight times
+ * too big shimmers as it turns. */
+#define SYN_SAVER_FLAKE_LEVELS 4
+
 /* Live screensaver state. `active` is the saver being ON SCREEN, which is a
  * different thing from the stage being armed — see saver.c. */
 typedef struct {
@@ -3397,6 +3430,15 @@ typedef struct {
      * one bouncing thing that rides it. */
     cairo_surface_t *dvd_img;
     syn_dvd_t        dvd;
+
+    /* SNOWFLAKES: the field, the crystal sprites it is drawn from (one row per
+     * design, one column per size) and the soft dot the distant flakes use.
+     * Built when the saver comes up, dropped when it goes. `snow_t` is the
+     * clock the wind gusts are a function of. */
+    syn_flake_t      flakes[SYN_SAVER_FLAKES];
+    cairo_surface_t *flake_img[SYN_SAVER_FLAKE_KINDS][SYN_SAVER_FLAKE_LEVELS];
+    cairo_surface_t *flake_dot;
+    double           snow_t;
 } syn_saver_t;
 
 /* Which screen edge the dock lives on (dock.c). BOTTOM/TOP render a

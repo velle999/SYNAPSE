@@ -23,12 +23,12 @@
  * when it is not. Nothing here costs anything while the saver is off — no scene
  * nodes, no timer, no decoded image.
  *
- * MODES. Three of the four that draw are pure cairo (clock, starfield, slideshow)
- * and work on llvmpipe, in a VM, and on the greeter's software path. The fourth
- * (matrix) is the existing GLES2 rain from matrix.c and fails closed to the clock
- * on anything without GLES2, exactly as the wallpaper does — a screensaver that
- * shows a black screen because the GPU said no is a screensaver that reads as
- * broken.
+ * MODES. Every mode that draws but one is pure cairo (clock, starfield, slideshow,
+ * floaters, dvd, snowflakes) and works on llvmpipe, in a VM, and on the greeter's
+ * software path. The exception (matrix) is the existing GLES2 rain from matrix.c
+ * and fails closed to the clock on anything without GLES2, exactly as the
+ * wallpaper does — a screensaver that shows a black screen because the GPU said
+ * no is a screensaver that reads as broken.
  *
  * DISMISSAL is the part worth being careful about. Any real input takes it down,
  * and the input that dismisses it is SWALLOWED — you do not want the keystroke
@@ -737,6 +737,344 @@ static void saver_draw_dvd(syn_server_t *s, cairo_t *cr, int w, int h)
     }
 }
 
+/* ── Snowflakes ──────────────────────────────────────────
+ *
+ * Snow falling past a window at night. Three things sell it:
+ *
+ *   DEPTH    — each flake has a depth that sets its size, fall speed, opacity
+ *              and how hard the wind moves it. The far half are soft dots;
+ *              only the near half are crystals, which is also where there are
+ *              enough pixels for an arm to read.
+ *   WIND     — one gust curve shared by the whole field (two incommensurate
+ *              sines, so it never visibly repeats), scaled by depth for
+ *              parallax, plus a sway of each flake's own so no two fall in
+ *              lockstep.
+ *   CRYSTALS — a real snow crystal is six-fold symmetric, each arm is mirror-
+ *              symmetric about its own axis, and side branches leave an arm at
+ *              60°, parallel to its neighbours. The designs keep those rules
+ *              and randomise everything else, so they read as snowflakes
+ *              rather than asterisks, and a fresh set is drawn every time the
+ *              saver comes up.
+ *
+ * Every flake is a pre-rendered sprite, so a frame is a few hundred small
+ * blits. Stroking every arm of every flake per frame would be thousands of
+ * antialiased segments into a full-screen software buffer, thirty times a
+ * second, on a machine that is meant to be idling.
+ *
+ * ⚠ Nothing settles at the bottom. A drift that builds all night is a bright
+ * band on the same rows for hours — the burn-in the clock's drift exists to
+ * avoid.
+ */
+
+/* Below this depth a flake is a soft dot; at or above it, a crystal. */
+#define SAVER_SNOW_DOT_DEPTH 0.5f
+/* How far past the screen a flake may travel before it wraps or respawns, in
+ * screen widths / heights. Enough for the largest sprite plus its sway, so
+ * nothing pops in or out on the visible edge. */
+#define SAVER_SNOW_MX 0.06f
+#define SAVER_SNOW_MY 0.06f
+/* The smallest sprite level; each next one doubles it. */
+#define SAVER_FLAKE_BASE 16
+
+/* One crystal design. Lengths and positions are fractions of the arm. */
+typedef struct {
+    int    nb;               /* side-branch pairs per arm, 2..4 */
+    double at[4];            /* where each pair leaves the arm */
+    double len[4];           /* how long each pair is */
+    double plate;            /* central hexagonal plate radius; 0 = none */
+    double tip;              /* small hexagon at each arm's tip; 0 = none */
+    double weight;           /* stroke width */
+} saver_flake_design_t;
+
+static void saver_flake_design(saver_flake_design_t *d)
+{
+    memset(d, 0, sizeof(*d));
+    d->nb = 2 + rand() % 3;
+    for (int i = 0; i < d->nb; i++) {
+        /* Spread the pairs from the inner arm to near the tip, jittered. */
+        d->at[i] = 0.22 + 0.62 * (i + 0.5) / d->nb + (saver_frand() - 0.5) * 0.10;
+        /* Shorter toward the tip — the tapered outline of a dendrite — with
+         * enough jitter that it is not a perfect fir tree. */
+        d->len[i] = 0.04 + (0.35 + 0.65 * saver_frand()) * 0.55 * (1.0 - d->at[i]);
+    }
+    if (saver_frand() < 0.35) d->plate = 0.12 + saver_frand() * 0.16;
+    if (saver_frand() < 0.35) d->tip   = 0.06 + saver_frand() * 0.04;
+    d->weight = 0.045 + saver_frand() * 0.025;
+}
+
+/* A hexagon centred on (cx, cy), vertices on the arm directions, as a closed
+ * sub-path of whatever path is being built. */
+static void saver_hexagon(cairo_t *cr, double cx, double cy, double r)
+{
+    cairo_new_sub_path(cr);
+    for (int j = 0; j < 6; j++) {
+        double a = j * M_PI / 3.0;
+        cairo_line_to(cr, cx + r * cos(a), cy + r * sin(a));
+    }
+    cairo_close_path(cr);
+}
+
+/* The whole crystal as ONE path, so each of the two strokes below is a single
+ * coverage pass — overlapping segments of one stroke do not stack alpha, which
+ * keeps the glow even where branches meet the arm. */
+static void saver_flake_path(cairo_t *cr, const saver_flake_design_t *d, double R)
+{
+    /* Each arm is built along +x under its own rotation. The path survives the
+     * restore — points are fixed in device space as they are added — so only
+     * the rotation is undone. */
+    for (int k = 0; k < 6; k++) {
+        cairo_save(cr);
+        cairo_rotate(cr, k * M_PI / 3.0);
+
+        cairo_move_to(cr, 0, 0);
+        cairo_line_to(cr, R, 0);
+        for (int i = 0; i < d->nb; i++) {
+            double ax = d->at[i] * R, l = d->len[i] * R;
+            double bx = ax + l * 0.5, by = l * 0.8660254;   /* 60° off the arm */
+            cairo_move_to(cr, ax, 0);
+            cairo_line_to(cr, bx, by);
+            cairo_move_to(cr, ax, 0);
+            cairo_line_to(cr, bx, -by);
+        }
+        if (d->tip > 0) saver_hexagon(cr, R, 0, d->tip * R);
+
+        cairo_restore(cr);
+    }
+    if (d->plate > 0) saver_hexagon(cr, 0, 0, d->plate * R);
+}
+
+static cairo_surface_t *saver_flake_render(const saver_flake_design_t *d, int px,
+                                           const double glow[3])
+{
+    cairo_surface_t *img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+    if (cairo_surface_status(img) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(img);
+        return NULL;
+    }
+    cairo_t *cr = cairo_create(img);
+
+    /* The arm stops short of the edge to leave room for the glow and the caps. */
+    double R  = px * 0.40;
+    /* Never under a pixel, or the small levels' arms break up into dots. */
+    double lw = fmax(d->weight * R, 1.0);
+
+    cairo_translate(cr, px / 2.0, px / 2.0);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    saver_flake_path(cr, d, R);
+
+    /* Glow, then the crystal — the clock's two passes. */
+    cairo_set_source_rgba(cr, glow[0], glow[1], glow[2], 0.30);
+    cairo_set_line_width(cr, lw * 3.2);
+    cairo_stroke_preserve(cr);
+    cairo_set_source_rgba(cr, 0.96, 0.98, 1.0, 1.0);
+    cairo_set_line_width(cr, lw);
+    cairo_stroke(cr);
+
+    cairo_destroy(cr);
+    cairo_surface_flush(img);
+    return img;
+}
+
+/* The far flakes: a soft round blur. Never rotated, so cairo's scale-only
+ * downsampling applies and one size serves every depth. */
+static cairo_surface_t *saver_flake_dot_render(void)
+{
+    const int px = 32;
+    cairo_surface_t *img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+    if (cairo_surface_status(img) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(img);
+        return NULL;
+    }
+    cairo_t *cr = cairo_create(img);
+    cairo_pattern_t *g = cairo_pattern_create_radial(px / 2.0, px / 2.0, 0,
+                                                     px / 2.0, px / 2.0, px / 2.0);
+    cairo_pattern_add_color_stop_rgba(g, 0.00, 1.00, 1.00, 1.0, 1.00);
+    cairo_pattern_add_color_stop_rgba(g, 0.45, 0.94, 0.97, 1.0, 0.70);
+    cairo_pattern_add_color_stop_rgba(g, 1.00, 0.88, 0.94, 1.0, 0.00);
+    cairo_set_source(cr, g);
+    cairo_paint(cr);
+    cairo_pattern_destroy(g);
+    cairo_destroy(cr);
+    cairo_surface_flush(img);
+    return img;
+}
+
+/* The level to draw a `px`-wide flake from: the smallest that is at least as
+ * big, so it is only ever scaled DOWN, and by less than half. */
+static cairo_surface_t *saver_flake_level(syn_saver_t *sv, int kind, double px)
+{
+    for (int l = 0; l < SYN_SAVER_FLAKE_LEVELS - 1; l++)
+        if ((SAVER_FLAKE_BASE << l) >= px) return sv->flake_img[kind][l];
+    return sv->flake_img[kind][SYN_SAVER_FLAKE_LEVELS - 1];
+}
+
+/* Everything about a flake that follows from its depth. Kept across respawns,
+ * which is what keeps the array sorted far-to-near. */
+static void saver_flake_seed(syn_flake_t *f, float depth)
+{
+    f->depth = depth;
+    if (depth < SAVER_SNOW_DOT_DEPTH) {
+        float t  = depth / SAVER_SNOW_DOT_DEPTH;
+        f->kind  = -1;
+        f->size  = 0.005f + 0.009f * t;
+        f->alpha = 0.30f + 0.35f * t;
+    } else {
+        float t  = (depth - SAVER_SNOW_DOT_DEPTH) / (1.0f - SAVER_SNOW_DOT_DEPTH);
+        f->kind  = rand() % SYN_SAVER_FLAKE_KINDS;
+        /* Skewed small: a few big flakes close to the glass, most further off. */
+        f->size  = 0.020f + 0.045f * powf(t, 1.6f);
+        f->alpha = 0.60f + 0.35f * t;
+    }
+    f->fall  = (0.035f + 0.085f * depth) * (0.85f + 0.30f * saver_frand());
+    f->amp   = (0.003f + 0.010f * depth) * (0.5f + saver_frand());
+    f->sway  = 0.4f + saver_frand() * 0.8f;
+    f->spin  = (0.15f + saver_frand() * 0.5f) * ((rand() & 1) ? 1.0f : -1.0f);
+}
+
+/* A new position for a flake. `fresh` scatters it anywhere in the field so the
+ * first frame is already snowing; otherwise it re-enters at the top. */
+static void saver_flake_respawn(syn_flake_t *f, bool fresh)
+{
+    f->x = -SAVER_SNOW_MX + saver_frand() * (1.0f + 2.0f * SAVER_SNOW_MX);
+    f->y = fresh ? -SAVER_SNOW_MY + saver_frand() * (1.0f + 2.0f * SAVER_SNOW_MY)
+                 : -SAVER_SNOW_MY - saver_frand() * 0.02f;
+    f->phase = saver_frand() * 2.0f * (float)M_PI;
+    f->angle = saver_frand() * (float)M_PI / 3.0f;   /* 60° covers a hexagon */
+}
+
+static void saver_drop_flakes(syn_saver_t *sv)
+{
+    for (int k = 0; k < SYN_SAVER_FLAKE_KINDS; k++)
+        for (int l = 0; l < SYN_SAVER_FLAKE_LEVELS; l++)
+            if (sv->flake_img[k][l]) {
+                cairo_surface_destroy(sv->flake_img[k][l]);
+                sv->flake_img[k][l] = NULL;
+            }
+    if (sv->flake_dot) { cairo_surface_destroy(sv->flake_dot); sv->flake_dot = NULL; }
+}
+
+static void saver_build_flakes(syn_server_t *s)
+{
+    syn_saver_t *sv = &s->saver;
+    saver_drop_flakes(sv);
+
+    /* The glow is ice blue pulled halfway to the theme accent: themed, but
+     * still snow. A glow fully in an orange accent reads as embers. */
+    double acc[3], glow[3];
+    static const double ice[3] = { 0.62, 0.80, 1.00 };
+    saver_accent(s, acc);
+    for (int i = 0; i < 3; i++) glow[i] = 0.5 * ice[i] + 0.5 * acc[i];
+
+    for (int k = 0; k < SYN_SAVER_FLAKE_KINDS; k++) {
+        saver_flake_design_t d;
+        saver_flake_design(&d);
+        for (int l = 0; l < SYN_SAVER_FLAKE_LEVELS; l++)
+            sv->flake_img[k][l] = saver_flake_render(&d, SAVER_FLAKE_BASE << l, glow);
+    }
+    sv->flake_dot = saver_flake_dot_render();
+
+    /* Stratified depths: evenly spread, and already in far-to-near order, so
+     * the draw loop paints near flakes over far ones without a sort. */
+    for (int i = 0; i < SYN_SAVER_FLAKES; i++) {
+        syn_flake_t *f = &sv->flakes[i];
+        saver_flake_seed(f, ((float)i + saver_frand()) / SYN_SAVER_FLAKES);
+        saver_flake_respawn(f, true);
+    }
+    /* Start somewhere along the gust curve, so it is not the same weather
+     * every time the saver comes up. */
+    sv->snow_t = saver_frand() * 1000.0;
+}
+
+static void saver_step_snow(syn_saver_t *sv, double dt)
+{
+    sv->snow_t += dt;
+    double t = sv->snow_t;
+
+    /* Screen widths per second. A slow drift that changes direction every
+     * couple of minutes, and gusts riding on it. */
+    double wind = 0.030 * sin(t * 0.045) + 0.018 * sin(t * 0.17 + 1.3);
+
+    const float span_x = 1.0f + 2.0f * SAVER_SNOW_MX;
+    const float two_pi = 2.0f * (float)M_PI;
+
+    for (int i = 0; i < SYN_SAVER_FLAKES; i++) {
+        syn_flake_t *f = &sv->flakes[i];
+        f->y     += f->fall * (float)dt;
+        f->x     += (float)(wind * (0.35 + 0.65 * f->depth) * dt);
+        /* Wrapped, so a saver left up overnight does not lose float precision
+         * in the sway and the spin. */
+        f->phase  = fmodf(f->phase + f->sway * (float)dt, two_pi);
+        f->angle  = fmodf(f->angle + f->spin * (float)dt, two_pi);
+
+        if (f->x < -SAVER_SNOW_MX)            f->x += span_x;
+        else if (f->x > 1.0f + SAVER_SNOW_MX) f->x -= span_x;
+
+        if (f->y > 1.0f + SAVER_SNOW_MY) saver_flake_respawn(f, false);
+    }
+}
+
+static void saver_draw_snow(syn_server_t *s, cairo_t *cr, int w, int h)
+{
+    syn_saver_t *sv = &s->saver;
+
+    /* A night sky, darkest at the top. Dark enough to be no burn-in risk; just
+     * enough colour that white flakes read as snow rather than as static. */
+    cairo_pattern_t *sky = cairo_pattern_create_linear(0, 0, 0, h);
+    cairo_pattern_add_color_stop_rgb(sky, 0.0, 0.008, 0.012, 0.035);
+    cairo_pattern_add_color_stop_rgb(sky, 1.0, 0.030, 0.050, 0.100);
+    cairo_set_source(cr, sky);
+    cairo_paint(cr);
+    cairo_pattern_destroy(sky);
+
+    if (!sv->flake_dot) {
+        /* Nothing to draw the snow with. An empty sky reads as a broken mode,
+         * so say so. */
+        double acc[3];
+        saver_accent(s, acc);
+        cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL,
+                               CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr, 22);
+        cairo_set_source_rgba(cr, acc[0], acc[1], acc[2], 0.85);
+        const char *msg = "saver: could not build the snowflakes";
+        cairo_text_extents_t te;
+        cairo_text_extents(cr, msg, &te);
+        cairo_move_to(cr, w / 2.0 - te.width / 2 - te.x_bearing, h / 2.0);
+        cairo_show_text(cr, msg);
+        return;
+    }
+
+    double shortest = (w < h) ? w : h;
+
+    for (int i = 0; i < SYN_SAVER_FLAKES; i++) {
+        syn_flake_t *f = &sv->flakes[i];
+        double d = f->size * shortest;                 /* sprite size on screen */
+        cairo_surface_t *img = f->kind < 0 ? sv->flake_dot
+                                           : saver_flake_level(sv, f->kind, d);
+        if (!img) continue;
+
+        int    iw = cairo_image_surface_get_width(img);
+        double k  = d / (double)iw;
+        double px = (f->x + f->amp * sinf(f->phase)) * w;
+        double py = f->y * h;
+
+        cairo_save(cr);
+        cairo_translate(cr, px, py);
+        if (f->kind >= 0) cairo_rotate(cr, f->angle);
+        cairo_scale(cr, k, k);
+        cairo_set_source_surface(cr, img, -iw / 2.0, -iw / 2.0);
+        /* BILINEAR, not cairo's default GOOD. Under a rotation plus a
+         * downscale GOOD becomes pixman's general convolution, and the mode
+         * cost 18.8% of a core at 1080p; this is 9.9%. The levels are what
+         * make it safe for the crystals — none is scaled down by half or more,
+         * which is where bilinear starts to drop thin arms. The dots are scaled
+         * further, but a soft blur has no fine detail to drop. */
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+        cairo_paint_with_alpha(cr, f->alpha);
+        cairo_restore(cr);
+    }
+}
+
 static void saver_draw_slideshow(syn_server_t *s, cairo_t *cr, int w, int h)
 {
     syn_saver_t *sv = &s->saver;
@@ -854,6 +1192,7 @@ static bool saver_needs_paint(syn_server_t *s, syn_saver_mode_t mode, int min_no
     case SYN_SAVER_STARFIELD:
     case SYN_SAVER_FLOATERS:
     case SYN_SAVER_DVD:
+    case SYN_SAVER_SNOWFLAKES:
         return true;                       /* every frame, by nature */
     case SYN_SAVER_SLIDESHOW:
         /* Only while a crossfade is actually in flight. */
@@ -911,6 +1250,7 @@ static void saver_render(syn_server_t *s)
             case SYN_SAVER_SLIDESHOW: saver_draw_slideshow(s, cr, bw, bh); break;
             case SYN_SAVER_FLOATERS:  saver_draw_floaters(s, cr, bw, bh); break;
             case SYN_SAVER_DVD:       saver_draw_dvd(s, cr, bw, bh); break;
+            case SYN_SAVER_SNOWFLAKES: saver_draw_snow(s, cr, bw, bh); break;
             default: break;
             }
             cairo_destroy(cr);
@@ -978,6 +1318,13 @@ static int saver_frame_cb(void *data)
         if (box.width > 0) saver_step_dvd(sv, dt, box.width, box.height);
         break;
     }
+    case SYN_SAVER_SNOWFLAKES:
+        /* Normalised coordinates: no output geometry needed to step. Built
+         * here too if it is missing, for a mode reached without a show — a
+         * config reload that changes the mode under a saver already up. */
+        if (!sv->flake_dot) saver_build_flakes(s);
+        saver_step_snow(sv, dt);
+        break;
     case SYN_SAVER_SLIDESHOW: {
         int iv = s->config.saver_interval;
         if (iv < SAVER_INTERVAL_MIN) iv = SAVER_INTERVAL_MIN;
@@ -1111,6 +1458,9 @@ void saver_show(syn_server_t *s)
         sv->dvd.colour = rand() % SAVER_DVD_COLOURS;
     }
 
+    if (mode == SYN_SAVER_SNOWFLAKES)
+        saver_build_flakes(s);
+
     if (mode == SYN_SAVER_SLIDESHOW) {
         saver_build_slides(s);
         if (sv->nslides > 0) {
@@ -1171,6 +1521,7 @@ void saver_dismiss(syn_server_t *s, bool by_input)
     saver_drop_slides(sv);
     if (sv->logo) { cairo_surface_destroy(sv->logo); sv->logo = NULL; }
     if (sv->dvd_img) { cairo_surface_destroy(sv->dvd_img); sv->dvd_img = NULL; }
+    saver_drop_flakes(sv);
 
     wlr_log(WLR_INFO, "synui: saver: dismissed (%s)",
             by_input ? "input" : "teardown");

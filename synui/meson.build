@@ -2965,6 +2965,16 @@ test('saver_keys', saver_keys,
      depends : [synui_exe],
      timeout : 120)
 
+# The snowflakes saver DRAWS, not just that it was chosen: the frame must show
+# the night sky (not the black backstop), white crystal cores (not dots alone)
+# and change between two grabs (the tick is stepping the field). grim + wtype +
+# PIL; SKIPs (77) without them.
+saver_snowflakes = find_program('tests/saver_snowflakes.sh')
+test('saver_snowflakes', saver_snowflakes,
+     args    : [synui_exe.full_path()],
+     depends : [synui_exe],
+     timeout : 120)
+
 # A synui with no seat must not push the theme to the desktop's apps.
 # synui-apply-theme writes $HOME and gsettings literally, so every headless
 # instance re-themed the session it was started from — and this suite starts

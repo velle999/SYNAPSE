@@ -4175,7 +4175,23 @@ pkgver=0.1.0
 #   SYNUI_SECFEED_NO_DRAIN=1 (a test seam) to keep reaching the full-pipe
 #   shutdown it guards, which a busy main thread can still leave; both tests
 #   run without the session's D-Bus.
-pkgrel=655
+# 656: A SNOWFLAKES SCREENSAVER. `snowflakes` is the eighth Super+Z mode: snow
+#   falling through a night-sky gradient. The far half of 240 flakes are soft
+#   dots; the near half are six-armed crystals — D6-symmetric, each arm mirror-
+#   symmetric, side branches at 60° — from 8 designs generated whenever the
+#   saver comes up. Depth sets size, fall speed, opacity and wind response; one
+#   shared gust curve (two incommensurate sines) plus a per-flake sway and spin.
+#   Positions are normalised, so one field covers every pane. Crystals are
+#   sprites rendered at 16/32/64/128 px and drawn from the smallest level that
+#   is at least the flake's size, with BILINEAR: cairo's default GOOD filter
+#   under rotation + downscale took the mode to 18.8% of a core at 1080p;
+#   BILINEAR on the mip levels is 9.9% (floaters 19.4%, dvd 6.1%), and 27.7%
+#   at 4K (floaters 27.4%). Nothing settles at the bottom — a drift building
+#   all night is a static bright band, the burn-in the clock's drift avoids.
+#   tests/saver_snowflakes.sh (new): picks the mode from synuirc, grabs two
+#   frames, and needs the sky (not the black backstop), white crystal cores
+#   and motion between them; 655 fails it (no such mode, comes up as clock).
+pkgrel=656
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
