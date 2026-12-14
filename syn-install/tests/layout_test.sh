@@ -399,6 +399,36 @@ check "syn-update's source tree is pre-created for the user" "yes" \
        && echo yes || echo no)"
 
 echo
+echo "=== the encrypted root reaches the initramfs through /etc/crypttab ==="
+
+# mkinitcpio 42 deprecated /etc/crypttab.initramfs: sd-encrypt still copies it,
+# but warns on every initramfs build, so every kernel update on an encrypted
+# SynapseOS install printed the warning (33 times on one box, 2026-09-14 to
+# 12-14). Its replacement is a line in /etc/crypttab whose options carry
+# x-initrd.attach; sd-encrypt copies exactly those lines into the image. The
+# filter below is the one /usr/lib/initcpio/install/sd-encrypt (mkinitcpio 42.2)
+# applies; when that hook is installed, its own filter is used instead.
+sd_filter='!/^\s*($|#)/ && $4 ~ /x-initrd\.attach/'
+if [ -r /usr/lib/initcpio/install/sd-encrypt ]; then
+    hook_filter=$(sed -nE "s/.*awk '([^']*x-initrd[^']*)'.*/\1/p" \
+                      /usr/lib/initcpio/install/sd-encrypt | head -1)
+    [ -n "$hook_filter" ] && sd_filter="$hook_filter"
+fi
+ct_line=$(crypttab_root_line cryptroot 0123abcd-0000-4000-8000-0123456789ab 2>/dev/null)
+check "the root line names the mapping, the UUID and no key file" \
+      "cryptroot UUID=0123abcd-0000-4000-8000-0123456789ab none" \
+      "$(awk '{print $1, $2, $3}' <<<"$ct_line")"
+check "it keeps luks and discard" "yes" \
+      "$(awk '$4 ~ /(^|,)luks(,|$)/ && $4 ~ /(^|,)discard(,|$)/ {print "yes"; exit}' <<<"$ct_line")"
+check "sd-encrypt's own filter selects it for the initramfs" "yes" \
+      "$([ -n "$ct_line" ] && [ "$(awk "$sd_filter" <<<"$ct_line")" = "$ct_line" ] \
+         && echo yes || echo no)"
+check "nothing writes the deprecated crypttab.initramfs" "no" \
+      "$(in_code 'crypttab.initramfs')"
+check "the line is APPENDED to the installed /etc/crypttab" "yes" \
+      "$(in_code 'crypttab_root_line "$CRYPT_NAME" "$LUKS_UUID" >> /mnt/etc/crypttab')"
+
+echo
 echo "=== boot entries must name files that exist ==="
 
 # The dead "(fallback initramfs)" entry passed every install-time check on both

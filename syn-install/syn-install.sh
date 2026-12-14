@@ -529,6 +529,17 @@ layout_esp_size_mib() {
     esac
 }
 
+# The /etc/crypttab line for the encrypted root, on an sd-encrypt install.
+# x-initrd.attach is what tells mkinitcpio (42+) to copy the line into the
+# initramfs; /etc/crypttab.initramfs, which this used to write, is deprecated and
+# warns on every initramfs build. In the running system the same flag keeps
+# systemd from trying to detach the root at shutdown. The kernel command line's
+# rd.luks.name= opens the volume as well, so this line is the explicit mapping,
+# not the only one.
+crypttab_root_line() {   # crypttab_root_line <mapping-name> <luks-uuid>
+    printf '%s UUID=%s none luks,discard,x-initrd.attach\n' "$1" "$2"
+}
+
 layout_separate_boot() {
     local fs="$1" loader="$2" encrypt="$3"
 
@@ -5828,12 +5839,17 @@ if [ "$ENCRYPT" = "yes" ]; then
     grep -qE "^HOOKS=.*[( ]$CRYPT_HOOK[ )]" /mnt/etc/mkinitcpio.conf \
         || die "could not add the $CRYPT_HOOK hook — the installed system would not boot"
 
-    # sd-encrypt resolves the volume from the kernel cmdline, but a
-    # crypttab.initramfs makes the mapping explicit and survives someone later
-    # regenerating the initramfs by hand.
+    # sd-encrypt resolves the volume from the kernel cmdline, but a crypttab
+    # line makes the mapping explicit and survives someone later regenerating
+    # the initramfs by hand. It goes in /etc/crypttab with x-initrd.attach (see
+    # crypttab_root_line), which sd-encrypt copies into the image.
     if [ "$CRYPT_HOOK" = "sd-encrypt" ]; then
-        printf '%s UUID=%s none luks,discard\n' \
-            "$CRYPT_NAME" "$LUKS_UUID" > /mnt/etc/crypttab.initramfs
+        # Appended to the stock file; if its last line has no newline, start
+        # a new one or the entry would land inside the closing comment.
+        if [ -s /mnt/etc/crypttab ] && [ -n "$(tail -c1 /mnt/etc/crypttab)" ]; then
+            echo >> /mnt/etc/crypttab
+        fi
+        crypttab_root_line "$CRYPT_NAME" "$LUKS_UUID" >> /mnt/etc/crypttab
     fi
 fi
 

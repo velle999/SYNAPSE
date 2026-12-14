@@ -468,7 +468,19 @@ pkgver=0.1.0
 #   of which mirror.rackspace.com could reach a node that stopped syncing on
 #   2026-10-25 and mirrors.kernel.org a host slow enough to time out.
 #   syn-update's tests/mirrorlist_test.sh fails when the two copies differ.
-pkgrel=127
+# 128: an encrypted sd-encrypt install wrote its root mapping to
+#   /etc/crypttab.initramfs, which mkinitcpio 42 deprecated: sd-encrypt still
+#   copies it but warns "/etc/crypttab.initramfs is deprecated" on every
+#   initramfs build — 33 times on one install between 2026-09-14 and 12-14, two
+#   per kernel update. The line now goes into /etc/crypttab with
+#   x-initrd.attach (crypttab_root_line), the form mkinitcpio 42 copies into the
+#   image; a stock file without a final newline gets one first. Boot is
+#   unchanged: the initramfs carries the same mapping, and rd.luks.name= on the
+#   kernel command line opens the volume either way. tests/layout_test.sh: five
+#   checks, red on 127 (no crypttab_root_line, crypttab.initramfs still
+#   written), green on 128, matched with sd-encrypt's own filter read from the
+#   installed hook.
+pkgrel=128
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')
