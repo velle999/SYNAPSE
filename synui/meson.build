@@ -649,6 +649,15 @@ test('secfeed_shutdown', find_program('tests/secfeed_shutdown.sh'),
      depends : [synui_exe],
      timeout : 60)
 
+# ...and the feed is read with no frames at all. Up to 654 only the frame
+# handler read it, so an idle synui (outputs off) took 487 of 4000 verdicts and
+# synguard dropped it as a backed-up subscriber. The read end is an event-loop
+# fd source now; the stand-in must get all 4000 out.
+test('secfeed_idle_drain', find_program('tests/secfeed_idle_drain.sh'),
+     args    : [synui_exe.full_path()],
+     depends : [synui_exe],
+     timeout : 60)
+
 # The kitty (cat.c). Links only the drawing half — cat_draw.c is pure cairo, no
 # wlroots — and renders every pose to a contact sheet. As a test it can only
 # assert the mechanical parts (each pose drew something, inside its canvas, and

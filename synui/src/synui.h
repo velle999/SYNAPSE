@@ -7801,9 +7801,11 @@ struct syn_server {
     } ai_resp_rx;
 
     /* synguard security-verdict feed: a thread subscribes to the synguard
-     * broadcast socket and forwards records over sec_pipe; the frame loop
-     * drains it and colours the matching window's border. */
+     * broadcast socket and forwards records over sec_pipe; sec_src, the read
+     * end in the event loop, drains it and colours the matching window's
+     * border (with or without frames — see secfeed.c). */
     int        sec_pipe[2];
+    struct wl_event_source *sec_src;   /* sec_pipe[0] in the event loop */
     pthread_t  sec_thread;
     int        sec_disabled;
     int        sec_running;   /* thread created; join on shutdown */
@@ -8648,7 +8650,6 @@ void cmdcap_stop_all(syn_server_t *s);
 /* ── secfeed.c ───────────────────────────────────────────── */
 void secfeed_start(syn_server_t *s);     /* subscribe to synguard verdicts */
 void secfeed_stop(syn_server_t *s);      /* join the thread, close the pipe */
-void secfeed_dispatch(syn_server_t *s);  /* drain feed, colour windows (frame loop) */
 
 /* ── synapd_mon.c ────────────────────────────────────────── */
 void synmon_start(syn_server_t *s);      /* poll synapd status/activity */

@@ -2,14 +2,16 @@
 # secfeed_shutdown.sh — synui still exits on SIGTERM while its synguard feed
 # is backed up.
 #
-# secfeed.c's thread hands each verdict to the main thread over a pipe, and
-# the main thread drains that pipe only on frames, 32 records a frame. An idle
-# compositor draws none, so a burst of verdicts fills the pipe and the thread
-# blocks in write() — where shutdown() of the feed socket does not reach it.
-# synui_destroy() then joined that thread for ever: the smoke suite's idle
-# section-13 instance, subscribed to the build machine's own synguard while the
-# rest of the suite set it off, hung until meson killed it at 540 s in three
-# of three full ASan runs.
+# secfeed.c's thread hands each verdict to the main thread over a pipe. When
+# that pipe is full the thread blocks in write(), where shutdown() of the feed
+# socket does not reach it, and synui_destroy() joined that thread for ever:
+# the smoke suite's idle section-13 instance, subscribed to the build machine's
+# own synguard while the rest of the suite set it off, hung until meson killed
+# it at 540 s in three of three full ASan runs. Up to 654 the pipe was read only
+# on frames, so any idle synui got there; since 655 the event loop reads it
+# (tests/secfeed_idle_drain.sh), and a full pipe at shutdown needs a burst
+# while the main thread is busy. SYNUI_SECFEED_NO_DRAIN=1 leaves the pipe
+# unread, so this test reaches that state on purpose.
 #
 # A stand-in synguard (SYNUI_SECFEED_SOCKET) waits until this synui is idle,
 # sends it a burst, and the test waits until the feed thread is blocked on the
@@ -45,6 +47,9 @@ export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 export SYNUI_CONFIG="$TMP/synuirc"
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
 export SYNUI_SECFEED_SOCKET="$TMP/synguard.sock"
+export SYNUI_SECFEED_NO_DRAIN=1
+# Not the session's bus: with XDG_RUNTIME_DIR private, there is none to find.
+unset DBUS_SESSION_BUS_ADDRESS
 
 # sg_secfeed_msg_t: magic "SGFV", version 1, pid, uid, verdict (2 = ALERT),
 # threat, comm[16], reason[112]. pid 1 is no window's, so no border changes.

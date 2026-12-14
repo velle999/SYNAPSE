@@ -3,13 +3,20 @@
  *
  * Subscribes to synguard's verdict broadcast (/run/synguard.sock) on a
  * background thread and forwards each fixed-size record over a pipe. The
- * compositor's frame loop drains the pipe (secfeed_dispatch) and, for any
- * verdict whose pid matches a window's client process, sets that window's
- * security border — DENY/QUARANTINE → red "denied", ALERT → red "alert".
+ * pipe's read end is a source in the compositor's event loop (secfeed_readable)
+ * and, for any verdict whose pid matches a window's client process, sets that
+ * window's security border — DENY/QUARANTINE → red "denied", ALERT → red
+ * "alert". The border is a scene change, so it schedules its own frame.
+ *
+ * ⚠ The event loop, NOT the frame handler. Until 655 the pipe was read only on
+ * frames, and a compositor drawing none (outputs off, or just idle) read
+ * nothing: 409 records filled the pipe, the thread blocked in write(), and
+ * synguard dropped synui as a backed-up subscriber, losing every verdict until
+ * the reconnect (tests/secfeed_idle_drain.sh: 487 of 4000 taken).
  *
  * The thread never touches wlroots/Wayland state (which is single-threaded);
  * it only reads the socket and writes the pipe. All border updates happen on
- * the main thread in secfeed_dispatch(). A record (160 bytes) is smaller than
+ * the main thread in secfeed_dispatch(). A record (152 bytes) is smaller than
  * PIPE_BUF, so each pipe write is atomic and reads can't tear.
  *
  * SynapseOS Project
@@ -133,10 +140,13 @@ static void *secfeed_thread_fn(void *arg)
     return NULL;
 }
 
+static int secfeed_readable(int fd, uint32_t mask, void *data);
+
 void secfeed_start(syn_server_t *s)
 {
     atomic_store(&s->sec_stop, 0);
     atomic_store(&s->sec_fd, -1);
+    s->sec_src = NULL;
     if (s->sec_disabled) {
         s->sec_pipe[0] = s->sec_pipe[1] = -1;
         return;
@@ -151,9 +161,27 @@ void secfeed_start(syn_server_t *s)
         s->sec_pipe[0] = s->sec_pipe[1] = -1;
         return;
     }
-    fcntl(s->sec_pipe[0], F_SETFL, O_NONBLOCK);   /* frame loop never blocks */
+    fcntl(s->sec_pipe[0], F_SETFL, O_NONBLOCK);   /* handler never blocks */
+
+    /* SYNUI_SECFEED_NO_DRAIN is a test seam: tests/secfeed_shutdown.sh leaves
+     * the pipe unread so the feed thread blocks in write(), the state a busy
+     * main thread can still leave behind at shutdown. Read here, on the main
+     * thread, like SYNUI_SECFEED_SOCKET. */
+    const char *nodrain = getenv("SYNUI_SECFEED_NO_DRAIN");
+    if (!(nodrain && *nodrain == '1')) {
+        struct wl_event_loop *loop = wl_display_get_event_loop(s->display);
+        s->sec_src = wl_event_loop_add_fd(loop, s->sec_pipe[0],
+                                          WL_EVENT_READABLE, secfeed_readable, s);
+        if (!s->sec_src)
+            wlr_log(WLR_ERROR, "synui: secfeed event source failed; verdicts will back up");
+    }
+
     if (pthread_create(&s->sec_thread, NULL, secfeed_thread_fn, s) != 0) {
         wlr_log(WLR_ERROR, "synui: secfeed thread failed");
+        if (s->sec_src) {
+            wl_event_source_remove(s->sec_src);
+            s->sec_src = NULL;
+        }
         close(s->sec_pipe[0]); close(s->sec_pipe[1]);
         s->sec_pipe[0] = s->sec_pipe[1] = -1;
         return;
@@ -166,15 +194,20 @@ void secfeed_start(syn_server_t *s)
  * within ~100ms via the sliced wait). Join, then close the hand-off pipe.
  * Safe to call unconditionally.
  *
- * ⚠ The pipe's READ end is closed BEFORE the join. The pipe is drained only on
- * frames (secfeed_dispatch, 32 a frame), so an idle compositor that is sent a
- * burst of verdicts leaves the thread blocked in write() on a full pipe, which
- * shutdown() of the socket does not reach: the join waited for ever and SIGTERM
- * never finished (tests/secfeed_shutdown.sh). With no reader left, that write
- * fails with EPIPE (SIGPIPE is ignored, see main()) and the thread sees
- * sec_stop. */
+ * ⚠ The pipe's READ end is closed BEFORE the join. The pipe is read only while
+ * the event loop runs, and here it no longer does: a burst that arrived while
+ * the main thread was busy (or tearing down) leaves the thread blocked in
+ * write() on a full pipe, which shutdown() of the socket does not reach. Up to
+ * 642 the join then waited for ever and SIGTERM never finished
+ * (tests/secfeed_shutdown.sh). With no reader left, that write fails with EPIPE
+ * (SIGPIPE is ignored, see main()) and the thread sees sec_stop. The event
+ * source goes first, so the loop never holds a closed fd. */
 void secfeed_stop(syn_server_t *s)
 {
+    if (s->sec_src) {
+        wl_event_source_remove(s->sec_src);
+        s->sec_src = NULL;
+    }
     if (s->sec_running) {
         atomic_store(&s->sec_stop, 1);
         int fd = atomic_load(&s->sec_fd);
@@ -215,13 +248,14 @@ static win_security_t verdict_to_security(int32_t verdict)
     }
 }
 
-void secfeed_dispatch(syn_server_t *s)
+static void secfeed_dispatch(syn_server_t *s)
 {
     if (s->sec_disabled || s->sec_pipe[0] < 0) return;
 
     secfeed_msg_t msg;
-    /* Drain whatever has arrived this frame (bounded to avoid starving it). */
-    for (int i = 0; i < 32; i++) {
+    /* Bounded, so a flood cannot starve the rest of the loop. The source is
+     * level-triggered: whatever is left wakes the next iteration. */
+    for (int i = 0; i < 64; i++) {
         ssize_t n = read(s->sec_pipe[0], &msg, sizeof(msg));
         if (n != (ssize_t)sizeof(msg)) break;   /* EAGAIN / done */
 
@@ -236,4 +270,14 @@ void secfeed_dispatch(syn_server_t *s)
                     msg.pid, msg.comm);
         }
     }
+}
+
+/* The pipe's read end in the event loop: verdicts are applied as they arrive,
+ * with or without frames. */
+static int secfeed_readable(int fd, uint32_t mask, void *data)
+{
+    (void)fd;
+    (void)mask;
+    secfeed_dispatch(data);
+    return 0;
 }

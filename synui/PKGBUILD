@@ -4160,7 +4160,22 @@ pkgver=0.1.0
 #   Driven on a nested synui at 3840x2160 2x with a private PipeWire of null
 #   devices and a virtual pointer and keyboard: every control read back from
 #   pw-dump/pw-metadata, two outputs, and a 640x360 screen for the scrollbar.
-pkgrel=654
+# 655: synguard's verdict feed is read from the event loop, not the frame
+#   handler. secfeed.c's thread passes each verdict to the main thread over a
+#   pipe, and only the frame handler read it, 32 a frame. A synui drawing no
+#   frames (every output off, or idle) read nothing: 409 records filled the
+#   pipe, the thread blocked in write(), and synguard dropped synui as a
+#   backed-up subscriber, so the window borders of that whole stretch never
+#   came and the feed resumed only on reconnect. The pipe's read end is now a
+#   wl_event_loop fd source, as synapd_mon.c's is (level-triggered, 64 records
+#   a wake-up), removed before the read end closes on shutdown.
+#   tests/secfeed_idle_drain.sh (new): a stand-in synguard sends 4000 records
+#   to an idle synui; 654 took 487 and stopped reading, 655 takes all 4000
+#   with no thread left in pipe_write. tests/secfeed_shutdown.sh now sets
+#   SYNUI_SECFEED_NO_DRAIN=1 (a test seam) to keep reaching the full-pipe
+#   shutdown it guards, which a busy main thread can still leave; both tests
+#   run without the session's D-Bus.
+pkgrel=655
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
