@@ -6427,9 +6427,16 @@ if [ "$SNAPSHOTS" = "yes" ]; then
         # command ALONE: limine-snapper-restore runs `command -v "$TERMINAL"` on
         # the whole value and appends TERMINAL_ARG (default "-e") itself, so
         # "syntty -e" matched nothing and fell through to foot.
-        if ! grep -q '^TERMINAL=' /mnt/etc/limine-snapper-sync.conf 2>/dev/null; then
+        #
+        # It goes in /etc/default/limine, written above, NOT in
+        # /etc/limine-snapper-sync.conf. That file belongs to the package, and an
+        # edited copy turns every upstream change to it into a .pacnew on every
+        # install. limine-snapper-restore loads /etc/default/limine after it, key
+        # by key, so this overrides the packaged default; no package ships
+        # /etc/default/limine, and limine-entry-tool ignores keys it does not use.
+        if ! grep -q '^TERMINAL=' /mnt/etc/default/limine 2>/dev/null; then
             printf '\n# SynapseOS: syntty is the default terminal; upstream probes foot first.\nTERMINAL=syntty\n' \
-                >> /mnt/etc/limine-snapper-sync.conf
+                >> /mnt/etc/default/limine
         fi
 
         # One snapshot to restore TO. snap-pac only fires on a pacman

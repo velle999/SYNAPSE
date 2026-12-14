@@ -489,7 +489,18 @@ pkgver=0.1.0
 #   tests/layout_test.sh: the written value must be a bare command, red on 128
 #   ("syntty -e"), green on 129; when limine-snapper-restore is installed it also
 #   checks the script still looks TERMINAL up whole.
-pkgrel=129
+# 130: that TERMINAL line goes in /etc/default/limine, not appended to
+#   /etc/limine-snapper-sync.conf. The package owns that conf, so the edited copy
+#   turned every upstream change to it into a .pacnew on every limine install
+#   (1.33.2 left one, 2026-12-14). limine-snapper-restore loads
+#   /etc/default/limine after its own conf, key by key, no package ships it, and
+#   syn-install already writes it for limine-entry-tool. Installed machines keep
+#   their line where it is (syn-update 72 migrates its form only).
+#   tests/layout_test.sh: nothing may write /mnt/etc/limine-snapper-sync.conf and
+#   the pair must append to /mnt/etc/default/limine (3 checks, red on 129); with
+#   limine installed, it also checks restore loads /etc/default/limine second
+#   and that no limine package ships that file.
+pkgrel=130
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')

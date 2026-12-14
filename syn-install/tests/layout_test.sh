@@ -448,6 +448,33 @@ if [ -r /usr/bin/limine-snapper-restore ]; then
              && echo yes || echo no)"
 fi
 
+# WHERE the pair goes. 129 and older appended it to /etc/limine-snapper-sync.conf,
+# which the limine-snapper-sync package owns, so every upstream change to that
+# file left a .pacnew on every SynapseOS limine install (1.33.2 did, 2026-12).
+# limine-snapper-restore loads /etc/default/limine AFTER that file, key by key,
+# and no package ships /etc/default/limine: syn-install writes it already, for
+# limine-entry-tool's KERNEL_CMDLINE. The packaged conf is then left stock.
+check "nothing edits the packaged /etc/limine-snapper-sync.conf" "0" \
+      "$(count_code '/mnt/etc/limine-snapper-sync.conf')"
+check "the TERMINAL pair is appended to /etc/default/limine" "yes" \
+      "$(in_code '>> /mnt/etc/default/limine')"
+check "unless /etc/default/limine already sets TERMINAL" "yes" \
+      "$(in_code "grep -q '^TERMINAL=' /mnt/etc/default/limine")"
+if [ -r /usr/bin/limine-snapper-restore ]; then
+    lss_base=$(grep -nF 'load_key_value_config "${BASE_CONFIG}"' /usr/bin/limine-snapper-restore | head -1 | cut -d: -f1)
+    lss_dflt=$(grep -nF 'load_key_value_config "${DEFAULT_CONFIG}"' /usr/bin/limine-snapper-restore | head -1 | cut -d: -f1)
+    check "the installed limine-snapper-restore loads /etc/default/limine after its own conf" "yes" \
+          "$(grep -qF 'DEFAULT_CONFIG="/etc/default/limine"' /usr/bin/limine-snapper-restore \
+             && [ -n "$lss_base" ] && [ -n "$lss_dflt" ] && [ "$lss_base" -lt "$lss_dflt" ] \
+             && echo yes || echo no)"
+fi
+if command -v pacman >/dev/null 2>&1 \
+   && LC_ALL=C pacman -Q limine-snapper-sync limine-mkinitcpio-hook >/dev/null 2>&1; then
+    lss_owned=$(LC_ALL=C pacman -Qlq limine-snapper-sync limine-mkinitcpio-hook 2>/dev/null)
+    check "no installed limine package ships /etc/default/limine" "no" \
+          "$(grep -qx '/etc/default/limine' <<<"$lss_owned" && echo yes || echo no)"
+fi
+
 echo
 echo "=== boot entries must name files that exist ==="
 
