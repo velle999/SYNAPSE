@@ -55,7 +55,14 @@ fi
 TMP=$(mktemp -d /tmp/synui-expand.XXXXXX) || exit 1
 chmod 700 "$TMP"
 LOG="$TMP/synui.log"
-: > "$TMP/synuirc"
+# ⛔ NO WELCOME GUIDE. A fresh HOME is a first login, so synui starts the
+# welcome guide (quickshell welcome.qml, a layer surface over the desktop) —
+# on any box with synui installed. Alone this test is done in under 2 s, before
+# the guide maps; under load the guide maps mid-run and takes the border
+# presses, so the double-click and the drag below did nothing. Measured
+# 2026-12-14, 8 copies at once: 15 of 16 red, every red one with the guide
+# mapped, the one green without it; with this line, 16 of 16 green.
+printf 'welcome_at_startup = off\n' > "$TMP/synuirc"
 
 export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 export SYNUI_CONFIG="$TMP/synuirc"
