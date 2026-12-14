@@ -367,6 +367,36 @@ int main(void)
        !has_rule(&s, "deny-unexpected-module-load") &&
        !has_rule(&s, "deny-shell-from-sshd") &&
        !has_rule(&s, "quarantine-exec-from-dev-subdir"));
+
+    /*
+     * An ordinary shell is not an event. escalate-shell-from-web promised "a
+     * shell spawned from a web server or database", but the rule language has
+     * no parent key (rule_engine.c matches uid, comm and path), so what it
+     * actually said was comm bash + path /usr/bin/bash: every bash exec on the
+     * machine, a terminal tab or a script's shebang, raised an ALERT and asked
+     * the classifier (49 on the 12-09 boot, 81 on 12-07). An alert that fires
+     * on everything teaches the reader to skip ALERT lines.
+     *
+     * The control beside it: a shell run out of /tmp still escalates, so this
+     * check cannot pass by the exec path having gone quiet altogether.
+     */
+    {
+        sg_event_t e;
+        memset(&e, 0, sizeof(e));
+        e.pid = 4242;
+        e.uid = 1000;
+        e.evt_type = EVT_EXEC;
+        snprintf(e.comm, sizeof(e.comm), "bash");
+        snprintf(e.filename, sizeof(e.filename), "/usr/bin/bash");
+        sg_verdict_t v = rules_evaluate(&s, &e, NULL);
+        ok("an ordinary bash exec raises nothing (no alert, no escalate)",
+           v != VERDICT_ALERT && v != VERDICT_ESCALATE);
+
+        snprintf(e.comm, sizeof(e.comm), "sh");
+        snprintf(e.filename, sizeof(e.filename), "/tmp/x");
+        ok("a shell run out of /tmp still escalates",
+           rules_evaluate(&s, &e, NULL) == VERDICT_ESCALATE);
+    }
     rules_free(&s);
 
     printf(failures ? "policy: FAILED (%d)\n" : "policy: all passed\n",

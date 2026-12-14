@@ -221,7 +221,17 @@ pkgver=0.1.0
 #   The connections still go through the rules; only netwatch's alert is
 #   logged instead. tests/netwatch_test.c reads the shipped list: 3 FAIL on 53,
 #   all passed on 54.
-pkgrel=54
+# 55: escalate-shell-from-web is gone. Its comment promised "a shell spawned
+#   from a web server or database", but rules match only uid, comm and path
+#   (rule_engine.c has no parent key), so it said comm bash + /usr/bin/bash:
+#   every bash exec, a terminal tab or a script's shebang, was an ALERT and a
+#   question for the classifier (81 on the 12-07 boot, 49 on 12-09, 3 in the
+#   first 3 min of 12-14). The /tmp shell rule (escalate-sh-unusual) stays.
+#   tests/policy_test.c: an ordinary bash exec under the shipped rules raises
+#   no alert or escalate (FAIL on 54, ok on 55), with a shell out of /tmp still
+#   escalating as the control. Census 11 -> 10 escalate; every meson suite and
+#   run-vm-bpf-tests.sh green.
+pkgrel=55
 pkgdesc="SynapseOS AI-driven security monitor and threat classifier"
 arch=('x86_64')
 license=('GPL-2.0-or-later')

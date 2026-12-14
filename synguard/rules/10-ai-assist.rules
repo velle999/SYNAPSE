@@ -44,16 +44,12 @@ rule alert-wget-exec {
     priority 45
 }
 
-# ── Shell spawned from unexpected parent ─────────────────────
-# bash/sh executed from a web server or database process
-
-rule escalate-shell-from-web {
-    event   exec
-    comm    bash
-    path    /usr/bin/bash
-    verdict escalate
-    priority 42
-}
+# ── Shells ───────────────────────────────────────────────────
+# There is no rule for "a shell spawned from a web server": the rule language
+# has no parent key (uid, comm and path only), and the rule that claimed to be
+# one, escalate-shell-from-web, matched comm bash + /usr/bin/bash, which is
+# every bash on the machine. tests/policy_test.c keeps an ordinary bash exec
+# quiet. A parent-aware rule needs a parent key in rule_engine.c first.
 
 # escalate, not deny: a shell binary executing out of /tmp warrants AI review,
 # but a static deny is an instant SIGKILL. Promote to 'deny' after baselining.
