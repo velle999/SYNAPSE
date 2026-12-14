@@ -449,6 +449,13 @@ jobs:
       - name: syn-update moves only an unedited mirrorlist, and the lists agree
         run: ./syn-update/tests/mirrorlist_test.sh
 
+      # syn-update.install also corrects, as root, the TERMINAL line earlier
+      # installers wrote into /etc/limine-snapper-sync.conf — only the exact
+      # marker + line pair. Temporary files only; it also fails when the pair
+      # syn-install writes today differs from the one the migration writes.
+      - name: syn-update corrects only the installer's limine TERMINAL line
+        run: ./syn-update/tests/limine_terminal_test.sh
+
       # build-all.sh installs one package per transaction, and pacman deletes a
       # file that moved between packages when its old owner upgrades later —
       # synapse-voice lost both speech models that way. The heal it runs after

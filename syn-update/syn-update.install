@@ -1,10 +1,12 @@
-# syn-update.install — bring an installed machine's Arch mirrorlist up to the
-# current SynapseOS default.
+# syn-update.install — bring what an earlier installer wrote into /etc up to
+# the current SynapseOS default: the Arch mirrorlist, and the TERMINAL line in
+# /etc/limine-snapper-sync.conf.
 #
-# The work is /usr/lib/syn-update/mirrorlist-migrate, which says why and which
-# files it will and will not touch; tests/mirrorlist_test.sh drives it. Here it
-# only runs, on install as well as upgrade: a machine that gains syn-update
-# late still carries whatever list it was installed with.
+# The work is /usr/lib/syn-update/mirrorlist-migrate and limine-terminal-migrate,
+# each of which says why and which files it will and will not touch;
+# tests/mirrorlist_test.sh and tests/limine_terminal_test.sh drive them. Here
+# they only run, on install as well as upgrade: a machine that gains syn-update
+# late still carries whatever it was installed with.
 #
 # SynapseOS Project — GPL-2.0-or-later
 
@@ -14,10 +16,17 @@ _syn_update_mirrorlist() {
     /usr/lib/syn-update/mirrorlist-migrate || true
 }
 
+_syn_update_limine_terminal() {
+    [ -x /usr/lib/syn-update/limine-terminal-migrate ] || return 0
+    /usr/lib/syn-update/limine-terminal-migrate || true
+}
+
 post_install() {
     _syn_update_mirrorlist
+    _syn_update_limine_terminal
 }
 
 post_upgrade() {
     _syn_update_mirrorlist
+    _syn_update_limine_terminal
 }

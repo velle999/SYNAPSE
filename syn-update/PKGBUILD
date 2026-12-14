@@ -333,7 +333,19 @@ pkgver=0.1.0
 #   is exactly the old default — an edited list is left alone.
 #   archiso/build.sh copies the file, syn-install carries a byte-for-byte copy,
 #   and tests/mirrorlist_test.sh fails when any of them differ.
-pkgrel=71
+# 72: limine-snapper-sync's TERMINAL on installed machines. syn-install up to
+#   128 wrote TERMINAL="syntty -e" (before 2026-08-14 "kitty -e") under its
+#   "# SynapseOS: ..." marker; limine-snapper-restore runs `command -v
+#   "$TERMINAL"` on the whole value and adds TERMINAL_ARG ("-e") itself, so no
+#   command was found and snapshot restore opened foot on every such install.
+#   syn-install 129 writes TERMINAL=syntty. syn-update.install now also runs
+#   /usr/lib/syn-update/limine-terminal-migrate, which rewrites ONLY that exact
+#   marker + TERMINAL pair to the 129 pair; an edited line, a TERMINAL without
+#   the marker, or anything between the two is left alone. syntty is already
+#   a dependency here. tests/limine_terminal_test.sh: 15 checks on temporary
+#   files (ABORT before the script existed; 14/15 against syn-install 128,
+#   whose pair differs), in CI.
+pkgrel=72
 pkgdesc="Update an installed SynapseOS from git — rebuilds changed components from source"
 arch=('any')
 license=('GPL-2.0-or-later')
@@ -367,8 +379,10 @@ optdepends=('quickshell: graphical updater (syn-update-gui, "SynapseOS Updates" 
             'zenity: dialog used to report a missing quickshell')
 source=("syn-update.sh" "syn-update-gui.sh" "shell.qml" "syn-update.desktop"
         "syn-update.svg" "syn-update-ping.service" "syn-update-ping.timer"
-        "synapseos-update.key" "mirrorlist" "mirrorlist-migrate.sh")
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+        "synapseos-update.key" "mirrorlist" "mirrorlist-migrate.sh"
+        "limine-terminal-migrate.sh")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP'
+            'SKIP')
 # Moves an installed machine's /etc/pacman.d/mirrorlist to the default above,
 # only while it is exactly an earlier default. See mirrorlist-migrate.sh.
 install=syn-update.install
@@ -384,6 +398,10 @@ package() {
     install -Dm644 "$srcdir/mirrorlist" "$pkgdir/usr/share/syn-update/mirrorlist"
     install -Dm755 "$srcdir/mirrorlist-migrate.sh" \
         "$pkgdir/usr/lib/syn-update/mirrorlist-migrate"
+    # Corrects the TERMINAL line earlier installers wrote into
+    # /etc/limine-snapper-sync.conf (syn-update.install runs it).
+    install -Dm755 "$srcdir/limine-terminal-migrate.sh" \
+        "$pkgdir/usr/lib/syn-update/limine-terminal-migrate"
 
     # The keys an update has to be signed by. Every *.asc here counts.
     # ⚠ .key IN THE TREE because makepkg takes any .asc source for a detached
