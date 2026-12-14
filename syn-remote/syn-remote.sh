@@ -468,6 +468,47 @@ sys.exit(0 if any(o.get("name") == sys.argv[1] for o in d) else 1)
     printf '%s' "$want"
 }
 
+# ⛔ NOT WITH NO SCREEN AT ALL. With every display unplugged or switched off at
+# the wall, synui has no output, and a wayvnc started then exits at once:
+#     ERROR: ../wayvnc/src/main.c: 2373: No output found
+# Restart=always brought it back to exit again five seconds later — 291 times in
+# 26 minutes on the reference desktop on 2026-12-12, while its only display was
+# disconnected. So `run` waits for synui to have a screen, for as long as the
+# session lasts, saying so once. A display that is only BLANKED is still an
+# output and needs no wait; wake_output() lights it on connect.
+#
+# ⚠ ONLY ON A DEFINITE EMPTY LIST. A synctl that cannot answer says nothing
+# about screens, and waiting on it would turn a broken IPC into a remote desktop
+# that never starts; wayvnc is started as before and finds its own.
+OUTPUT_POLL=${SYN_REMOTE_OUTPUT_POLL:-3}
+
+synui_screen_count() {   # prints how many outputs synui has; fails if it cannot tell
+    have synctl || return 1
+    synctl outputs 2>/dev/null | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except Exception: sys.exit(1)
+if not isinstance(d, list): sys.exit(1)
+print(len(d))
+' 2>/dev/null
+}
+
+wait_for_output() {   # wait_for_output <socket> — fails only if the session ended
+    local sock=$1 n
+    n=$(synui_screen_count) || return 0
+    [ "$n" -gt 0 ] && return 0
+    err "no screen to share — every display is unplugged or off; waiting for one"
+    while :; do
+        sleep "$OUTPUT_POLL"
+        session_live "$sock" || return 1
+        n=$(synui_screen_count) || return 0
+        if [ "$n" -gt 0 ]; then
+            err "a screen appeared — starting"
+            return 0
+        fi
+    done
+}
+
 # ⚠ python3 rather than sed: output-list is ONE line of JSON objects, and a
 # greedy expression across it happily pairs one output's name with another
 # output's "captured": true.
@@ -749,6 +790,8 @@ cmd_run() {
     sock=$(wait_for_session) ||
         die "no Wayland session after ${SESSION_WAIT}s — nothing to share yet"
     export WAYLAND_DISPLAY="$sock"
+    wait_for_output "$sock" ||
+        die "the desktop session ended while waiting for a screen"
 
     ensure_credentials
     write_wayvnc_config

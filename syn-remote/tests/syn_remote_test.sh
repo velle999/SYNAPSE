@@ -186,6 +186,7 @@ runenv() {
     mkdir -p "$T/envbin"; ln -sf "$T/wayvnc-env" "$T/envbin/wayvnc"
     PATH="$T/envbin:$PATH" SYN_REMOTE_PAMGUARD="$1" SYN_REMOTE_SOURCE_ONLY=1 \
         bash -c '. "$0"; wait_for_session() { echo wayland-test; }
+                 wait_for_output() { :; }
                  startup_output() { return 1; }; watcher_main() { :; }
                  cmd_run' "$SR" 2>&1
 }
@@ -1484,6 +1485,93 @@ check "...and that watcher had finished too" 1 \
       "$(grep -c stream "$T/streams20b" 2>/dev/null)"
 ( SYN_REMOTE_SOURCE_ONLY=1 . "$SR"; set_setting output auto ) >/dev/null 2>&1
 rm -f "$stub/synctl"
+kill "$livepid" 2>/dev/null; wait "$livepid" 2>/dev/null
+rm -f "$XDG_RUNTIME_DIR/synui-display" "$livesock"
+
+# ── 20c. no screen at all is a wait, not a restart loop ───
+#
+# ⛔ wayvnc WITH NO OUTPUT EXITS AT ONCE ("No output found"), and Restart=always
+# brought it back to exit again five seconds later: 291 times in 26 minutes on
+# the reference desktop on 2026-12-12, while its only display was unplugged. So
+# with synui reporting no screen, `run` waits, starts wayvnc on the screen when
+# one comes, and exits without starting it if the session ends first. synctl
+# answers from a file here, so a case can plug a screen in mid-run.
+cat > "$stub/synctl" <<EOF
+#!/bin/sh
+[ "\$1" = outputs ] || exit 0
+[ -e "$T/outputs20c" ] || exit 1
+cat "$T/outputs20c"
+EOF
+chmod +x "$stub/synctl"
+live20c() {
+    python3 - "$livesock" >/dev/null 2>&1 <<'LIVE' &
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sys.argv[1]); s.listen(4)
+time.sleep(30)
+LIVE
+    livepid=$!
+    local tries=0
+    while [ ! -S "$livesock" ] && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
+    printf 'wayland-live\n' > "$XDG_RUNTIME_DIR/synui-display"
+}
+run20c() {
+    ( unset WAYLAND_DISPLAY
+      export SYN_REMOTE_SESSION_WAIT=2 SYN_REMOTE_WATCH_RETRIES=1 SYN_REMOTE_WATCH_BACKOFF=0
+      export SYN_REMOTE_OUTPUT_POLL=0.2
+      SYN_REMOTE_SOURCE_ONLY=1 . "$SR"
+      IDLE_INHIBIT="$stub/fake-inhibit"
+      cmd_run >"$T/run20c.out" 2>"$T/run20c.err" ) &
+    runpid=$!
+}
+# within <tenths> <command...>: true once the command is, false at the deadline.
+within() {
+    local n=0 lim=$1; shift
+    until "$@"; do
+        n=$((n + 1)); [ "$n" -ge "$lim" ] && return 1
+        sleep 0.1
+    done
+}
+waiting20c() { grep -q 'no screen to share' "$T/run20c.err" 2>/dev/null; }
+gone20c()    { ! kill -0 "$runpid" 2>/dev/null; }
+
+live20c
+printf '[]' > "$T/outputs20c"
+rm -f "$T/wayvnc-args" "$BOUND_F" "$T/streams20b"
+run20c
+within 30 waiting20c && sleep 0.6
+[ -e "$T/wayvnc-args" ] \
+    && bad "with no screen, run started wayvnc anyway: [$(cat "$T/wayvnc-args")]" \
+    || ok "with no screen at all, run waits rather than starting a wayvnc that exits"
+printf '%s' '[{"name":"DP-3","primary":true}]' > "$T/outputs20c"
+within 150 gone20c || { bad "run was still going 15s after a screen appeared"; kill "$runpid" 2>/dev/null; }
+wait "$runpid" 2>/dev/null
+grep -q -- '--output=DP-3' "$T/wayvnc-args" 2>/dev/null \
+    && ok "...and starts it on the screen once there is one" \
+    || bad "...no wayvnc on DP-3 after the screen appeared: [$(cat "$T/wayvnc-args" 2>/dev/null)]"
+check "...saying it is waiting once, not once a poll" 1 \
+      "$(grep -c 'no screen to share' "$T/run20c.err" 2>/dev/null)"
+
+printf '[]' > "$T/outputs20c"
+rm -f "$T/wayvnc-args"
+run20c
+within 30 waiting20c
+kill "$livepid" 2>/dev/null; wait "$livepid" 2>/dev/null
+rm -f "$livesock"
+within 50 gone20c || { bad "run went on waiting after the session ended"; kill "$runpid" 2>/dev/null; }
+wait "$runpid" 2>/dev/null; rc=$?
+check "...and if the session ends first, it exits without starting wayvnc" "1 no" \
+      "$rc $([ -e "$T/wayvnc-args" ] && echo yes || echo no)"
+
+# ...and a synctl that cannot answer is no reason to wait: wayvnc picks its own.
+live20c
+rm -f "$T/outputs20c" "$T/wayvnc-args" "$T/run20c.err"
+run20c
+within 150 gone20c || { bad "run waited on a synctl that could not answer"; kill "$runpid" 2>/dev/null; }
+wait "$runpid" 2>/dev/null
+check "...and when synui cannot be asked, it starts wayvnc as before" "yes 0" \
+      "$([ -e "$T/wayvnc-args" ] && echo yes || echo no) $(grep -c 'no screen to share' "$T/run20c.err" 2>/dev/null)"
+rm -f "$stub/synctl" "$T/outputs20c"
 kill "$livepid" 2>/dev/null; wait "$livepid" 2>/dev/null
 rm -f "$XDG_RUNTIME_DIR/synui-display" "$livesock"
 

@@ -380,7 +380,18 @@ pkgver=0.1.0
 #   comments that reasoned from a deny=3 that never worked are reworded.
 #   syn_remote_test §4b builds it and signs in through real libpam
 #   (pam_start_confdir, pam_deny/pam_permit): 3 FAIL on 22, 290/290 on 23.
-pkgrel=23
+#
+# 24: NO SCREEN IS A WAIT, NOT A RESTART LOOP. With the reference desktop's
+#   only display unplugged (2026-12-12 14:23-14:49), synui had no output, and
+#   every wayvnc `run` started exited at once ("No output found"): Restart=
+#   always brought it back every five seconds, 291 failures and ~900 journal
+#   lines in 26 minutes. startup_output() already kept wayvnc off a screen
+#   that is not there, but not off no screen at all. `run` now waits, polling
+#   synctl every 3 s (SYN_REMOTE_OUTPUT_POLL), says so once, starts wayvnc on
+#   the screen when one comes, and exits if the session ends first. It waits
+#   only on a definite empty list: a synctl that cannot answer starts wayvnc
+#   as before. syn_remote_test §20c: 4 FAIL on 23, 295/295 on 24.
+pkgrel=24
 pkgdesc="Remote desktop for SynapseOS — VNC or a Moonlight stream on a display of its own, with the screen woken, the machine held awake while somebody is connected, and a magic packet to wake it when it is not"
 arch=('any')
 url="https://github.com/velle999/SYNAPSE"
