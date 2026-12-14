@@ -480,7 +480,16 @@ pkgver=0.1.0
 #   checks, red on 127 (no crypttab_root_line, crypttab.initramfs still
 #   written), green on 128, matched with sd-encrypt's own filter read from the
 #   installed hook.
-pkgrel=128
+# 129: limine-snapper-sync's TERMINAL is written as `syntty`, not "syntty -e".
+#   limine-snapper-restore runs `command -v "$TERMINAL"` on the whole value and
+#   appends TERMINAL_ARG (default "-e") itself; no command is named "syntty -e",
+#   so every limine + snapshots install fell through to the auto-detect chain
+#   and the restore menu item opened foot, the rescue terminal this line exists
+#   to avoid (checked on 1.33.2: the chain picks foot on a SynapseOS box).
+#   tests/layout_test.sh: the written value must be a bare command, red on 128
+#   ("syntty -e"), green on 129; when limine-snapper-restore is installed it also
+#   checks the script still looks TERMINAL up whole.
+pkgrel=129
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')

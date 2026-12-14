@@ -429,6 +429,26 @@ check "the line is APPENDED to the installed /etc/crypttab" "yes" \
       "$(in_code 'crypttab_root_line "$CRYPT_NAME" "$LUKS_UUID" >> /mnt/etc/crypttab')"
 
 echo
+echo "=== limine-snapper-restore's terminal is syntty ==="
+
+# limine-snapper-restore (get_terminal_command) runs `command -v "$TERMINAL"` on
+# the WHOLE value and appends TERMINAL_ARG (default "-e") itself. 128 and older
+# wrote TERMINAL="syntty -e": no command has that name, so every SynapseOS
+# install fell through to the auto-detect chain and opened foot — the rescue
+# terminal the line exists to avoid. The value must be the command alone.
+lss_terminal=$(sed -nE 's/.*\\nTERMINAL=("?)([^"\\]*)\1\\n.*/\2/p' <<<"$codetext" | head -1)
+check "the installer sets limine-snapper-sync's TERMINAL" "yes" \
+      "$([ -n "$lss_terminal" ] && echo yes || echo no)"
+check "TERMINAL is a bare command, no flag (restore adds TERMINAL_ARG)" "syntty" \
+      "$lss_terminal"
+if [ -r /usr/bin/limine-snapper-restore ]; then
+    check "the installed limine-snapper-restore still looks TERMINAL up whole" "yes" \
+          "$(grep -qF 'command -v "${TERMINAL}"' /usr/bin/limine-snapper-restore \
+             && grep -qF 'TERMINAL_ARG:--e' /usr/bin/limine-snapper-restore \
+             && echo yes || echo no)"
+fi
+
+echo
 echo "=== boot entries must name files that exist ==="
 
 # The dead "(fallback initramfs)" entry passed every install-time check on both

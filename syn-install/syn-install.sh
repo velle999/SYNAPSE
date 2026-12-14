@@ -6423,10 +6423,12 @@ if [ "$SNAPSHOTS" = "yes" ]; then
         # The desktop entry limine-snapper-sync ships ("Limine-snapper-restore")
         # opens a terminal to show the restore running. Its own fallback chain
         # checks foot BEFORE kitty, so on SynapseOS the one third-party menu item
-        # that opens a terminal would open the rescue one. TERMINAL takes a
-        # command with its exec flag, the same shape as its konsole example.
+        # that opens a terminal would open the rescue one. TERMINAL is the
+        # command ALONE: limine-snapper-restore runs `command -v "$TERMINAL"` on
+        # the whole value and appends TERMINAL_ARG (default "-e") itself, so
+        # "syntty -e" matched nothing and fell through to foot.
         if ! grep -q '^TERMINAL=' /mnt/etc/limine-snapper-sync.conf 2>/dev/null; then
-            printf '\n# SynapseOS: syntty is the default terminal; upstream probes foot first.\nTERMINAL="syntty -e"\n' \
+            printf '\n# SynapseOS: syntty is the default terminal; upstream probes foot first.\nTERMINAL=syntty\n' \
                 >> /mnt/etc/limine-snapper-sync.conf
         fi
 
