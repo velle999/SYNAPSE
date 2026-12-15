@@ -4,6 +4,7 @@ REPL entry point with slash commands
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -273,6 +274,22 @@ def _verb_models(argv) -> int:
 def _verb_spend(argv) -> int:
     from vibe.provider_cli import verb_spend
     return verb_spend(argv)
+
+
+def _verb_run(argv) -> int:
+    # The terminal's own yes/no, the REPL's — used only when a person is there.
+    from vibe import routine_cli
+    return routine_cli.verb_run(argv, confirm=_confirm_tool)
+
+
+def _verb_routine(argv) -> int:
+    from vibe import routine_cli
+    return routine_cli.verb_routine(argv)
+
+
+def _verb_jobs(argv) -> int:
+    from vibe import routine_cli
+    return routine_cli.verb_jobs(argv)
 
 
 def _verb_host(argv) -> int:
@@ -661,6 +678,10 @@ _VERBS = {
     "model": _verb_model,
     "models": _verb_models,
     "spend": _verb_spend,
+    "run": _verb_run,
+    "routine": _verb_routine,
+    "routines": _verb_routine,
+    "jobs": _verb_jobs,
     "host": _verb_host,
     "key": _verb_key,
 }
@@ -770,6 +791,19 @@ def main():
                 _verb_host(rest.split())
             elif cmd == "/spend":
                 _verb_spend(rest.split())
+            elif cmd in ("/routine", "/routines", "/jobs"):
+                # ⚠ The window's variant: `/routine run` starts the routine's
+                # unit, because a run in this process would swap out the
+                # backend this conversation is using.
+                from vibe import routine_cli
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                if cmd == "/jobs":
+                    routine_cli.verb_jobs(argv)
+                else:
+                    routine_cli.verb_routine_window(argv)
             elif cmd == "/tokens":
                 _show_tokens(model)
             elif cmd == "/save":

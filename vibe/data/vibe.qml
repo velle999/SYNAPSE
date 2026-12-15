@@ -819,6 +819,25 @@ FloatingWindow {
                         }
                     }
 
+                    // Tasks it carries out on a schedule, and every run of
+                    // one. Adding a routine is a line typed — a name, a
+                    // schedule and a task — so it is prefilled.
+                    SynMenu {
+                        title: "Routines"
+                        SynMenuItem {
+                            text: "Routines"
+                            onTriggered: root.slash("/routine")
+                        }
+                        SynMenuItem {
+                            text: "Recent runs"
+                            onTriggered: root.slash("/jobs")
+                        }
+                        SynMenuItem {
+                            text: "New routine…"
+                            onTriggered: root.prefill("/routine add ")
+                        }
+                    }
+
                     SynMenuSeparator {}
 
                     // ⚠ HIDDEN, NOT GREYED, where the box cannot do it. A
@@ -1602,7 +1621,9 @@ FloatingWindow {
                             ["/host",    "which synapd answers — a host, or local"],
                             ["/model",   "which model the backend is asked for"],
                             ["/models",  "the models the backend offers"],
-                            ["/spend",   "what paid backends cost today, and the limits"]]
+                            ["/spend",   "what paid backends cost today, and the limits"],
+                            ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
+                            ["/jobs",    "the last runs, and what each one did"]]
 
                     Rectangle {
                         id: hrowItem

@@ -220,6 +220,51 @@ shows what today has cost; the header shows today's figure beside the model
 while a paid backend is in use. `/spend`, `/model` and `/models` do what the
 commands do.
 
+**It can carry out a task on a schedule, with nobody there.**
+
+```bash
+vibe run "what is on my todo list today, and what is overdue?"
+vibe run --provider claude_code --budget 0.50 "summarise the files in ~/notes"
+echo "what changed in ~/projects this week?" | vibe run --unattended
+
+vibe routine add morning "Mon..Fri 07:30" "what is on my list today, and what is overdue?"
+vibe routine add tidy "Sun 21:00" "list what is in ~/Downloads, oldest first" \
+    --provider openrouter --budget 0.25
+vibe routine                 # each routine, its next run and its last
+vibe routine show morning    # its settings and its last five runs
+vibe routine run morning     # now
+vibe routine off morning     # stop its timer; `on` starts it again
+vibe routine rm morning
+vibe jobs                    # the last 20 runs, routines and `vibe run` alike
+vibe jobs show 3f2a          # one run: the task, every tool, the cost, the answer
+```
+
+`vibe run` gives one task to the assistant in Agent mode and prints the answer.
+A routine is a task with a schedule, and optionally its own `--provider`,
+`--model`, `--mode` and `--budget`. The schedule is a systemd calendar: `daily`,
+`hourly`, `07:30`, `Mon..Fri 08:00`, `*:0/30` (every half hour), `Sun 21:00`.
+Each routine is kept in `~/.config/synui/ai/routines/<name>.json` and started
+by a user timer, `vibe-routine-<name>.timer`; when it finishes, a notification
+shows the answer. `vibe routine sync` rebuilds every timer from the routines.
+
+A routine runs with nobody to ask. Anything that asks first in the window —
+writing or moving a file, running a command, changing a setting — is declined
+and written to the run's log, and so is opening an app, a folder or music. The
+answer says what it would have done. `vibe run` at a terminal asks you instead,
+unless you give it `--unattended`.
+
+Each run is one job for the spending limits. A routine's `--budget` replaces the
+per-job limit for that routine, and the day limit applies as always. While a
+game is running, a routine on the local model is skipped, and one on a cloud
+backend runs without a notification.
+
+Routines run while you are logged in. A run missed while the computer was off
+happens once at the next login.
+
+In the chat window, **☰ ▸ Routines** lists the routines and their recent runs.
+`/routine` and `/jobs` do what the commands do, and `/routine run <name>` starts
+a routine in the background.
+
 **And synapd does not have to be on this machine.**
 
 ```bash
@@ -410,6 +455,9 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/tokens`  | Show context usage with a visual bar              |
 | `/model`   | Show current backend and model info               |
 | `/host`    | Which synapd answers — a hostname, or `local`      |
+| `/spend`   | What paid backends cost today, and the limits     |
+| `/routine` | Tasks carried out on a schedule — add, run, on, off, rm |
+| `/jobs`    | The last runs, and what each one did              |
 | `/save`    | Summarize session to `.vibe/memory.md`            |
 | `/memory`  | Print current `.vibe/memory.md`                   |
 | `/exit`    | Quit                                              |

@@ -149,6 +149,21 @@ class VibeModel:
         # what an unattended run is, and what its per-job limit counts.
         self.job = ""
         self.fixed_job = ""
+        # A per-job limit for this model only (an unattended run's own budget),
+        # in place of the one in vibe.env. None = use vibe.env's.
+        self.job_cap = None
+        # Why the last turn ended early, if a spending limit ended it — so a
+        # caller that is not reading the text (an unattended run) can tell.
+        self.stop_reason = ""
+        # Tools that ask first HERE on top of _CONFIRM_TOOLS. An unattended run
+        # adds the ones that act on the live desktop — a launcher at 3 a.m. is
+        # a window nobody asked for, on a screen nobody is watching.
+        self.extra_confirm = set()
+        # The code-shaped retry below — a short reply in Agent mode is read as
+        # a stall and asked again for a fenced program. Right for "write me
+        # tetris"; an unattended run turns it off, because "Nothing new today."
+        # is a whole answer to a routine and must not become a Python file.
+        self.code_retry = True
 
         self._init_backend(verbose)
         self._reset_system()
@@ -225,7 +240,9 @@ class VibeModel:
         agreed to: the one gate on a write, failing open. Refusing does not
         wedge the agent either; the model is told the tool was declined and
         carries on. docs/THREAT-MODEL.md."""
-        if name not in self._CONFIRM_TOOLS or self.confirm_tool is None:
+        if self.confirm_tool is None or (
+                name not in self._CONFIRM_TOOLS
+                and name not in getattr(self, "extra_confirm", ())):
             return True
         try:
             return bool(self.confirm_tool(name, args))
@@ -432,7 +449,7 @@ class VibeModel:
             # money like any other request, so the limits and the ledger
             # apply to it the same.
             self.job = self.fixed_job or self.job or spend.new_job()
-            why = spend.over(self.job)
+            why = spend.over(self.job, self.job_cap)
             if why:
                 yield f"[summarization skipped: {why}]"
                 return
@@ -488,6 +505,7 @@ class VibeModel:
         self.active_mode = modes.resolve(self.mode, user_text)
         self._turn_tools = modes.tools_for(self.active_mode, TOOL_SCHEMAS)
         self.job = self.fixed_job or spend.new_job()
+        self.stop_reason = ""
 
         # The mode's instruction rides on the USER turn rather than the system
         # block, for the reason the tool reminder does: on a Mistral the system
@@ -540,8 +558,9 @@ class VibeModel:
             # the one that keeps going — checked only at the start, a turn
             # could run its whole budget of rounds past the limit.
             if providers.is_remote(cfg.BACKEND):
-                why = spend.over(self.job)
+                why = spend.over(self.job, self.job_cap)
                 if why:
+                    self.stop_reason = why
                     yield f"\n[stopped: {why}]\n"
                     self._messages.append({"role": "assistant",
                                            "content": f"[stopped: {why}]"})
@@ -759,7 +778,7 @@ class VibeModel:
                 # answer to a question about this machine — "I need to look."
                 # — was read as a stall and retried into a Python file the user
                 # never asked for. Measured 2 of 3 turns.
-                if (_autopush_remaining > 0 and _is_stall
+                if (_autopush_remaining > 0 and _is_stall and self.code_retry
                         and self.active_mode == modes.AGENT):
                     _autopush_remaining -= 1
                     # Signal to UI that we're retrying

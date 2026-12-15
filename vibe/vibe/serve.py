@@ -65,6 +65,7 @@ import fcntl
 import io
 import os
 import re
+import shlex
 import sys
 import threading
 import time
@@ -73,7 +74,7 @@ from pathlib import Path
 import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
-from vibe import provider_cli, providers, spend
+from vibe import provider_cli, providers, routine_cli, spend
 from vibe import productivity as P
 
 
@@ -415,7 +416,14 @@ class Server:
               "quant": companion_cli.verb_quant,
               "spend": provider_cli.verb_spend,
               "models": provider_cli.verb_models,
+              "routine": routine_cli.verb_routine_window,
+              "routines": routine_cli.verb_routine_window,
+              "jobs": routine_cli.verb_jobs,
               "persona": None}      # persona goes through set_persona, below
+    # ⚠ QUOTES MEAN SOMETHING ONLY HERE. `/routine add NAME "Mon 08:00" "…"`
+    # needs its quoted words kept together; `/todo add Bob's party` must keep
+    # its apostrophe — so only these split like a shell.
+    _SHELL_SPLIT = {"routine", "routines"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -457,8 +465,14 @@ class Server:
         self.wire.rec("U", text)
         buf = io.StringIO()
         try:
+            argv = rest.split()
+            if verb in self._SHELL_SPLIT:
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    pass
             with contextlib.redirect_stdout(buf):
-                fn(rest.split())
+                fn(argv)
         except Exception as e:                      # noqa: BLE001
             self.wire.rec("A", f"/{verb}: {e}")
             return True

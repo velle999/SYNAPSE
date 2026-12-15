@@ -102,7 +102,39 @@ pkgver=0.1.0
 #   cloud backend and /tokens measured against the wrong context; both fixed.
 #   tests/providers_test.py: 86 assertions, a fake provider and a fake claude,
 #   no network. All eight suites green.
-pkgrel=42
+# 43: TASKS WITH NOBODY THERE, AND ON A SCHEDULE. `vibe run "<task>"` answers
+#   one task in Agent mode and prints only the answer (chibi's memory and voice
+#   modules print from wherever they are imported, so stdout is stderr for the
+#   run). `vibe routine add NAME SCHEDULE "<task>"` keeps a routine in
+#   ~/.config/synui/ai/routines/<name>.json and writes its user timer,
+#   vibe-routine-<name>.timer, which starts the shipped vibe-routine@.service
+#   (vibe run --routine %i). The schedule is a systemd calendar, checked with
+#   systemd-analyze and refused if it holds a control character — a newline
+#   would be a second directive in the person's unit; the task never reaches a
+#   unit at all. `vibe jobs` reads the new ledger, ~/.local/share/vibe/jobs.db:
+#   every run, every tool it ran, every action it was refused, why it stopped.
+#   NOBODY TO ASK = NO. An unattended run declines every gated tool, logs it,
+#   and tells the model nobody could be asked; desktop_open and play_music are
+#   gated too there (a window or a song at 3 a.m. on an empty screen). With a
+#   person at the terminal, `vibe run` asks them. The decline is the seam the
+#   chat-app confirmations will use.
+#   One spending job per run: a routine's --budget replaces the per-job limit,
+#   the day limit always applies. A GAME: a run on the local model is skipped
+#   before any model is built, because synapd.socket would load the model back
+#   into the game's VRAM; a cloud run goes ahead without a toast.
+#   The answer is the LAST round's text, not the narration before each tool.
+#   llm.code_retry: Agent mode read any reply under 30 characters as a stall
+#   and demanded a fenced program — "Nothing new today." would have become a
+#   Python file. Off for unattended runs; the window keeps it.
+#   Window: ☰ ▸ Routines, /routine and /jobs (quoted arguments kept together,
+#   for these verbs only — `/todo add Bob's party` keeps its apostrophe);
+#   /routine run starts the routine's unit instead of running inside the
+#   engine, whose backend runner.run() would replace. Same in the REPL.
+#   tests/routines_test.py: 71 assertions — fake provider, fake systemctl and
+#   notify-send, the real systemd-analyze. Live: a Claude Code (Haiku) run read
+#   a folder through list_dir, had its write_file declined and logged, and its
+#   reported cost reached the ledger. All nine suites green.
+pkgrel=43
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -195,6 +227,12 @@ package() {
     # possible version of this feature. `vibe wake on` is the opt-in.
     install -Dm644 systemd/vibe-wake.service \
         "$pkgdir/usr/lib/systemd/user/vibe-wake.service"
+
+    # One run of a routine. ⛔ Never enabled either: `vibe routine add` writes
+    # each routine's timer into the person's own ~/.config/systemd/user, and
+    # the timer is what starts this.
+    install -Dm644 "systemd/vibe-routine@.service" \
+        "$pkgdir/usr/lib/systemd/user/vibe-routine@.service"
 
     # …and the hook that keeps a RUNNING listener on the installed code. It
     # only ever try-restarts, so it cannot start one (see the script).

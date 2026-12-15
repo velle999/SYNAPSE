@@ -360,9 +360,14 @@ def set_limit(which: str, value: str) -> str:
     return cfg.env_set(key, v)
 
 
-def over(job: str) -> str:
-    """Why the next paid request must not go, or "" if it may."""
-    job_cap, day_cap = limits()
+def over(job: str, job_cap: float | None = None) -> str:
+    """Why the next paid request must not go, or "" if it may.
+
+    `job_cap`, when given, replaces vibe.env's per-job limit for this check —
+    a routine's own budget. The day limit always applies: it is the one that
+    bounds everything, routines included."""
+    env_job, day_cap = limits()
+    job_cap = env_job if job_cap is None else job_cap
     if day_cap > 0:
         today, _ = day_total()
         if today >= day_cap:

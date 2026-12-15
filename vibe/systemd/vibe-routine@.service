@@ -1,0 +1,24 @@
+[Unit]
+# One run of a routine, started by its timer.
+#
+# ⛔ NOT ENABLED BY ANYTHING. Each routine's timer is written into
+# ~/.config/systemd/user by `vibe routine add`, from the routine's own file in
+# ~/.config/synui/ai/routines/. With no routines there is no timer, and this
+# never runs.
+Description=vibe routine %i
+Documentation=https://github.com/velle999/SYNAPSE/wiki/Vibe
+
+[Service]
+Type=oneshot
+# The routine's name only: the task, provider and budget are read from its
+# file at run time, so nothing a person typed ever becomes part of a unit.
+ExecStart=/usr/bin/vibe run --routine %i
+# Exit 3 is a spending limit reached — the run did what it was told to.
+SuccessExitStatus=3
+# Second place to the desktop: a routine is never in a hurry.
+Nice=10
+IOSchedulingClass=idle
+# ⚠ A backstop, not a budget. Each model request has its own timeout and a
+# turn stops after 25 tool rounds; this only ends a run that has hung on
+# something else, so the next one can start.
+TimeoutStartSec=1h
