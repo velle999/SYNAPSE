@@ -1,5 +1,8 @@
 /* syn-settings — the Security pane.
  *
+ * ⚠ TWO SWITCHES, AND THE SECOND IS NOT synguard's. AppArmor's row and its
+ * write live in apparmor.c; this file prints the pane and routes the key.
+ *
  * ⚠ IT OWNS ONE SWITCH AND NOTHING ELSE ABOUT synguard. The rules, the modes
  * and the AI's part are synguard's, in /etc/synguard; this pane reads the unit
  * and one file, and writes that file.
@@ -101,8 +104,8 @@ static int booted_without_gate(void)
 	return found;
 }
 
-static void unit_state(const char *unit, char *en, size_t en_cap,
-                       char *act, size_t act_cap)
+void security_unit_state(const char *unit, char *en, size_t en_cap,
+                         char *act, size_t act_cap)
 {
 	char out[128] = "";
 	char *is_en[]  = { (char *)"systemctl", (char *)"is-enabled", (char *)unit, NULL };
@@ -121,20 +124,18 @@ static void unit_state(const char *unit, char *en, size_t en_cap,
 	snprintf(act, act_cap, "%s", out[0] ? out : "-");
 }
 
-int pane_security(void)
+static void guard_rows(void)
 {
-	rec_header("kind\tkey\tvalue\tstate\tdetail\taction");
-
 	if (!have_cmd("synguard")) {
 		rec_row("switch\t%s\tunavailable\t-\t%s\t-",
 		        N_("Kernel enforcement"),
 		        N_("needs synguard, the intrusion monitor"));
-		return 0;
+		return;
 	}
 
 	char en[64] = "unknown", act[64] = "-";
 	if (have_cmd("systemctl"))
-		unit_state("synguard.service", en, sizeof en, act, sizeof act);
+		security_unit_state("synguard.service", en, sizeof en, act, sizeof act);
 
 	/* ⛔ A WHOLE SENTENCE PER BRANCH. The detail is drawn, and a clause
 	 * spliced into a %s would ship English inside every language. */
@@ -146,7 +147,7 @@ int pane_security(void)
 		        N_("synguard on this machine does not arm the kernel gate \xc2\xb7 it is older than 0.1.0-44, or its unit has been changed \xc2\xb7 its deny rules act only after the fact"));
 		rec_row("unit\tsynguard.service\t%s\t%s\t%s\t-",
 		        en, act, N_("the intrusion monitor"));
-		return 0;
+		return;
 	}
 	if (booted_without_gate())
 		detail = off
@@ -162,6 +163,13 @@ int pane_security(void)
 
 	rec_row("unit\tsynguard.service\t%s\t%s\t%s\t-",
 	        en, act, N_("the intrusion monitor"));
+}
+
+int pane_security(void)
+{
+	rec_header("kind\tkey\tvalue\tstate\tdetail\taction");
+	guard_rows();
+	apparmor_rows();
 	return 0;
 }
 
@@ -216,31 +224,36 @@ static int apply_as_root(const char *val)
 	return run_or_show(a);
 }
 
-/* `set kernel-enforce on|off` — the asking half. Returns -1 for a key that is
- * not this pane's, so set.c can go on looking. */
+/* `set kernel-enforce on|off` and `set apparmor on|off` — the asking half.
+ * Returns -1 for a key that is not this pane's, so set.c can go on looking. */
 int security_set(const char *key, const char *val)
 {
-	if (strcmp(key, "kernel-enforce")) return -1;
+	int aa = !strcmp(key, "apparmor");
+	if (!aa && strcmp(key, "kernel-enforce")) return -1;
 	if (!val || (strcmp(val, "on") && strcmp(val, "off")))
-		return refuse("kernel-enforce takes on or off");
-	if (!have_cmd("synguard"))
+		return refuse(aa ? "apparmor takes on or off"
+		                 : "kernel-enforce takes on or off");
+	if (!aa && !have_cmd("synguard"))
 		return refuse("synguard is not installed");
 
 	char *a[] = { (char *)"pkexec", (char *)self_exe(), (char *)"security",
-	              (char *)"kernel-enforce", (char *)val, (char *)"--as-root", NULL };
+	              (char *)key, (char *)val, (char *)"--as-root", NULL };
 	return run_or_show(a);
 }
 
-/* `security kernel-enforce on|off --as-root` — what pkexec runs. */
+/* `security kernel-enforce|apparmor on|off --as-root` — what pkexec runs. */
 int do_security(int argc, char **argv)
 {
 	int as_root = 0;
 	for (int i = 0; i < argc; i++) if (!strcmp(argv[i], "--as-root")) as_root = 1;
-	if (argc < 2 || strcmp(argv[0], "kernel-enforce"))
-		return refuse("security takes: kernel-enforce on|off --as-root");
+	int aa = argc >= 1 && !strcmp(argv[0], "apparmor");
+	if (argc < 2 || (!aa && strcmp(argv[0], "kernel-enforce")))
+		return refuse("security takes: kernel-enforce|apparmor on|off --as-root");
 	if (strcmp(argv[1], "on") && strcmp(argv[1], "off"))
-		return refuse("kernel-enforce takes on or off");
+		return refuse(aa ? "apparmor takes on or off"
+		                 : "kernel-enforce takes on or off");
 	if (!as_root)
-		return refuse("--as-root is what pkexec runs; use `set kernel-enforce` instead");
-	return apply_as_root(argv[1]);
+		return refuse(aa ? "--as-root is what pkexec runs; use `set apparmor` instead"
+		                 : "--as-root is what pkexec runs; use `set kernel-enforce` instead");
+	return aa ? apparmor_apply(argv[1]) : apply_as_root(argv[1]);
 }

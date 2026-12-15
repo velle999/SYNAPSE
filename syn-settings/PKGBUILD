@@ -538,7 +538,26 @@ pkgver=0.1.0
 #   "client address, if asked" box beside the PIN that Pair sends when it is
 #   filled. tests: 8 FAIL on 68 (the address was dropped, and five malformed
 #   ones were accepted), 438/438 on 69. One string, all thirteen catalogs.
-pkgrel=69
+# 70: A SECOND SECURITY SWITCH: AppArmor. Arch's kernels build it in and
+#   leave it out of the default LSM order, so on is `lsm=` with apparmor in it
+#   on the kernel command line, plus apparmor.service (and snapd.apparmor.service
+#   when snapd is installed); it takes effect at the next restart, and the row
+#   says which of configured and running is which. Snap needs it for full
+#   confinement. `set apparmor on|off` re-runs the binary under pkexec, like
+#   kernel-enforce. The list written is the RUNNING one with apparmor put just
+#   before bpf — synguard's gate is a BPF LSM, and an lsm= without bpf would
+#   boot with it gone — and an lsm= already present is edited in place. It
+#   edits where each loader's generator reads the command line: limine's
+#   KERNEL_CMDLINE in /etc/default/limine or else /etc/kernel/cmdline, then
+#   limine-update (never a limine-entry-tool.d drop-in: `+=` there skips
+#   /etc/kernel/cmdline and would leave a command line of only lsm=); GRUB's
+#   _DEFAULT, then grub-mkconfig; every systemd-boot entry's options line. The
+#   generator is checked before a file is touched, and a failed regeneration
+#   puts every file back. Refused with two loaders configured, or with SELinux
+#   or Smack running. 32 checks through fixture roots under --dry-run; the
+#   suite also passes under ASan+UBSan. Ten strings and the pane's blurb, all
+#   thirteen catalogs, 546/546.
+pkgrel=70
 pkgdesc="SynapseOS settings: displays and resolution, keyboard and language, date and time, network addresses and interfaces, Bluetooth, power and sleep, kernels, and where configuration lives"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
@@ -574,6 +593,9 @@ optdepends=('quickshell: the settings window (syn-settings gui)'
             # the units it ships. Without it the pane is one row saying so,
             # which is the honest answer on a machine that has no scanner.
             'syn-scan: the Malware Scanning pane'
+            # The Security pane's AppArmor switch needs the profiles and
+            # apparmor_parser; without them its row says so and offers nothing.
+            'apparmor: the AppArmor switch in the Security pane'
             'polkit: change settings without dropping to a root shell')
 
 # ── Where the source comes from, here and everywhere else ──────────────────

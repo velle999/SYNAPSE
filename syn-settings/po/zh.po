@@ -385,9 +385,9 @@ msgid ""
 msgstr "控制台键盘映射与 xkb 布局，这是两项独立设置，有时并不一致"
 
 msgid ""
-"the intrusion monitor, and whether the kernel refuses what its deny rules "
-"forbid"
-msgstr "入侵监控，以及内核是否拒绝其拒绝规则所禁止的操作"
+"the intrusion monitor, whether the kernel refuses what its deny rules "
+"forbid, and AppArmor"
+msgstr "入侵监控、内核是否拒绝其拒绝规则所禁止的操作，以及 AppArmor"
 
 msgid ""
 "the reader, which fingers are on file, and enrolling another — the lock "
@@ -1987,6 +1987,55 @@ msgid ""
 "another account with its own files and desktop — at the login screen, Tab "
 "moves to the name field"
 msgstr "另一个拥有自己文件和桌面的账户 — 在登录界面按 Tab 可切换到用户名栏"
+
+msgid "AppArmor"
+msgstr "AppArmor"
+
+msgid "this kernel was built without AppArmor"
+msgstr "此内核在构建时未包含 AppArmor"
+
+msgid ""
+"needs the apparmor package, which holds the profiles and the tools that load "
+"them"
+msgstr "需要 apparmor 软件包，其中包含配置文件以及加载它们的工具"
+
+msgid ""
+"programs that ship an AppArmor profile run confined by it, Snap apps among "
+"them · turning it off asks for an administrator and takes effect at the next "
+"restart"
+msgstr ""
+"自带 AppArmor 配置文件的程序会在其限制下运行，Snap 应用也在其中 · 关闭需要管"
+"理员，并在下次重启时生效"
+
+msgid "on from the next restart · this boot started without it"
+msgstr "下次重启后开启 · 本次启动未启用它"
+
+msgid ""
+"off from the next restart · until then it still confines the programs it has "
+"profiles for"
+msgstr "下次重启后关闭 · 在此之前，它仍会限制拥有配置文件的程序"
+
+msgid ""
+"Snap apps run with only part of their confinement · turning it on asks for "
+"an administrator, adds AppArmor to the kernel command line and takes effect "
+"at the next restart"
+msgstr ""
+"Snap 应用只能在部分限制下运行 · 开启需要管理员，会把 AppArmor 加入内核命令"
+"行，并在下次重启时生效"
+
+msgid ""
+"on for some boot entries and not others · turning it on adds it to every one"
+msgstr "部分启动项已开启，其他未开启 · 开启后会加入所有启动项"
+
+msgid ""
+"the kernel command line on this machine is not in a file Settings can "
+"change · add apparmor to lsm= in the bootloader's configuration"
+msgstr ""
+"本机的内核命令行不在「设置」可以修改的文件中 · 请在引导加载程序的配置中把 "
+"apparmor 加入 lsm="
+
+msgid "loads the AppArmor profiles at boot"
+msgstr "在启动时加载 AppArmor 配置文件"
 
 #~ msgid ""
 #~ "the sweep flagged these and nothing has looked at them · sudo syn-scan "

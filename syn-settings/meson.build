@@ -42,6 +42,7 @@ sources = files(
   'src/remote.c',
   'src/scan.c',
   'src/security.c',
+  'src/apparmor.c',
 )
 
 executable('syn-settings', sources,

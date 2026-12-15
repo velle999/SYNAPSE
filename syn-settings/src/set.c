@@ -426,8 +426,8 @@ int do_set(int argc, char **argv)
 		if (rc >= 0) return rc;
 	}
 
-	/* kernel-enforce: a root-owned file with no systemd tool in front of it,
-	 * so security.c asks pkexec, as boot.c and users.c do. */
+	/* kernel-enforce and apparmor: root-owned files with no systemd tool in
+	 * front of them, so security.c asks pkexec, as boot.c and users.c do. */
 	{
 		int rc = security_set(key, val);
 		if (rc >= 0) return rc;

@@ -136,6 +136,11 @@ kernel. Settings ▸ Security turns it off, by writing `off` to
 `/etc/synguard/bpf-enforce`; `synapse.bpf_enforce=0` on the kernel command line
 keeps the gate from loading for one boot.
 
+**AppArmor is available and off by default.** Settings ▸ Security turns it on
+from the next restart: `apparmor` goes into `lsm=` on the kernel command line,
+next to every security module already running (`bpf`, which the gate above
+needs, included), and `apparmor.service` loads the profiles at boot.
+
 ## What it defends, and what it does not
 
 [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) says, component by component,

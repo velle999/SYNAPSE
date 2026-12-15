@@ -374,8 +374,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"the intrusion monitor, and whether the kernel refuses what its deny rules "
-"forbid"
+"the intrusion monitor, whether the kernel refuses what its deny rules "
+"forbid, and AppArmor"
 msgstr ""
 
 msgid ""
@@ -513,6 +513,49 @@ msgstr ""
 
 msgid ""
 "no ggml backend library in /usr/lib · is a synapse-llama package installed?"
+msgstr ""
+
+msgid "AppArmor"
+msgstr ""
+
+msgid "this kernel was built without AppArmor"
+msgstr ""
+
+msgid ""
+"needs the apparmor package, which holds the profiles and the tools that load "
+"them"
+msgstr ""
+
+msgid ""
+"programs that ship an AppArmor profile run confined by it, Snap apps among "
+"them · turning it off asks for an administrator and takes effect at the next "
+"restart"
+msgstr ""
+
+msgid "on from the next restart · this boot started without it"
+msgstr ""
+
+msgid ""
+"off from the next restart · until then it still confines the programs it has "
+"profiles for"
+msgstr ""
+
+msgid ""
+"Snap apps run with only part of their confinement · turning it on asks for "
+"an administrator, adds AppArmor to the kernel command line and takes effect "
+"at the next restart"
+msgstr ""
+
+msgid ""
+"on for some boot entries and not others · turning it on adds it to every one"
+msgstr ""
+
+msgid ""
+"the kernel command line on this machine is not in a file Settings can "
+"change · add apparmor to lsm= in the bootloader's configuration"
+msgstr ""
+
+msgid "loads the AppArmor profiles at boot"
 msgstr ""
 
 msgid "Web Browser"

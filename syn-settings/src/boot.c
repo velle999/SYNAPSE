@@ -80,6 +80,13 @@ static const char *boot_root(void)
 	return (r && *r) ? r : "";
 }
 
+/* The same prefix for apparmor.c, which reads /etc/default/limine and the
+ * other command line sources from the fixture root the suite builds. */
+const char *syn_boot_root(void)
+{
+	return boot_root();
+}
+
 /* Find every bootloader with a config actually present.
  *
  * Deliberately plural. A machine can carry more than one — an install that
@@ -995,6 +1002,13 @@ static void grub_widen_step(const char *conf)
 		                "not see its own boot entries otherwise\n", conf);
 	else if (why_not)
 		fprintf(stderr, "syn-settings: left %s root-only: %s\n", conf, why_not);
+}
+
+/* For apparmor.c, which also runs grub-mkconfig as root and leaves the same
+ * 0600 file behind. */
+void syn_boot_grub_widen(const char *conf)
+{
+	grub_widen_step(conf);
 }
 
 /* This binary's own path, for the actions it re-runs under pkexec. Defined

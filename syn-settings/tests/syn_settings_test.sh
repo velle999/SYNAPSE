@@ -3110,7 +3110,8 @@ secrec() {  # $1 override file, $2 cmdline file, [$3 the unit's ExecStart]
         SYN_SETTINGS_GUARD_EXECSTART="${3:-/usr/bin/synguard --foreground --bpf-enforce}" \
         "$BIN" --rec security
 }
-secswitch() { awk -F'\t' '$1 == "switch" { print $3 "|" $6 }' <<<"$1"; }
+# The Kernel enforcement row only — the pane has a second switch now.
+secswitch() { awk -F'\t' '$1 == "switch" && $2 == "Kernel enforcement" { print $3 "|" $6 }' <<<"$1"; }
 
 r=$(secrec "$SECDIR/none" "$SECDIR/cmdline")
 [ "$(secswitch "$r")" = "on|toggle:kernel-enforce" ] \
@@ -3183,6 +3184,227 @@ rc=0; "$BIN" --dry-run security kernel-enforce off >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && ok "the root verb refuses to run without --as-root" \
                 || bad "security kernel-enforce ran without --as-root (rc=$rc)"
 rm -rf "$SECDIR"
+
+# ── Security: the AppArmor switch ───────────────────────────────────────────
+#
+# On is lsm= with apparmor in it on the kernel command line, written where the
+# bootloader's generator reads it, then the entries regenerated. Every input is
+# a seam: the running LSM list, /sys/module/apparmor, /proc/cmdline, and a
+# fixture root (SYN_SETTINGS_BOOT_ROOT) holding the ESP and /etc. Nothing below
+# writes — the root half is only ever run with --dry-run, which prints each
+# line it would write.
+AADIR=$(mktemp -d)
+mkdir -p "$AADIR/bin" "$AADIR/nolimupd" "$AADIR/empty" "$AADIR/mod"
+for t in apparmor_parser limine-update grub-mkconfig; do
+    printf '#!/bin/sh\nexit 0\n' > "$AADIR/bin/$t"; chmod +x "$AADIR/bin/$t"
+done
+cp "$AADIR/bin/apparmor_parser" "$AADIR/nolimupd/"
+printf 'capability,landlock,lockdown,yama,bpf' > "$AADIR/lsm-off"
+printf 'capability,landlock,lockdown,yama,apparmor,bpf' > "$AADIR/lsm-on"
+printf 'capability,selinux,bpf' > "$AADIR/lsm-selinux"
+printf 'root=/dev/sda1 rw\n' > "$AADIR/proc-plain"
+printf 'root=/dev/sda1 rw lsm=landlock,apparmor,bpf\n' > "$AADIR/proc-lsm"
+
+aafx() {  # a fresh fixture root: $1 its name, $2 limine|grub|sdb|both
+    local r="$AADIR/$1"
+    rm -rf "$r"; mkdir -p "$r/boot" "$r/etc/default" "$r/etc/kernel"
+    case $2 in
+        limine) : > "$r/boot/limine.conf" ;;
+        grub)   mkdir -p "$r/boot/grub"; : > "$r/boot/grub/grub.cfg" ;;
+        sdb)    mkdir -p "$r/boot/loader/entries" ;;
+        both)   : > "$r/boot/limine.conf"; mkdir -p "$r/boot/grub"; : > "$r/boot/grub/grub.cfg" ;;
+    esac
+    echo "$r"
+}
+aarun() {  # $1 root, $2 running LSM list; the rest is syn-settings' argv
+    local root=$1 lsm=$2; shift 2
+    PATH="${AAPATH:-$AADIR/bin:$PATH}" SYN_SETTINGS_BOOT_ROOT="$root" \
+        SYN_SETTINGS_LSM="$lsm" SYN_SETTINGS_APPARMOR_MODULE="${AAMOD:-$AADIR/mod}" \
+        SYN_SETTINGS_CMDLINE="${AAPROC:-$AADIR/proc-plain}" "$BIN" "$@" 2>&1
+}
+aaswitch() { awk -F'\t' '$1 == "switch" && $2 == "AppArmor" { print $3 "|" $6 }' <<<"$1"; }
+aadetail() { awk -F'\t' '$1 == "switch" && $2 == "AppArmor" { print $5 }' <<<"$1"; }
+
+# limine reading /etc/kernel/cmdline — this desktop's shape.
+r=$(aafx kc limine)
+printf 'root=/dev/sda1 rw quiet\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-off" --rec security)
+[ "$(aaswitch "$out")" = "off|toggle:apparmor" ] \
+    && ok "no lsm= on the command line: AppArmor reads off, and offers the switch" \
+    || bad "the plain limine fixture gave [$(aaswitch "$out")]"
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+# ⛔ bpf IS KEPT, and the list is the running one — synguard's gate is bpf.
+grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 rw quiet lsm=landlock,lockdown,yama,apparmor,bpf" <<<"$out" \
+    && ok "on appends the RUNNING list with apparmor before bpf, capability left out" \
+    || bad "on, /etc/kernel/cmdline: [$out]"
+grep -qxF "would run: limine-update" <<<"$out" \
+    && ok "on regenerates limine's entries" || bad "limine-update was not run: [$out]"
+grep -qxF "would run: systemctl enable apparmor.service" <<<"$out" \
+    && ok "on enables apparmor.service" || bad "apparmor.service was not enabled: [$out]"
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor off --as-root)
+grep -q '^would write' <<<"$out" \
+    && bad "off rewrote a command line that has no apparmor: [$out]" \
+    || ok "off with nothing to remove writes nothing"
+grep -qxF "would run: systemctl disable apparmor.service" <<<"$out" \
+    && ok "off disables apparmor.service" || bad "off did not disable the unit: [$out]"
+
+# An lsm= already there is edited in place — never a second one.
+printf 'root=/dev/sda1 lsm=landlock,yama,bpf acpi_osi="Windows 2015" rw\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 lsm=landlock,yama,apparmor,bpf acpi_osi=\"Windows 2015\" rw" <<<"$out" \
+    && ok "an existing lsm= gets apparmor in place, and a quoted parameter with a blank survives" \
+    || bad "in-place edit: [$out]"
+printf 'root=/dev/sda1 lsm=landlock,yama,apparmor,bpf rw\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-on" --rec security)
+[ "$(aaswitch "$out")" = "on|toggle:apparmor" ] \
+    && ok "apparmor in lsm= and running: on" || bad "configured and running gave [$(aaswitch "$out")]"
+case $(aadetail "$(aarun "$r" "$AADIR/lsm-off" --rec security)") in
+    "on from the next restart"*) ok "configured but not running says it starts at the next restart" ;;
+    *) bad "configured, not running: [$(aadetail "$(aarun "$r" "$AADIR/lsm-off" --rec security)")]" ;;
+esac
+out=$(aarun "$r" "$AADIR/lsm-on" --dry-run security apparmor off --as-root)
+grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 lsm=landlock,yama,bpf rw" <<<"$out" \
+    && ok "off takes apparmor out of the list and leaves the rest" \
+    || bad "off, in place: [$out]"
+printf 'root=/dev/sda1 lsm=apparmor rw\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-on" --dry-run security apparmor off --as-root)
+grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 rw" <<<"$out" \
+    && ok "an lsm= left empty goes, with its blank" || bad "emptied lsm=: [$out]"
+
+# The kernel's own default already has apparmor (no lsm= this boot): on is
+# already so, and off has to write a list without it.
+printf 'root=/dev/sda1 rw\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-on" --rec security)
+[ "$(aaswitch "$out")" = "on|toggle:apparmor" ] \
+    && ok "a kernel whose default list has apparmor reads on with no lsm=" \
+    || bad "default-on kernel gave [$(aaswitch "$out")]"
+out=$(aarun "$r" "$AADIR/lsm-on" --dry-run security apparmor off --as-root)
+grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 rw lsm=landlock,lockdown,yama,bpf" <<<"$out" \
+    && ok "off on such a kernel writes the running list without apparmor" \
+    || bad "off on a default-on kernel: [$out]"
+AAPROC="$AADIR/proc-lsm" out=$(AAPROC="$AADIR/proc-lsm" aarun "$r" "$AADIR/lsm-on" --rec security)
+[ "$(aaswitch "$out")" = "off|toggle:apparmor" ] \
+    && ok "running only because THIS boot's lsm= said so: the files say off" \
+    || bad "running via this boot's lsm=: [$(aaswitch "$out")]"
+
+# /etc/default/limine, the way syn-install writes it, wins over
+# /etc/kernel/cmdline; an empty key is not a command line.
+r=$(aafx dl limine)
+printf 'root=/dev/sda1 rw\n' > "$r/etc/kernel/cmdline"
+cat > "$r/etc/default/limine" <<'LIM'
+# Written by syn-install.
+KERNEL_CMDLINE[default]="root=/dev/sda1 rw nvidia_drm.modeset=1"
+KERNEL_CMDLINE[fallback]=
+ESP_PATH="/boot"
+LIM
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+grep -qxF "would write $r/etc/default/limine: KERNEL_CMDLINE[default]=\"root=/dev/sda1 rw nvidia_drm.modeset=1 lsm=landlock,lockdown,yama,apparmor,bpf\"" <<<"$out" \
+    && ok "/etc/default/limine: the list goes inside the quotes" \
+    || bad "/etc/default/limine: [$out]"
+grep -q "etc/kernel/cmdline\|KERNEL_CMDLINE\[fallback\]" <<<"$out" \
+    && bad "on touched /etc/kernel/cmdline or the empty fallback key: [$out]" \
+    || ok "/etc/kernel/cmdline and an empty key are left alone when /etc/default/limine has the command line"
+cat > "$r/etc/default/limine" <<'LIM'
+KERNEL_CMDLINE[default]+=root=/dev/sda1 rw
+KERNEL_CMDLINE[default]+=quiet
+LIM
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+[ "$(grep -c '^would write' <<<"$out")" = 1 ] \
+    && grep -qxF "would write $r/etc/default/limine: KERNEL_CMDLINE[default]+=quiet lsm=landlock,lockdown,yama,apparmor,bpf" <<<"$out" \
+    && ok "+= lines: one lsm=, on the last line of the key" \
+    || bad "+= lines: [$out]"
+cat > "$r/etc/default/limine" <<'LIM'
+KERNEL_CMDLINE[default]="root=/dev/sda1 rw lsm=landlock,apparmor,bpf"
+KERNEL_CMDLINE[linux-lts]="root=/dev/sda1 rw"
+LIM
+out=$(aarun "$r" "$AADIR/lsm-on" --rec security)
+[ "$(aaswitch "$out")" = "off|toggle:apparmor" ] \
+    && case $(aadetail "$out") in "on for some boot entries"*) true ;; *) false ;; esac \
+    && ok "apparmor on one kernel's command line and not another's reads as partly on" \
+    || bad "partial: [$(aaswitch "$out") $(aadetail "$out")]"
+
+# limine with no generator: refused BEFORE anything is written.
+r=$(aafx nogen limine)
+printf 'root=/dev/sda1 rw\n' > "$r/etc/kernel/cmdline"
+rc=0; out=$(AAPATH="$AADIR/nolimupd" aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root) || rc=$?
+[ "$rc" = 2 ] && ! grep -q '^would write' <<<"$out" \
+    && ok "no limine-update: refused, and nothing would be written" \
+    || bad "no limine-update (rc=$rc): [$out]"
+# …and with no file to edit at all, the switch is not offered.
+rm "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-off" --rec security)
+[ "$(aaswitch "$out")" = "off|-" ] \
+    && ok "limine reading /proc/cmdline: no switch to flip" \
+    || bad "no command line file gave [$(aaswitch "$out")]"
+rc=0; aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root >/dev/null || rc=$?
+[ "$rc" = 2 ] && ok "…and the root half refuses" || bad "no command line file: rc=$rc"
+
+# GRUB: _DEFAULT gets it, _LINUX is left, grub-mkconfig regenerates.
+r=$(aafx grub grub)
+cat > "$r/etc/default/grub" <<'GRB'
+GRUB_DEFAULT=0
+GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet"
+GRUB_CMDLINE_LINUX="cryptdevice=UUID=x:root"
+GRB
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+grep -qxF "would write $r/etc/default/grub: GRUB_CMDLINE_LINUX_DEFAULT=\"loglevel=3 quiet lsm=landlock,lockdown,yama,apparmor,bpf\"" <<<"$out" \
+    && [ "$(grep -c '^would write' <<<"$out")" = 1 ] \
+    && grep -qxF "would run: grub-mkconfig -o $r/boot/grub/grub.cfg" <<<"$out" \
+    && ok "GRUB: _DEFAULT gets the list, _LINUX does not, grub-mkconfig regenerates" \
+    || bad "GRUB: [$out]"
+printf 'GRUB_CMDLINE_LINUX_DEFAULT=quiet\n' > "$r/etc/default/grub"
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+grep -qxF "would write $r/etc/default/grub: GRUB_CMDLINE_LINUX_DEFAULT=\"quiet lsm=landlock,lockdown,yama,apparmor,bpf\"" <<<"$out" \
+    && ok "an unquoted GRUB value is quoted once it has a blank in it" \
+    || bad "unquoted GRUB: [$out]"
+
+# systemd-boot: every entry's options line, and /etc/kernel/cmdline.
+r=$(aafx sdb sdb)
+printf 'title SynapseOS\nlinux /vmlinuz-linux\noptions root=/dev/sda1 rw\n' > "$r/boot/loader/entries/synapseos.conf"
+printf 'title Fallback\nlinux /vmlinuz-linux\noptions  root=/dev/sda1 rw\n' > "$r/boot/loader/entries/synapseos-fallback.conf"
+printf 'root=/dev/sda1 rw\n' > "$r/etc/kernel/cmdline"
+out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root)
+grep -qxF "would write $r/boot/loader/entries/synapseos.conf: options root=/dev/sda1 rw lsm=landlock,lockdown,yama,apparmor,bpf" <<<"$out" \
+    && grep -qxF "would write $r/boot/loader/entries/synapseos-fallback.conf: options  root=/dev/sda1 rw lsm=landlock,lockdown,yama,apparmor,bpf" <<<"$out" \
+    && grep -qxF "would write $r/etc/kernel/cmdline: root=/dev/sda1 rw lsm=landlock,lockdown,yama,apparmor,bpf" <<<"$out" \
+    && ! grep -q 'would run: limine-update\|grub-mkconfig' <<<"$out" \
+    && ok "systemd-boot: every entry and /etc/kernel/cmdline, nothing to regenerate" \
+    || bad "systemd-boot: [$out]"
+
+# The refusals.
+r=$(aafx two both)
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet"\n' > "$r/etc/default/grub"
+rc=0; out=$(aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root) || rc=$?
+[ "$rc" = 2 ] && ! grep -q '^would' <<<"$out" \
+    && ok "two bootloaders configured: refused, nothing done" || bad "two bootloaders (rc=$rc): [$out]"
+r=$(aafx se limine)
+printf 'root=/dev/sda1 rw\n' > "$r/etc/kernel/cmdline"
+rc=0; aarun "$r" "$AADIR/lsm-selinux" --dry-run security apparmor on --as-root >/dev/null || rc=$?
+[ "$rc" = 2 ] && ok "SELinux running: on is refused" || bad "SELinux running: rc=$rc"
+out=$(AAPATH="$AADIR/empty" aarun "$r" "$AADIR/lsm-off" --rec security)
+case $(aaswitch "$out") in
+    "unavailable|-") ok "no apparmor package: one unavailable row" ;;
+    *) bad "no apparmor_parser: [$(aaswitch "$out")]" ;;
+esac
+rc=0; AAPATH="$AADIR/empty" aarun "$r" "$AADIR/lsm-off" --dry-run security apparmor on --as-root >/dev/null || rc=$?
+[ "$rc" = 2 ] && ok "…and on is refused without it" || bad "on without apparmor_parser: rc=$rc"
+out=$(AAMOD="$AADIR/no-such-module" aarun "$r" "$AADIR/lsm-off" --rec security)
+case $(aadetail "$out") in
+    "this kernel was built without AppArmor") ok "a kernel without AppArmor says so" ;;
+    *) bad "no /sys/module/apparmor: [$(aadetail "$out")]" ;;
+esac
+
+out=$(PATH="$AADIR/bin:$PATH" "$BIN" --dry-run set apparmor on 2>&1)
+case $out in
+    "would run: pkexec "*" security apparmor on --as-root") ok "set apparmor on asks pkexec" ;;
+    *) bad "set apparmor on ran: [$out]" ;;
+esac
+rc=0; "$BIN" --dry-run set apparmor maybe >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && ok "apparmor refuses anything but on or off" || bad "apparmor accepted 'maybe' (rc=$rc)"
+rc=0; "$BIN" --dry-run security apparmor on >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && ok "the AppArmor root verb refuses to run without --as-root" \
+                || bad "security apparmor ran without --as-root (rc=$rc)"
+rm -rf "$AADIR"
 
 if [ "$fails" -gt 0 ]; then
     printf '\n%d test(s) failed\n' "$fails"

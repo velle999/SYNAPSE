@@ -184,6 +184,12 @@ int syn_boot_detect(struct syn_boot *out, size_t max);
 
 const char *syn_boot_name(enum syn_bl kind);
 
+/* SYN_SETTINGS_BOOT_ROOT, the suite's fixture root; "" on a real system. */
+const char *syn_boot_root(void);
+
+/* After grub-mkconfig as root: make grub.cfg readable, as `boot` does. */
+void syn_boot_grub_widen(const char *conf);
+
 /* Would this bootloader boot the kernel from `pkg`? `release` may be "". */
 int syn_boot_has_entry(const struct syn_boot *bl, const char *pkg,
                        const char *release);
@@ -252,6 +258,14 @@ int pane_users(void);
 int pane_security(void);
 int security_set(const char *key, const char *val);
 int do_security(int argc, char **argv);
+/* One unit's is-enabled and is-active, "not installed" when systemd has no
+ * such unit. Shared by both of the Security pane's switches. */
+void security_unit_state(const char *unit, char *en, size_t en_cap,
+                         char *act, size_t act_cap);
+/* The AppArmor switch (apparmor.c): its rows, and the root half of
+ * `set apparmor on|off`. */
+void apparmor_rows(void);
+int apparmor_apply(const char *val);
 int do_user(int argc, char **argv);
 int users_set(const char *key, const char *val);
 

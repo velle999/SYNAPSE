@@ -15,7 +15,8 @@ syn-settings gui network     # open it on one pane
 ```
 
 Panes: `display`, `region`, `time`, `network`, `bluetooth`, `power`, `apps`,
-`kernel`, `ai`, `assistant`, `fprint`, `speech`, `remote`, `scan`, `system`.
+`kernel`, `ai`, `assistant`, `fprint`, `speech`, `remote`, `scan`, `security`,
+`users`, `system`.
 
 ## Reading the same answers from a script
 
@@ -75,6 +76,20 @@ cannot; that row reads *needs root*.
 `clamav-clamonacc.service` is listed with no switch. SynapseOS masks it —
 `synguard` already watches every `open()` in the kernel.
 
+## Security
+
+```bash
+syn-settings --rec security
+syn-settings set kernel-enforce off   # synguard's deny rules act after the fact
+syn-settings set apparmor on          # AppArmor, from the next restart
+```
+
+AppArmor is off by default. On adds `apparmor` to `lsm=` in the file the
+bootloader builds its entries from — limine, GRUB or systemd-boot — keeping
+every security module the kernel already runs, rebuilds the entries, and
+enables `apparmor.service`. Snap apps need it for full confinement. Both
+switches ask for an administrator.
+
 The `apps` pane reports which file made each decision, because a deliberate
 choice and a fallback look identical everywhere else — that is the difference
 between "nothing is set" and "something set it and you did not".
@@ -84,6 +99,6 @@ between "nothing is set" and "something set it and you did not".
 `systemd` for `localectl`, `timedatectl` and `systemctl`; `networkmanager`
 for the network pane; `bluez-utils` for Bluetooth; `wlr-randr` and `synctl`
 for displays; `synpkg` and `pacman` for kernels; `fprintd` for fingerprints; `syn-scan`
-for the malware pane.
+for the malware pane; `apparmor` for the AppArmor switch.
 Each pane says what is missing rather than showing an empty box, and changes
 that need authorisation go through polkit instead of asking for a root shell.
