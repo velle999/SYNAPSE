@@ -1,4 +1,5 @@
-# Restart a running hands-free listener onto the code that was just installed.
+# Restart a running hands-free listener, and a running chat-app listener,
+# onto the code that was just installed.
 #
 # `vibe wake run` imports vibe and the synapse-voice engine once, at start, and
 # runs for the whole session. Without this, an upgrade of either package leaves
@@ -15,6 +16,6 @@ Target = vibe
 Target = synapse-voice
 
 [Action]
-Description = Restarting the assistant's listener onto the new code...
+Description = Restarting the assistant's listeners onto the new code...
 When = PostTransaction
 Exec = /usr/share/libalpm/scripts/vibe-wake-restart

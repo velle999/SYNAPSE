@@ -125,7 +125,8 @@ ROUTINE_USAGE = """usage: vibe routine                       list them, with the
 
 SCHEDULE is a systemd calendar: daily, hourly, 07:30, 'Mon..Fri 08:00',
 '*:0/30' (every half hour), 'Sun 21:00'. Routines run in Agent mode with
-nobody to ask: anything that would ask first is declined and logged.
+nobody at the desk: anything that would ask first is asked over the chat app
+(`vibe channel`), or declined and logged when there is none.
 --agent has a member of the crew do it, with its own settings."""
 
 
@@ -287,6 +288,7 @@ def _jobs_show(prefix: str) -> int:
         return 1
     print(f"job {j['id']}  {jobs.state(j)}"
           + (f"  (routine {j['routine']})" if j["routine"] else "")
+          + ("  (from the chat app)" if j["origin"] == "chat" else "")
           + (f"  (crew {j['agent']})" if j["agent"] else ""))
     if j["parent"]:
         up = jobs.get(j["parent"])
@@ -334,7 +336,8 @@ def verb_jobs(argv: list[str]) -> int:
         print("no runs yet — `vibe run \"<task>\"`, or a routine")
         return 0
     for j in rows:
-        who = j["routine"] or (f"crew {j['agent']}" if j["agent"] else "-")
+        who = j["routine"] or (f"crew {j['agent']}" if j["agent"]
+                               else "chat" if j["origin"] == "chat" else "-")
         task = j["task"].replace("\n", " ")
         if len(task) > 48:
             task = task[:47] + "…"

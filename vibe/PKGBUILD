@@ -170,7 +170,34 @@ pkgver=0.1.0
 #   tests/crew_test.py: 83 assertions, two fake providers, no network.
 #   Live: Claude Code (Haiku) dispatched a researcher, which listed a folder in
 #   Plan and answered; its cost sat under the run's. All ten suites green.
-pkgrel=44
+# 45: TASKS FROM THE PHONE, AND THE QUESTIONS GO THERE. `vibe channel add
+#   telegram` takes a bot token from @BotFather (keyring, else a 0600 file),
+#   checks it with getMe, enables vibe-channel.service and prints a one-time
+#   code (10 minutes, 5 tries, kept only as a hash); `/pair <code>` from the
+#   phone makes that account an owner. The listener (`vibe channel serve`,
+#   vibe/channeld.py) long-polls Telegram — no port, no webhook — and acts for
+#   owners in private chats only: a stranger or a group gets nothing, and a
+#   message that arrives more than 10 minutes after it was sent is not run. A
+#   task becomes `vibe channel job <id>` in a transient user unit
+#   (vibe-chat-<id>.service), so restarting the listener does not kill it; it
+#   carries the chat's last six tasks (/new or six idle hours end that) and
+#   sends its own answer as a reply. /status /jobs /job /stop /new /routines
+#   /run /crew, `@member task` for the crew, three tasks at once.
+#   ASKED, NOT DECLINED. An unattended run — a chat task, a routine, `vibe run
+#   --unattended` — asks over the chat app before every gated tool: the tool
+#   and its command, or the file and its start, with Allow and Decline (a
+#   written yes/no works too); no answer in --wait minutes (10) is a no. With no
+#   chat app paired, or its listener down, it declines as in 43, and the model
+#   is told which kind of no it was (runner.Why). A routine's result goes to
+#   the chat (--reports all|failures|none).
+#   SIGTERM (/stop, `systemctl --user stop`) ends a run as `stopped` with what
+#   it had, not as a `running` row whose process is gone. jobs.db gains
+#   `origin` (ALTER for a 44 db). 74-vibe-wake-restart.hook try-restarts
+#   vibe-channel.service too. tests/channel_test.py: 105 assertions against a
+#   fake Telegram and a fake provider, one task end to end in its own process.
+#   All eleven suites green. Not yet run against Telegram itself: the build
+#   box has no bot.
+pkgrel=45
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -269,6 +296,11 @@ package() {
     # the timer is what starts this.
     install -Dm644 "systemd/vibe-routine@.service" \
         "$pkgdir/usr/lib/systemd/user/vibe-routine@.service"
+
+    # The chat app's listener. ⛔ Never enabled by the package either:
+    # `vibe channel add telegram` enables it once a bot token is stored.
+    install -Dm644 systemd/vibe-channel.service \
+        "$pkgdir/usr/lib/systemd/user/vibe-channel.service"
 
     # …and the hook that keeps a RUNNING listener on the installed code. It
     # only ever try-restarts, so it cannot start one (see the script).

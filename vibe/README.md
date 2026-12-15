@@ -247,11 +247,12 @@ Each routine is kept in `~/.config/synui/ai/routines/<name>.json` and started
 by a user timer, `vibe-routine-<name>.timer`; when it finishes, a notification
 shows the answer. `vibe routine sync` rebuilds every timer from the routines.
 
-A routine runs with nobody to ask. Anything that asks first in the window —
-writing or moving a file, running a command, changing a setting — is declined
-and written to the run's log, and so is opening an app, a folder or music. The
-answer says what it would have done. `vibe run` at a terminal asks you instead,
-unless you give it `--unattended`.
+A routine runs with nobody at the desk. Anything that asks first in the window —
+writing or moving a file, running a command, changing a setting, and here also
+opening an app, a folder or music — is asked over the chat app when one is
+paired (below). With no chat app, or no answer in time, it is declined and
+written to the run's log, and the answer says what it would have done. `vibe
+run` at a terminal asks you instead, unless you give it `--unattended`.
 
 Each run is one job for the spending limits. A routine's `--budget` replaces the
 per-job limit for that routine, and the day limit applies as always. While a
@@ -292,8 +293,9 @@ happen, under its name.
 
 A member does no more than the conversation could. It works in its own mode or
 the conversation's, whichever does less: a coder sent from a Plan turn reads
-and plans. Anything that asks first in the window asks you, naming the member,
-and in a routine it is declined as usual. A member cannot hand work on.
+and plans. Anything that asks first in the window asks you, naming the member;
+in a routine it is asked over the chat app like the routine's own. A member
+cannot hand work on.
 
 What a member spends counts toward the job that sent it, so the per-job limit
 covers the whole crew. A member's `--budget` is a smaller limit on its own
@@ -303,6 +305,60 @@ running, a member on the local model is not started.
 
 In the chat window, **☰ ▸ Crew** lists the crew and the presets, and `/crew`
 does what the command does.
+
+**It takes tasks from your phone, and asks you there.**
+
+```bash
+vibe channel add telegram     # the bot's token from @BotFather; prints a pairing code
+vibe channel                  # the bot, who is paired, whether the listener is running
+vibe channel pair             # a new code, to pair another account
+vibe channel set --reports failures --wait 15
+vibe channel test             # a message to every paired account
+vibe channel unpair           # forget the paired accounts
+vibe channel rm               # forget the bot and its token, and stop the listener
+```
+
+Make a bot in Telegram with @BotFather (`/newbot`) and give its token to `vibe
+channel add telegram`. It checks the token with Telegram, keeps it in the
+keyring (or in `~/.config/synui/ai/telegram.key`, mode 0600, where there is no
+keyring), starts `vibe-channel.service`, and prints a code. Within 10 minutes,
+send `/pair <code>` to the bot from your phone, or open the link it prints. The
+account that sends the code becomes an owner. The bot answers its owners in a
+private chat and nobody else, and ignores group chats.
+
+Send the bot a task in plain words; the answer comes back as a reply. Each task
+is a job of its own (`vibe jobs` lists it as `chat`), in Agent mode, under the
+same spending limits. A task carries on from the last six in the chat; `/new`
+starts afresh, and so do six hours without a message. `@researcher <task>`
+gives a task to a member of the crew. At most three tasks run at once. A
+message that reaches the computer more than 10 minutes after it was sent —
+while the computer was off or asleep — is not run, and the bot says so.
+
+When nobody is at the desk, anything that asks first in the window asks in the
+chat: for a task from the phone, a routine, and `vibe run --unattended`. The
+question names the tool and shows the command, or the file and the start of its
+contents, with **Allow** and **Decline**; writing `yes` or `no` answers it too.
+No answer within 10 minutes (`--wait`) is a no. With no chat app paired, or its
+listener not running, the action is declined and logged.
+
+A routine's result is sent to the chat when it ends: every result (the
+default), only the ones that did not finish (`--reports failures`), or none.
+
+| In the chat | |
+|---|---|
+| `/status` | what is running, open questions, and today's spend |
+| `/jobs`, `/job ID` | the last runs; one run in full |
+| `/stop`, `/stop ID` | stop the tasks and routines that are running |
+| `/new` | start a fresh conversation |
+| `/routines`, `/run NAME` | the routines; run one now |
+| `/crew` | the crew |
+
+The listener runs while you are logged in. Telegram's servers carry every
+message, including the commands and file contents a question shows.
+
+In the chat window, **☰ ▸ Chat app** shows the setup, connects a bot
+(`/channel add telegram <token>`) and makes a pairing code; `/channel` does
+what the command does.
 
 **And synapd does not have to be on this machine.**
 
@@ -498,6 +554,7 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/routine` | Tasks carried out on a schedule — add, run, on, off, rm |
 | `/jobs`    | The last runs, and what each one did              |
 | `/crew`    | Members the assistant can hand work to — add, set, show, rm |
+| `/channel` | The chat app — add telegram, pair, set, test      |
 | `/save`    | Summarize session to `.vibe/memory.md`            |
 | `/memory`  | Print current `.vibe/memory.md`                   |
 | `/exit`    | Quit                                              |

@@ -76,8 +76,10 @@ rc=$?
 calls=$(grep -v '^list-units' "$stub/log")
 [ $rc -eq 0 ] && ok "script exits 0" || bad "script exited $rc"
 [ "$calls" = "--user -M alice@ try-restart vibe-wake.service
---user -M bob@ try-restart vibe-wake.service" ] \
-    && ok "try-restarts the listener in every running user manager" \
+--user -M alice@ try-restart vibe-channel.service
+--user -M bob@ try-restart vibe-wake.service
+--user -M bob@ try-restart vibe-channel.service" ] \
+    && ok "try-restarts both listeners in every running user manager" \
     || bad "calls were: $calls"
 echo "$calls" | grep -Eq '(^| )(start|restart|enable|reload-or-restart) ' \
     && bad "script can START the listener: $calls" \
@@ -96,6 +98,30 @@ if command -v shellcheck >/dev/null 2>&1; then
     sc=$(shellcheck -s sh "$script" 2>&1)
     [ -z "$sc" ] && ok "script passes shellcheck" || bad "shellcheck: $sc"
 fi
+
+# ── the chat app's listener: shipped, packaged, and started by nothing else
+#
+# ⛔ A unit file the tarball leaves out builds a package that is missing it,
+# cleanly — the .desktop/icon lesson. And only `vibe channel add` may enable it.
+echo "vibe chat-app listener"
+unit="$HERE/systemd/vibe-channel.service"
+grep -q 'systemd/vibe-channel.service' "$HERE/mktarball.sh" \
+    && [ "$(grep -c 'vibe-channel.service' "$HERE/mktarball.sh")" -ge 2 ] \
+    && ok "mktarball lists and copies vibe-channel.service" \
+    || bad "mktarball does not ship vibe-channel.service"
+grep -q '"\$pkgdir/usr/lib/systemd/user/vibe-channel.service"' "$HERE/PKGBUILD" \
+    && ok "PKGBUILD installs vibe-channel.service" \
+    || bad "PKGBUILD does not install vibe-channel.service"
+grep -qx 'ExecStart=/usr/bin/vibe channel serve' "$unit" \
+    && ok "the unit runs vibe channel serve" || bad "ExecStart is not vibe channel serve"
+grep -qx 'WantedBy=default.target' "$unit" \
+    && ok "wanted by default.target, not the graphical session" \
+    || bad "the unit is not WantedBy=default.target"
+# An ACTION, not a word: the changelog says what `vibe channel add` enables.
+grep -rnE 'systemctl[^#]*enable[^#]*vibe-channel|\.wants/vibe-channel' \
+        "$HERE/PKGBUILD" "$HERE/packaging" >/dev/null 2>&1 \
+    && bad "the package enables vibe-channel.service" \
+    || ok "nothing in the package enables it"
 
 [ "$fails" -eq 0 ] && { echo "all unit checks passed"; exit 0; }
 echo "$fails unit check(s) failed"; exit 1

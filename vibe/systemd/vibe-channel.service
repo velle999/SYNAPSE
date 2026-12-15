@@ -1,0 +1,26 @@
+[Unit]
+# The chat app: tasks from the owner's phone, routine results sent to it, and
+# the Allow/Decline questions of every run that has nobody at the desk.
+#
+# ⛔ NOT ENABLED BY ANYTHING BUT A PERSON. `vibe channel add telegram` enables
+# and starts it once a bot token is stored; `vibe channel rm` disables it. An
+# update never starts it — 74-vibe-wake-restart.hook only try-restarts it.
+Description=SynapseOS assistant — the chat app
+Documentation=https://github.com/velle999/SYNAPSE/wiki/Vibe
+# A refused token is reported and left alone, not retried into the journal.
+# A network that is down is NOT a failure: the service waits it out itself.
+StartLimitBurst=3
+StartLimitIntervalSec=300
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/vibe channel serve
+Restart=on-failure
+RestartSec=30
+# The tasks it starts run in units of their own (vibe-chat-<id>.service), so
+# stopping or restarting this one leaves them running.
+
+[Install]
+# Not graphical-session.target: the phone is for when nobody is at the desk,
+# a locked or logged-out screen included.
+WantedBy=default.target

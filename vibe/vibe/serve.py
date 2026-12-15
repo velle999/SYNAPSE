@@ -74,7 +74,7 @@ from pathlib import Path
 import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
-from vibe import crew_cli, provider_cli, providers, routine_cli, spend
+from vibe import channel_cli, crew_cli, provider_cli, providers, routine_cli, spend
 from vibe import productivity as P
 
 
@@ -420,11 +420,12 @@ class Server:
               "routines": routine_cli.verb_routine_window,
               "jobs": routine_cli.verb_jobs,
               "crew": crew_cli.verb_crew,
+              "channel": channel_cli.verb_channel_window,
               "persona": None}      # persona goes through set_persona, below
     # ⚠ QUOTES MEAN SOMETHING ONLY HERE. `/routine add NAME "Mon 08:00" "…"`
     # needs its quoted words kept together; `/todo add Bob's party` must keep
     # its apostrophe — so only these split like a shell.
-    _SHELL_SPLIT = {"routine", "routines", "crew"}
+    _SHELL_SPLIT = {"routine", "routines", "crew", "channel"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -463,7 +464,12 @@ class Server:
         fn = self._SLASH.get(verb)
         if fn is None:
             return False
-        self.wire.rec("U", text)
+        # ⚠ A BOT TOKEN IS NOT ECHOED. `/channel add telegram <token>` is how
+        # the window takes one; the transcript shows the line without it.
+        shown = text
+        if verb == "channel" and rest.split()[:1] == ["add"] and len(rest.split()) > 2:
+            shown = "/channel add " + rest.split()[1] + " ••••••"
+        self.wire.rec("U", shown)
         buf = io.StringIO()
         try:
             argv = rest.split()

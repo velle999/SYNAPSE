@@ -852,6 +852,27 @@ FloatingWindow {
                             onTriggered: root.prefill("/crew add ")
                         }
                     }
+                    // The phone: tasks sent from Telegram, and the questions
+                    // an unattended run asks there. vibe/channel.py.
+                    SynMenu {
+                        title: "Chat app"
+                        SynMenuItem {
+                            text: "Chat app"
+                            onTriggered: root.slash("/channel")
+                        }
+                        SynMenuItem {
+                            text: "Connect Telegram…"
+                            onTriggered: root.prefill("/channel add telegram ")
+                        }
+                        SynMenuItem {
+                            text: "Pairing code"
+                            onTriggered: root.slash("/channel pair")
+                        }
+                        SynMenuItem {
+                            text: "Send a test message"
+                            onTriggered: root.slash("/channel test")
+                        }
+                    }
 
                     SynMenuSeparator {}
 
@@ -1639,7 +1660,8 @@ FloatingWindow {
                             ["/spend",   "what paid backends cost today, and the limits"],
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
-                            ["/crew",    "members the assistant can hand work to — add, set, show, rm"]]
+                            ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
+                            ["/channel", "the chat app — add telegram <token>, pair, set, test"]]
 
                     Rectangle {
                         id: hrowItem

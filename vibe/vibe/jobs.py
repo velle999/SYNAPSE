@@ -10,10 +10,14 @@ Statuses:
   running   started and not finished — or the process died; `state()` tells
             the two apart by its pid
   done      answered
-  stopped   a spending limit ended it before it finished
+  stopped   a spending limit ended it before it finished, or a person
+            stopped it (`/stop` in the chat app, `systemctl --user stop`)
   failed    an error ended it (no key, a provider down, a crash)
   skipped   it did not start: a game is running and the backend is the local
             model synui has stopped for it
+
+`origin` says where a job came from when that is not a routine: `chat` for a
+task sent from the chat app (vibe/channel.py).
 
 A crew dispatch (vibe/crew.py) is a job too: id `<parent>.<n>`, `agent` the
 member, `parent` the job or chat turn that sent it. A member given a task
@@ -50,7 +54,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     error TEXT,
     pid INTEGER,
     agent TEXT,
-    parent TEXT
+    parent TEXT,
+    origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_routine ON jobs(routine);
 CREATE INDEX IF NOT EXISTS idx_jobs_started ON jobs(started);
@@ -67,7 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON job_events(job);
 STATUSES = ("running", "done", "stopped", "failed", "skipped")
 
 # Columns added after the table first shipped, for a jobs.db made before them.
-_ADDED = (("agent", "TEXT"), ("parent", "TEXT"))
+_ADDED = (("agent", "TEXT"), ("parent", "TEXT"), ("origin", "TEXT"))
 
 
 def db_path() -> Path:
@@ -99,13 +104,13 @@ def _db():
 
 def create(job: str, task: str, *, routine: str = "", provider: str = "",
            model: str = "", mode: str = "", agent: str = "",
-           parent: str = "") -> None:
+           parent: str = "", origin: str = "") -> None:
     with _db() as con:
         con.execute("INSERT INTO jobs (id, routine, task, provider, model, mode,"
-                    " status, pid, agent, parent)"
-                    " VALUES (?,?,?,?,?,?, 'running', ?,?,?)",
+                    " status, pid, agent, parent, origin)"
+                    " VALUES (?,?,?,?,?,?, 'running', ?,?,?,?)",
                     (job, routine or None, task, provider, model, mode,
-                     os.getpid(), agent or None, parent or None))
+                     os.getpid(), agent or None, parent or None, origin or None))
 
 
 def finish(job: str, status: str, result: str = "", error: str = "") -> None:

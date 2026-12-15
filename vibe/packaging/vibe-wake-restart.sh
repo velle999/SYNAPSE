@@ -17,6 +17,10 @@
 # try-restart, never restart or start: the unit holds a microphone open, and
 # only a person turns it on. try-restart touches it only where it is running.
 #
+# vibe-channel.service, the chat app's listener (vibe 45), is the same case: a
+# long-running user unit on the code it started with. It is try-restarted too;
+# the tasks it started run in units of their own and are not touched.
+#
 # The listener is a USER unit, and pacman runs as root, so each running user
 # manager is asked in turn. A failure is not reported: a listener left on the
 # old code is the situation without this hook, not a broken upgrade.
@@ -34,5 +38,6 @@ while read -r unit _; do
     case $uid in ''|*[!0-9]*) continue ;; esac
     user=$(id -nu "$uid" 2>/dev/null) || continue
     systemctl --user -M "$user@" try-restart vibe-wake.service >/dev/null 2>&1 || true
+    systemctl --user -M "$user@" try-restart vibe-channel.service >/dev/null 2>&1 || true
 done
 exit 0

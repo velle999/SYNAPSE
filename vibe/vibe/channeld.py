@@ -1,0 +1,719 @@
+"""channeld.py — `vibe channel serve`, the one process that listens to the chat
+app (vibe-channel.service).
+
+It does four things, and runs no model itself:
+
+  1. RECEIVES. Long-polls Telegram. Only one poller per bot can exist —
+     Telegram ends the other's request — which is why everything that has to
+     hear from the phone comes through here.
+  2. STARTS A JOB FOR EACH TASK. A task from the owner goes into a spool file
+     and becomes `vibe channel job <id>` in a transient user unit
+     (vibe-chat-<id>.service): its own process, as runner.run() needs, and
+     outside this one's cgroup, so restarting the daemon (an upgrade does)
+     does not kill a task half way. The job sends its own answer.
+  3. HOLDS QUESTIONS OPEN. A job's gate connects to channel.sock with a
+     question; it goes to the chat with Allow and Decline, and the connection
+     is answered when a button is pressed (or "yes"/"no" is written), when
+     the wait runs out (a no), or the job goes away.
+  4. ANSWERS THE COMMANDS: /status /jobs /job /stop /new /routines /run
+     /crew /help, and the pairing code.
+
+⛔ THE OWNER ONLY, AND ONLY IN PRIVATE. A message from any account that is
+not paired is dropped without a reply (a pairing code apart); a group chat is
+dropped whoever writes in it; a button pressed by anybody else answers
+nothing.
+
+⛔ AN OLD MESSAGE IS NOT RUN. Telegram keeps messages for a day while nothing
+polls. A task that arrives more than ten minutes after it was sent — the
+desktop was off, asleep, logged out — is answered "send it again", not done:
+an instruction from yesterday evening, carried out this morning with nobody
+watching, is not what anybody sent.
+
+SynapseOS Project
+SPDX-License-Identifier: GPL-2.0-or-later
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from vibe import channel
+
+COMMANDS = [
+    ("status", "what is running, and today's spend"),
+    ("jobs", "the last runs"),
+    ("job", "one run: /job ID"),
+    ("stop", "stop what is running"),
+    ("new", "start a fresh conversation"),
+    ("routines", "the routines"),
+    ("run", "run a routine now: /run NAME"),
+    ("crew", "the crew"),
+    ("help", "what this bot does"),
+]
+
+HELP = """Send me a task in plain words: I do it on the desktop and answer here. Anything that writes a file, runs a command or acts on the desktop asks you first, with Allow and Decline. No answer in {wait} min is a no.
+
+A message carries on from the last few unless you send /new, or six hours have passed.
+
+@name task — give it to a member of the crew
+/status — what is running, and today's spend
+/jobs — the last runs · /job ID — one of them
+/stop — stop what is running · /stop ID — one
+/new — start a fresh conversation
+/routines — the routines · /run NAME — run one now
+/crew — the crew"""
+
+# At most this many tasks from the chat at once.
+MAX_RUNNING = 3
+# A conversation carries this many earlier tasks, and ends after this long.
+CONVO_KEEP = 6
+CONVO_IDLE = 6 * 3600
+
+YES = {"yes", "y", "allow", "approve", "ok", "okay", "yep", "sure", "go ahead",
+       "do it"}
+NO = {"no", "n", "decline", "deny", "nope", "don't", "dont", "cancel"}
+
+
+def log(msg: str) -> None:
+    print(f"vibe channel: {msg}", file=sys.stderr, flush=True)
+
+
+def _main_py() -> Path:
+    return Path(__file__).resolve().parent.parent / "main.py"
+
+
+def spawn_job(job: str) -> str:
+    """Start `vibe channel job <job>` on its own. Returns "" or why not.
+
+    In a transient user unit where there is a systemd user manager; as a plain
+    child process where there is none, or when VIBE_CHANNEL_SPAWN=exec (the
+    tests — which also must run THIS tree's main.py, never an installed vibe)."""
+    direct = (os.environ.get("VIBE_CHANNEL_SPAWN") == "exec"
+              or not shutil.which("systemd-run")
+              or not Path("/run/systemd/system").is_dir())
+    if direct:
+        try:
+            p = subprocess.Popen([sys.executable, str(_main_py()), "channel", "job", job],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 start_new_session=True)
+        except OSError as e:
+            return str(e)
+        threading.Thread(target=p.wait, daemon=True).start()
+        return ""
+    exe = shutil.which("vibe")
+    cmd = [exe] if exe else [sys.executable, str(_main_py())]
+    try:
+        r = subprocess.run(
+            ["systemd-run", "--user", "--quiet", "--collect", "--no-block",
+             f"--unit=vibe-chat-{job}", "--description=vibe: a task from the chat app",
+             # A backstop, as for a routine: each request has its own timeout.
+             "-p", "RuntimeMaxSec=3600",
+             *cmd, "channel", "job", job],
+            capture_output=True, text=True, timeout=30,
+            env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    if r.returncode != 0:
+        return (r.stderr or r.stdout).strip() or f"systemd-run exited {r.returncode}"
+    return ""
+
+
+def _command(text: str, bot: str) -> tuple[str, str]:
+    """("status", "") for "/status", ("run", "x") for "/run@mybot x"."""
+    if not text.startswith("/"):
+        return "", ""
+    head, _, rest = text[1:].partition(" ")
+    name, at, to = head.partition("@")
+    if at and bot and to.lower() != bot.lstrip("@").lower():
+        return "", ""
+    return name.lower(), rest.strip()
+
+
+def _hung_up(conn: socket.socket) -> bool:
+    """True once the other end of a question's connection has closed."""
+    try:
+        r, _, _ = select.select([conn], [], [], 0)
+        if not r:
+            return False
+        return conn.recv(1, socket.MSG_PEEK) == b""
+    except OSError:
+        return True
+
+
+def _peer_uid(conn: socket.socket) -> int:
+    try:
+        creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                struct.calcsize("3i"))
+        return struct.unpack("3i", creds)[1]
+    except OSError:
+        return -1
+
+
+def _load_offset() -> int:
+    try:
+        return int(json.loads(channel.state_path().read_text())["offset"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def _save_offset(offset: int) -> None:
+    try:
+        channel._write_private(channel.state_path(), {"offset": offset})
+    except OSError as e:
+        log(f"cannot keep the update offset: {e}")
+
+
+class _Question:
+    def __init__(self, cid: str, sent: list, text: str):
+        self.cid = cid
+        self.sent = sent            # [(chat, message id)]
+        self.text = text
+        self.event = threading.Event()
+        self.answer = ""            # yes | no
+        self.by = ""
+
+
+class Daemon:
+    """The listening half. `transport` is a channel client (telegram.Telegram,
+    or the tests' fake); `spawn` starts a job and returns "" or why not."""
+
+    poll_timeout = 50
+
+    def __init__(self, transport, spawn=None, now=time.time):
+        self.t = transport
+        self.spawn = spawn or spawn_job
+        self.now = now
+        self.bot = ""
+        self.lock = threading.Lock()
+        self.questions: dict[str, _Question] = {}
+        self.convo: dict[int, dict] = {}
+        self.started: dict[str, float] = {}
+        self.done = threading.Event()
+        self._conflict = False
+
+    # ── talking back ────────────────────────────────────────────────────
+    def reply(self, ev: dict, text: str, mono: bool = False) -> None:
+        try:
+            self.t.send(ev["chat"], text, reply_to=ev.get("msg", 0), mono=mono)
+        except Exception as e:                      # noqa: BLE001
+            log(f"could not reply: {e}")
+
+    # ── questions: from a job's gate, to the phone, and back ────────────
+    def ask(self, req: dict, conn: socket.socket | None = None) -> dict:
+        c = channel.load()
+        chat = int(req.get("chat") or 0)
+        chats = ([chat] if chat else
+                 [int(o.get("chat") or o["id"]) for o in channel.owners(c)])
+        if not chats:
+            return {"ok": False, "answer": "unsent"}
+        try:
+            wait = int(req.get("wait") or 0)
+        except (TypeError, ValueError):
+            wait = 0
+        wait = max(1, min(channel.WAIT_MAX * 60, wait or channel.wait_minutes(c) * 60))
+        cid = os.urandom(4).hex()
+        text = channel.question_text(req)
+        text = text[:1].upper() + text[1:]
+        sent = []
+        for ch in chats:
+            try:
+                mid = self.t.send(
+                    ch, f"{text}\n\nNo answer in {max(1, wait // 60)} min is a no.",
+                    buttons=[("Allow", f"y:{cid}"), ("Decline", f"n:{cid}")],
+                    reply_to=int(req.get("reply_to") or 0) if ch == chat else 0)
+                sent.append((ch, mid))
+            except Exception as e:                  # noqa: BLE001
+                log(f"could not send a question: {e}")
+        if not sent:
+            return {"ok": False, "answer": "unsent"}
+        q = _Question(cid, sent, text)
+        with self.lock:
+            self.questions[cid] = q
+        end = time.monotonic() + wait
+        gone = False
+        while not q.event.wait(0.5):
+            if time.monotonic() >= end:
+                break
+            if conn is not None and _hung_up(conn):
+                gone = True
+                break
+        with self.lock:
+            self.questions.pop(cid, None)
+        answer = q.answer or ("gone" if gone else "timeout")
+        by = f" by {q.by}" if q.by else ""
+        mark = {"yes": f"✓ Allowed{by}.", "no": f"✗ Declined{by}.",
+                "timeout": "⌛ No answer in time — declined.",
+                "gone": "The job ended before an answer."}[answer]
+        for ch, mid in sent:
+            try:
+                self.t.edit(ch, mid, f"{text}\n\n{mark}")
+            except Exception as e:                  # noqa: BLE001
+                log(f"could not mark a question answered: {e}")
+        return {"ok": answer == "yes", "answer": answer}
+
+    def on_button(self, ev: dict) -> None:
+        def ack(text):
+            try:
+                self.t.answer_button(ev.get("query", ""), text)
+            except Exception:                       # noqa: BLE001
+                pass
+        if ev["user"] not in channel.owner_ids():
+            ack("Only this bot's owner can answer.")
+            log(f"a button pressed by an account that is not paired ({ev['user']})")
+            return
+        kind, _, cid = (ev.get("data") or "").partition(":")
+        with self.lock:
+            q = self.questions.get(cid)
+            if q is None or q.event.is_set() or kind not in ("y", "n"):
+                q = None
+            else:
+                q.answer = "yes" if kind == "y" else "no"
+                q.by = ev.get("name", "")
+                q.event.set()
+        ack("This question is no longer open." if q is None
+            else "Allowed." if kind == "y" else "Declined.")
+
+    def _answer_by_text(self, ev: dict, answer: str) -> str:
+        """A "yes"/"no" written instead of pressed. Returns what to reply, or
+        "" when it answered a question (whose edit says so)."""
+        with self.lock:
+            open_ = [q for q in self.questions.values() if not q.event.is_set()
+                     and any(ch == ev["chat"] for ch, _ in q.sent)]
+            if ev.get("reply_to"):
+                q = next((q for q in open_
+                          if any(m == ev["reply_to"] for _, m in q.sent)), None)
+                if q is None:
+                    return "That question is no longer open."
+            elif len(open_) == 1:
+                q = open_[0]
+            elif not open_:
+                return "Nothing is waiting for an answer."
+            else:
+                return (f"{len(open_)} questions are waiting — press a button, "
+                        f"or reply to the one you mean.")
+            q.answer = answer
+            q.by = ev.get("name", "")
+            q.event.set()
+        return ""
+
+    # ── messages ────────────────────────────────────────────────────────
+    def handle(self, ev: dict) -> None:
+        if ev.get("type") == "button":
+            self.on_button(ev)
+        elif ev.get("type") == "message":
+            self.on_message(ev)
+
+    def on_message(self, ev: dict) -> None:
+        if not ev.get("private") or not ev.get("user"):
+            return
+        text = (ev.get("text") or "").strip()
+        cmd, arg = _command(text, self.bot)
+        if cmd in ("pair", "start") and arg:
+            self.pair(ev, arg)
+            return
+        if ev["user"] not in channel.owner_ids():
+            log(f"ignored a message from an account that is not paired ({ev['user']})")
+            return
+        if ev.get("date") and self.now() - ev["date"] > channel.STALE_SECONDS:
+            sent = time.strftime("%a %H:%M", time.localtime(ev["date"]))
+            self.reply(ev, f"This arrived while vibe was not listening (sent "
+                           f"{sent}), so it was not run. Send it again to run it.")
+            return
+        if not text:
+            self.reply(ev, "I read text only.")
+            return
+        word = text.lower().rstrip(".!")
+        if not cmd and (word in YES or word in NO):
+            said = self._answer_by_text(ev, "yes" if word in YES else "no")
+            if said:
+                self.reply(ev, said)
+            return
+        if cmd:
+            self.command(ev, cmd, arg)
+            return
+        self.start_job(ev, text)
+
+    def pair(self, ev: dict, code: str) -> None:
+        r = channel.try_code(code, ev["user"], ev["chat"], ev.get("name", ""))
+        said = {"paired": "Paired — this account can give vibe work now. "
+                          "Send a task, or /help.",
+                "already": "This account is already paired.",
+                "wrong": "That is not the code.",
+                "expired": "That code has expired — `vibe channel pair` on the "
+                           "desktop makes a new one."}.get(r)
+        if r != "none":
+            log(f"pairing: {r} ({ev['user']})")
+        if said:
+            self.reply(ev, said)
+
+    # ── tasks ───────────────────────────────────────────────────────────
+    def running(self) -> list[str]:
+        """The tasks from the chat that are still going."""
+        from vibe import jobs
+        live = []
+        for job, at in list(self.started.items()):
+            row = jobs.get(job)
+            if row is None:
+                # Spawned, and the job has not written its row yet.
+                if time.monotonic() - at < 60:
+                    live.append(job)
+                else:
+                    self.started.pop(job, None)
+            elif jobs.state(row) == "running":
+                live.append(job)
+            else:
+                self.started.pop(job, None)
+        return live
+
+    def start_job(self, ev: dict, text: str) -> None:
+        from vibe import spend
+        agent = ""
+        if text.startswith("@"):
+            name, _, rest = text[1:].partition(" ")
+            from vibe import crew
+            if rest.strip() and crew.load(name.lower()) is not None:
+                agent, text = name.lower(), rest.strip()
+            elif rest.strip():
+                from vibe import crew as _c
+                who = ", ".join(m["name"] for m in _c.members()) or "nobody yet"
+                self.reply(ev, f"Nobody on the crew is called {name}. The crew: {who}.")
+                return
+        live = self.running()
+        if len(live) >= MAX_RUNNING:
+            self.reply(ev, f"{len(live)} tasks are already running — /stop, or "
+                           f"wait for one to finish.")
+            return
+        conv = self.convo.get(ev["chat"])
+        if conv and self.now() - conv["at"] > CONVO_IDLE:
+            conv = None
+        history = list(conv["jobs"][-CONVO_KEEP:]) if conv else []
+        job = spend.new_job()
+        channel.spool_write(job, {"task": text, "chat": ev["chat"],
+                                  "msg": ev.get("msg", 0), "history": history,
+                                  "agent": agent})
+        why = self.spawn(job)
+        if why:
+            channel.spool_take(job)
+            self.reply(ev, f"Could not start it: {why}")
+            log(f"could not start a task: {why}")
+            return
+        self.started[job] = time.monotonic()
+        self.convo[ev["chat"]] = {"jobs": history + [job], "at": self.now()}
+        try:
+            self.t.typing(ev["chat"])
+        except Exception:                           # noqa: BLE001
+            pass
+
+    # ── commands ────────────────────────────────────────────────────────
+    def command(self, ev: dict, cmd: str, arg: str) -> None:
+        fn = {"start": self.cmd_help, "help": self.cmd_help,
+              "status": self.cmd_status, "jobs": self.cmd_jobs,
+              "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
+              "routines": self.cmd_routines, "run": self.cmd_run,
+              "crew": self.cmd_crew}.get(cmd)
+        if fn is None:
+            self.reply(ev, f"I don't know /{cmd}. /help lists what I do.")
+            return
+        try:
+            fn(ev, arg)
+        except Exception as e:                      # noqa: BLE001
+            self.reply(ev, f"/{cmd} failed: {e}")
+
+    def cmd_help(self, ev, arg):
+        self.reply(ev, HELP.format(wait=channel.wait_minutes()))
+
+    def _live_rows(self) -> list:
+        """Every run going now that the chat may stop: its own tasks, and the
+        routines. Top-level only — a crew member stops with its job."""
+        from vibe import jobs
+        rows = []
+        for r in jobs.recent(200):
+            if "." in r["id"] or jobs.state(r) != "running":
+                continue
+            if r["routine"] or r["origin"] == "chat" or r["id"] in self.started:
+                rows.append(r)
+        return rows
+
+    @staticmethod
+    def _what(r) -> str:
+        from vibe import jobs
+        who = (f"routine {r['routine']}" if r["routine"]
+               else f"@{r['agent']}" if r["agent"] else "task")
+        task = (r["task"] or "").replace("\n", " ")
+        if len(task) > 60:
+            task = task[:59] + "…"
+        return f"{jobs.short(r['id'])}  {who}: {task}"
+
+    def cmd_status(self, ev, arg):
+        from vibe import spend
+        rows = self._live_rows()
+        with self.lock:
+            waiting = sum(1 for q in self.questions.values() if not q.event.is_set())
+        lines = [f"Listening as @{self.bot.lstrip('@')}." if self.bot else "Listening."]
+        lines.append(f"Running: {len(rows)}" if rows else "Nothing is running.")
+        lines += [f"  {self._what(r)}" for r in rows]
+        if waiting:
+            lines.append(f"Waiting for your answer: {waiting}")
+        lines.append(f"Spent: {spend.summary_line()}")
+        self.reply(ev, "\n".join(lines))
+
+    def cmd_jobs(self, ev, arg):
+        from vibe import jobs, spend
+        rows = [r for r in jobs.recent(10)]
+        if not rows:
+            self.reply(ev, "No runs yet.")
+            return
+        out = []
+        for r in rows:
+            cost = spend.job_total(r["id"])
+            out.append(f"{jobs.short(r['id']):<10} {jobs.state(r):<7} "
+                       f"{r['started'][5:16]}" + (f"  ${cost:.2f}" if cost >= 0.005 else ""))
+            who = (r["routine"] and f"routine {r['routine']}") or \
+                  (r["agent"] and f"@{r['agent']}") or \
+                  ("chat" if r["origin"] == "chat" else "run")
+            task = (r["task"] or "").replace("\n", " ")
+            out.append(f"  {who} · {task[:48] + ('…' if len(task) > 48 else '')}")
+        self.reply(ev, "\n".join(out), mono=True)
+
+    def cmd_job(self, ev, arg):
+        import contextlib
+        import io
+        from vibe import routine_cli
+        if not arg:
+            self.reply(ev, "Which one? /job ID — /jobs lists them.")
+            return
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            routine_cli.verb_jobs(["show", arg.split()[0]])
+        self.reply(ev, buf.getvalue().rstrip() or "(nothing)", mono=True)
+
+    def cmd_stop(self, ev, arg):
+        rows = self._live_rows()
+        if arg:
+            from vibe import jobs
+            rows = [r for r in rows if r["id"].startswith(arg) or jobs.short(r["id"]) == arg]
+        if not rows:
+            self.reply(ev, "Nothing like that is running." if arg else "Nothing is running.")
+            return
+        stopped = []
+        for r in rows:
+            try:
+                os.kill(int(r["pid"]), signal.SIGTERM)
+                stopped.append(self._what(r))
+            except (OSError, TypeError, ValueError) as e:
+                stopped.append(f"{self._what(r)} — could not stop it: {e}")
+        self.reply(ev, "Stopping:\n" + "\n".join(f"  {s}" for s in stopped))
+
+    def cmd_new(self, ev, arg):
+        self.convo.pop(ev["chat"], None)
+        self.reply(ev, "Starting fresh — the next task has no earlier context.")
+
+    def cmd_routines(self, ev, arg):
+        from vibe import jobs, routines
+        rows = routines.all_routines()
+        if not rows:
+            self.reply(ev, "No routines. `vibe routine add` on the desktop makes one.")
+            return
+        out = []
+        for r in rows:
+            if r.get("broken"):
+                out.append(f"{r['name']}  (its file does not read)")
+                continue
+            last = jobs.last_for(r["name"])
+            out.append(f"{r['name']}  {'on' if r.get('enabled', True) else 'off'}  "
+                       f"{r['schedule']}"
+                       + (f"  last {jobs.state(last)} {last['started'][5:16]}" if last else ""))
+        self.reply(ev, "\n".join(out), mono=True)
+
+    def cmd_run(self, ev, arg):
+        from vibe import routines
+        from vibe.routines import RoutineError
+        if not arg:
+            self.reply(ev, "Which routine? /run NAME — /routines lists them.")
+            return
+        try:
+            r = routines.load(arg.split()[0].lower())
+        except RoutineError as e:
+            self.reply(ev, str(e))
+            return
+        rc, msg = routines._systemctl("start", "--no-block",
+                                      routines.service_name(r["name"]))
+        if rc != 0:
+            self.reply(ev, f"Could not start it: {msg}")
+            return
+        rep = channel.reports()
+        self.reply(ev, f"Started {r['name']}."
+                   + (" Its result comes here when it ends." if rep == "all" else
+                      " You hear from it here only if it fails." if rep == "failures"
+                      else " Results are not sent here (`vibe channel set --reports`)."))
+
+    def cmd_crew(self, ev, arg):
+        from vibe import crew
+        rows = crew.members()
+        if not rows:
+            self.reply(ev, "No crew. `vibe crew add NAME --preset researcher` on "
+                           "the desktop adds one.")
+            return
+        self.reply(ev, "\n".join(f"@{m['name']} — {m['role']}" for m in rows)
+                   + "\n\n@name task gives one of them a task.")
+
+    # ── the socket ──────────────────────────────────────────────────────
+    def listen(self) -> socket.socket:
+        path = channel.sock_path()
+        channel._private_dir(path.parent)
+        if path.exists() or path.is_symlink():
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            probe.settimeout(2)
+            try:
+                probe.connect(str(path))
+            except OSError:
+                path.unlink()
+            else:
+                raise channel.ChannelError("another `vibe channel serve` is already running")
+            finally:
+                probe.close()
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(path))
+        os.chmod(path, 0o600)
+        srv.listen(16)
+        return srv
+
+    def accept_loop(self, srv: socket.socket) -> None:
+        while not self.done.is_set():
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.handle_conn, args=(conn,), daemon=True).start()
+
+    def handle_conn(self, conn: socket.socket) -> None:
+        try:
+            if _peer_uid(conn) != os.getuid():
+                return
+            conn.settimeout(10)
+            buf = b""
+            while not buf.endswith(b"\n") and len(buf) < (1 << 20):
+                chunk = conn.recv(65536)
+                if not chunk:
+                    return
+                buf += chunk
+            conn.settimeout(None)
+            try:
+                req = json.loads(buf)
+            except ValueError:
+                return
+            op = req.get("op") if isinstance(req, dict) else ""
+            if op == "ping":
+                with self.lock:
+                    waiting = len(self.questions)
+                out = {"ok": True, "bot": self.bot, "waiting": waiting,
+                       "running": len(self.running())}
+            elif op == "ask":
+                out = self.ask(req, conn)
+            else:
+                out = {"ok": False, "answer": "unknown"}
+            conn.sendall(json.dumps(out).encode() + b"\n")
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    # ── the loop ────────────────────────────────────────────────────────
+    def run(self) -> int:
+        from vibe.telegram import TelegramError
+        srv = self.listen()
+        threading.Thread(target=self.accept_loop, args=(srv,), daemon=True).start()
+        try:
+            try:
+                self.t.set_commands(COMMANDS)
+            except Exception as e:                  # noqa: BLE001
+                log(f"could not set the command menu: {e}")
+            offset = _load_offset()
+            delay = 0
+            while not self.done.is_set():
+                if not self.bot:
+                    try:
+                        self.bot = self.t.me()
+                    except TelegramError as e:
+                        if e.code == 401:
+                            log("Telegram refused the bot token — "
+                                "`vibe channel add telegram` takes a new one")
+                            return 1
+                try:
+                    events, nxt = self.t.poll(offset, timeout=self.poll_timeout)
+                    delay = 0
+                    if self._conflict:
+                        log("polling again")
+                        self._conflict = False
+                except TelegramError as e:
+                    if e.code == 401:
+                        log("Telegram refused the bot token — "
+                            "`vibe channel add telegram` takes a new one")
+                        return 1
+                    if e.code == 409:
+                        if not self._conflict:
+                            log(f"{e} — another program is reading this bot's "
+                                f"messages (vibe on another machine with the same "
+                                f"token, or a webhook); waiting")
+                            self._conflict = True
+                        delay = 30
+                    else:
+                        delay = e.retry_after or min(60, max(2, delay * 2))
+                        log(f"{e} — trying again in {delay}s")
+                    self.done.wait(delay)
+                    continue
+                for ev in events:
+                    try:
+                        self.handle(ev)
+                    except Exception as e:          # noqa: BLE001
+                        log(f"while handling a message: {type(e).__name__}: {e}")
+                if nxt != offset:
+                    offset = nxt
+                    _save_offset(offset)
+            return 0
+        finally:
+            self.done.set()
+            try:
+                srv.close()
+            except OSError:
+                pass
+            try:
+                channel.sock_path().unlink()
+            except OSError:
+                pass
+
+
+def serve() -> int:
+    """`vibe channel serve`: what vibe-channel.service runs."""
+    c = channel.load()
+    k = channel.kind(c)
+    if not k:
+        log("no chat app is set up — `vibe channel add telegram`")
+        return 0
+    t = channel.transport(k)
+    if t is None:
+        log("no bot token — `vibe channel add telegram`")
+        return 0
+
+    def _term(signum, frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, _term)
+    d = Daemon(t)
+    try:
+        return d.run()
+    except channel.ChannelError as e:
+        log(str(e))
+        return 1
+    except KeyboardInterrupt:
+        return 0

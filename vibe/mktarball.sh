@@ -28,6 +28,7 @@ tarball="$stage.tar.gz"
 # how a .desktop came to name an icon for months that was never in the tarball.
 for p in main.py vibe packaging/vibe-launcher.sh data/vibe.qml data/vibe.desktop \
          data/vibe.svg systemd/vibe-wake.service systemd/vibe-routine@.service \
+         systemd/vibe-channel.service \
          packaging/vibe-wake-restart.sh \
          packaging/74-vibe-wake-restart.hook; do
     [ -e "$p" ] || { echo "mktarball: missing $p" >&2; exit 1; }
@@ -42,7 +43,8 @@ cp -a main.py vibe "$tmp/$stage/"
 cp -a packaging/vibe-launcher.sh packaging/vibe-wake-restart.sh \
       packaging/74-vibe-wake-restart.hook "$tmp/$stage/packaging/"
 cp -a data/vibe.qml data/vibe.desktop data/vibe.svg "$tmp/$stage/data/"
-cp -a systemd/vibe-wake.service systemd/vibe-routine@.service "$tmp/$stage/systemd/"
+cp -a systemd/vibe-wake.service systemd/vibe-routine@.service \
+      systemd/vibe-channel.service "$tmp/$stage/systemd/"
 
 # Build-host droppings and runtime session state must never reach a package.
 rm -rf "$tmp/$stage/vibe/__pycache__" "$tmp/$stage/.vibe"

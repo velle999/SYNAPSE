@@ -3,12 +3,13 @@
 A job is one task given to the assistant in Agent mode, answered with the same
 tools and the same tool loop as the chat window, with three differences:
 
-  1. NOBODY CAN CONFIRM. Every tool behind the confirm gate — anything that
-     writes, runs a command, or leaves the machine — is DECLINED, written to
-     the job's log, and the model is told nobody could be asked. Confirmations
-     for unattended runs go to the chat app once one is set up (step 4 of the
-     StarNet parity plan); until then this is the whole policy. It never
-     approves anything on its own.
+  1. NOBODY IS AT THE DESK. Every tool behind the confirm gate — anything
+     that writes, runs a command, or leaves the machine — is ASKED OVER THE
+     CHAT APP when one is paired (vibe/channel.py): the question goes to the
+     phone with Allow and Decline, and the run waits for it. With no chat app,
+     or no answer in time, it is DECLINED, written to the job's log, and the
+     model is told which of those it was. It never approves anything on its
+     own.
   2. THE DESKTOP LAUNCHERS ASK TOO. desktop_open and play_music run without
      asking in the window, where the person pressed Enter a moment ago. Here
      they would be a window or a song at 3 a.m. on a screen nobody is
@@ -16,6 +17,13 @@ tools and the same tool loop as the chat window, with three differences:
   3. ONE SPENDING JOB FOR THE WHOLE RUN. Every model round in it counts against
      one per-job limit — a routine's own `budget` if it has one, else
      vibe.env's — and the day limit as always.
+
+A job sent from the chat app carries the conversation before it (`history`)
+and sends its own answer back (`vibe channel job`, vibe/channel_cli.py). A
+routine's result is sent there too, as `vibe channel set --reports` says.
+
+SIGTERM — `/stop` in the chat app, `systemctl --user stop` — ends a job as
+`stopped` with what it had so far, instead of leaving it `running` forever.
 
 A job can be given to a member of the crew (`agent`, vibe/crew.py): it runs
 as that member — its brief, and its provider, model, mode and budget wherever
@@ -36,7 +44,9 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
+import threading
 from pathlib import Path
 
 import vibe.config as cfg
@@ -66,19 +76,35 @@ def game_running() -> bool:
     return any(ln.strip() == "state=on" for ln in text.splitlines())
 
 
+class Why:
+    """What the model is told after a no — a string that can change.
+
+    llm.py writes "[skipped: {declined_by} to run <tool>]", and a crew member
+    is handed its dispatcher's `declined_by` object. Each no says which kind it
+    was (declined, no answer, no chat app) by changing this one object."""
+
+    def __init__(self, text: str):
+        self.text = text
+
+    def __str__(self) -> str:
+        return self.text
+
+    def __format__(self, spec: str) -> str:
+        return format(self.text, spec)
+
+
 class Gate:
     """The confirm gate for a job: every ask is written to the job's log.
 
-    With no `ask` — nobody there — the answer is a recorded no. With one (a
-    person at the terminal that ran `vibe run`) it is theirs.
-
-    ⚠ THE SEAM FOR THE CHAT CHANNEL. When step 4 lands, an unattended run asks
-    the person over Telegram/Discord/Slack here and waits for yes or no."""
+    `ask` is a person's yes or no: at the terminal that ran `vibe run`, or
+    over the chat app (channel.Asker, which also says why after a no). With
+    none — nobody there — the answer is a recorded no."""
 
     def __init__(self, job: str, ask=None):
         self.job = job
         self.ask = ask
         self.declined: list[str] = []
+        self.why = Why(DECLINED_BY)
 
     def __call__(self, name: str, args: dict) -> bool:
         detail = json.dumps(args, ensure_ascii=False)
@@ -88,7 +114,44 @@ class Gate:
         jobs.event(self.job, "approved" if ok else "declined", f"{name} {detail}")
         if not ok:
             self.declined.append(name)
+            self.why.text = getattr(self.ask, "why", "") or DECLINED_BY
         return ok
+
+
+STOPPED_BY_PERSON = "a person stopped it"
+
+
+class Stopped(BaseException):
+    """SIGTERM, raised in the run. A BaseException because the tool loop
+    turns every Exception from a tool into a result and carries on."""
+
+
+def _on_term(signum, frame):
+    raise Stopped()
+
+
+def _report(routine: str, job: str, status: str, error: str = "") -> None:
+    """A routine's ending, sent to the chat app as `vibe channel set
+    --reports` says: every one, failures only (anything but done or a game
+    skip), or none. Never raises; a report that could not go is logged."""
+    if not routine:
+        return
+    try:
+        from vibe import channel
+        rep = channel.reports()
+        failed = status not in ("done", "skipped")
+        if rep == "none" or (rep == "failures" and not failed):
+            return
+        if not channel.configured():
+            return
+        head = {"done": "done", "skipped": "not run", "failed": "failed",
+                "stopped": "stopped" if error == STOPPED_BY_PERSON
+                           else "stopped by its spending limit"}.get(status, status)
+        why = channel.say(f"Routine {routine} — {head}\n\n" + channel.reply_for(job))
+    except Exception as e:                          # noqa: BLE001
+        why = f"{type(e).__name__}: {e}"
+    if why:
+        jobs.event(job, "error", f"the result was not sent to the chat app: {why}")
 
 
 def _toast(title: str, body: str):
@@ -101,11 +164,15 @@ def _toast(title: str, body: str):
 
 def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode: str = "", budget: float | None = None, job: str = "",
-        notify: bool = True, confirm=None, out=None, agent: str = "") -> int:
+        notify: bool = True, confirm=None, out=None, agent: str = "",
+        asker=None, history=None, origin: str = "") -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
 
-    `confirm`, when given, is a person's yes/no for the tools that ask first;
-    without it nobody is there and every one of them is declined.
+    `confirm`, when given, is the yes/no of a person at the terminal. Without
+    it the tools that ask first are asked over the chat app — `asker`, or one
+    made here when a chat app is paired — and with neither, declined.
+
+    `history` is [(task, answer)] from earlier in a chat-app conversation.
 
     ⚠ ITS OWN PROCESS. This sets the backend and model for the process it runs
     in — never call it inside the window's engine."""
@@ -123,6 +190,8 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             jobs.event(job, "error", why)
             jobs.finish(job, "failed", error=why)
             print(f"failed: {why}", file=out)
+            if confirm is None:
+                _report(routine, job, "failed", why)
             return EXIT_FAILED
         # The run's own settings first, the member's where it names none.
         provider = provider or member.get("provider", "")
@@ -145,7 +214,8 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     label = (f"routine {routine}" if routine
              else f"crew {agent}" if agent else "job")
     jobs.create(job, task, routine=routine, provider=name,
-                model=providers.model(name), mode=mode, agent=agent)
+                model=providers.model(name), mode=mode, agent=agent,
+                origin=origin)
 
     if not providers.is_remote(name) and game_running():
         why = ("a game is running, and the local model is stopped for it — "
@@ -153,6 +223,8 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         jobs.event(job, "skipped", why)
         jobs.finish(job, "skipped", error=why)
         print(f"skipped: {why}", file=out)
+        if confirm is None:
+            _report(routine, job, "skipped", why)
         return EXIT_OK
 
     if providers.is_remote(name):
@@ -161,6 +233,8 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             jobs.event(job, "stopped", why)
             jobs.finish(job, "stopped", error=why)
             print(f"stopped: {why}", file=out)
+            if confirm is None:
+                _report(routine, job, "stopped", why)
             return EXIT_STOPPED
 
     # ⛔ STDOUT IS THE ANSWER. chibi's memory and voice modules print status
@@ -168,8 +242,19 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     # the whole run stdout IS stderr, and only the answer goes to `out`.
     real_stdout = sys.stdout
     sys.stdout = sys.stderr
-    gate = Gate(job, confirm)
+    attended = confirm is not None
+    if not attended and asker is None:
+        from vibe import channel
+        if channel.configured():
+            asker = channel.Asker(job, label)
+    gate = Gate(job, confirm if attended else asker)
     text, status, error = "", "done", ""
+    # Only the main thread may set a handler; a run called from anywhere else
+    # (a test) simply has none.
+    old_term = None
+    if threading.current_thread() is threading.main_thread():
+        old_term = signal.signal(signal.SIGTERM, _on_term)
+    everything, last = [], []
     try:
         from vibe.llm import VibeModel
         m = VibeModel(member=member)
@@ -178,9 +263,13 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         m.job_cap = budget
         m.code_retry = False
         m.confirm_tool = gate
-        if confirm is None:
+        if not attended:
             m.extra_confirm = set(DESKTOP_LAUNCHERS)
-            m.declined_by = DECLINED_BY
+            m.declined_by = gate.why
+        # The conversation so far, as the turns it was.
+        for before, answer in history or ():
+            m._messages.append({"role": "user", "content": before})
+            m._messages.append({"role": "assistant", "content": answer})
         # chat() yields each tool record as a piece of its own, \x00-framed;
         # they go to the log, and only plain text is the answer. ⚠ THE ANSWER
         # IS THE LAST ROUND'S TEXT. Every round before a tool call narrates
@@ -188,7 +277,6 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         # the result — a toast or a log that kept both reads twice. Everything
         # is kept only when the last round said nothing. A RETRY means the
         # text before it was a stalled attempt that the model then redid.
-        everything, last = [], []
         for piece in m.chat(task):
             if piece.startswith("\x00TOOL_START\x00"):
                 parts = piece.split("\x00")
@@ -207,11 +295,17 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         if m.stop_reason:
             status, error = "stopped", m.stop_reason
             jobs.event(job, "stopped", m.stop_reason)
+    except Stopped:
+        status, error = "stopped", STOPPED_BY_PERSON
+        text = "".join(last).strip() or "".join(everything).strip()
+        jobs.event(job, "stopped", error)
     except Exception as e:                        # noqa: BLE001
         status, error = "failed", f"{type(e).__name__}: {e}"
         jobs.event(job, "error", error)
     finally:
         sys.stdout = real_stdout
+        if old_term is not None:
+            signal.signal(signal.SIGTERM, old_term)
 
     jobs.finish(job, status, result=text, error=error)
     cost = spend.job_total(job)
@@ -221,14 +315,19 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     if error and status != "done":
         print(f"\n[{status}: {error}]", file=out)
     if gate.declined:
-        who = " — nobody to ask" if confirm is None else ""
+        who = " — nobody to ask" if gate.ask is None else ""
         print(f"\n[{len(gate.declined)} action(s) declined{who}: "
               f"{', '.join(sorted(set(gate.declined)))}. "
               f"`vibe jobs show {job[:8]}` lists them]", file=out)
 
+    if not attended:
+        _report(routine, job, status, error)
+
     if notify and not game_running():
         head = {"done": "done", "stopped": "stopped by its spending limit",
                 "failed": "failed"}[status]
+        if error == STOPPED_BY_PERSON:
+            head = "stopped"
         title = f"vibe {label} {head}" + (f" — ${cost:.2f}" if cost >= 0.005 else "")
         body = (error if status == "failed" else text)[:240]
         if gate.declined:
