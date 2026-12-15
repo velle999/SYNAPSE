@@ -78,7 +78,31 @@ pkgver=0.1.0
 #   "s are slow", and a fuzzy first-word mishear that woke it ("Sinaps, what
 #   time is it") comes off when followed by a pause. assistant_test +14; 6 of
 #   them fail on 40, including the heard line end to end.
-pkgrel=41
+# 42: MORE BACKENDS, AND A SPENDING LIMIT ON THE PAID ONES. vibe/providers.py
+#   is now the one list of backends: claude_code (Claude Code's `claude -p` on
+#   the person's own sign-in), openrouter, groq, deepseek, mistral, grok, kimi
+#   and gemini join synapd, ollama, llama_cpp, anthropic and openai. The
+#   OpenAI-style ones share cloud.compat_stream() with a base URL each.
+#   claude_code runs with Claude Code's tools off (--tools ""), no settings
+#   file (--setting-sources "", so no hooks or plugins), no MCP, no session
+#   saved, from an empty 0700 directory (no CLAUDE.md) — the tools go into the
+#   prompt as the <tool_call> text protocol, so vibe's gate and syn-confine
+#   still stand in front of every call. Measured: one real turn ran list_dir
+#   through the gate and answered from the result.
+#   vibe/spend.py records every paid request (~/.local/share/vibe/spend.db)
+#   and stops the NEXT request at $2.00 a job (one turn, every tool round in
+#   it) or $25.00 a day; `vibe spend limit job|day <usd|off>`. A cost is
+#   reported (OpenRouter usage.cost, Claude Code total_cost_usd), taken from
+#   Anthropic's published table, or set with `vibe spend price` — never
+#   guessed; anything else is counted as unpriced tokens. New verbs `vibe
+#   model`, `vibe models` (the provider's live /models), `vibe spend`; the
+#   window's Backend menu is drawn from the engine's `S providers` record
+#   instead of four names written in QML, and shows today's spend, with
+#   /spend, /model and /models. The REPL banner named llama-cpp for every
+#   cloud backend and /tokens measured against the wrong context; both fixed.
+#   tests/providers_test.py: 86 assertions, a fake provider and a fake claude,
+#   no network. All eight suites green.
+pkgrel=42
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

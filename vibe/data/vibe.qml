@@ -435,6 +435,12 @@ FloatingWindow {
     // the persona names in QML is a list that goes stale the day one is added.
     property string persona: "default"
     property var personaList: []
+    // The backends, from the engine's provider list (vibe/providers.py), and
+    // what the paid ones have cost today — the long line for the menu, the
+    // short figure for the header.
+    property var providerList: []
+    property string spendLine: ""
+    property string spendToday: ""
 
     // The focus timer, as the bar sees it: a deadline in epoch seconds, and a
     // clock that ticks only while there is something to count.
@@ -559,6 +565,9 @@ FloatingWindow {
             else if (a === "mode")     root.mode = b
             else if (a === "persona")  root.persona = b
             else if (a === "personas") root.personaList = b.split(" ").filter(x => x.length)
+            else if (a === "providers") root.providerList = b.split(" ").filter(x => x.length)
+            else if (a === "spend")    root.spendLine = b
+            else if (a === "spendtoday") root.spendToday = b
             else if (a === "reset")    log.clear()
             root.firstRecord = true
         } else if (tag === "V") {
@@ -764,17 +773,28 @@ FloatingWindow {
                     }
                     SynMenu {
                         title: "Backend"
+                        // ⚠ From the ENGINE, like the personas above: the
+                        // list here used to be four names written out, and it
+                        // was the copy that missed every provider added since.
                         Repeater {
-                            model: ["synapd", "ollama", "anthropic", "openai"]
+                            model: root.providerList
                             SynMenuItem {
                                 id: brow
                                 required property string modelData
-                                text: brow.modelData
+                                text: (brow.modelData === root.backend ? "● " : "   ")
+                                      + brow.modelData
                                 onTriggered: root.send("provider " + brow.modelData)
                             }
                         }
 
                         SynMenuSeparator {}
+
+                        // Prefilled: a model id is typed, and `/models` lists
+                        // what the provider has.
+                        SynMenuItem {
+                            text: "Model…"
+                            onTriggered: root.prefill("/model ")
+                        }
 
                         // ⚠ PREFILLED, NOT A LIST. Every other entry in this
                         // menu is a closed set the engine can name; a hostname
@@ -783,6 +803,19 @@ FloatingWindow {
                         SynMenuItem {
                             text: "Remote synapd…"
                             onTriggered: root.prefill("/host ")
+                        }
+
+                        SynMenuSeparator {}
+
+                        // ⚠ THE FIGURE IS THE LABEL, and pressing it shows the
+                        // breakdown by provider and model.
+                        SynMenuItem {
+                            text: "Spent " + (root.spendLine || "$0.00 today")
+                            onTriggered: root.slash("/spend")
+                        }
+                        SynMenuItem {
+                            text: "Spending limits…"
+                            onTriggered: root.prefill("/spend limit ")
                         }
                     }
 
@@ -846,7 +879,10 @@ FloatingWindow {
                 anchors { left: burger.right; leftMargin: 10
                           right: ctrls.left; rightMargin: 10
                           verticalCenter: parent.verticalCenter }
-                text: root.modelName
+                // On a paid backend, today's spend rides after the name — the
+                // one figure worth seeing without opening a menu.
+                text: root.modelName + (root.cloud && root.spendToday
+                                        ? "  · " + root.spendToday : "")
                 elide: Text.ElideRight
                 color: root.cText
                 font.pixelSize: root.ui(13)
@@ -1563,7 +1599,10 @@ FloatingWindow {
                             ["/pom",     "the focus timer"],
                             ["/quant",   "a ticker's price and indicators"],
                             ["/persona", "the voice it answers in"],
-                            ["/host",    "which synapd answers — a host, or local"]]
+                            ["/host",    "which synapd answers — a host, or local"],
+                            ["/model",   "which model the backend is asked for"],
+                            ["/models",  "the models the backend offers"],
+                            ["/spend",   "what paid backends cost today, and the limits"]]
 
                     Rectangle {
                         id: hrowItem

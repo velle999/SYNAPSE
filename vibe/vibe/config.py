@@ -2,7 +2,9 @@ import os
 import re
 from pathlib import Path
 
-# Backend: "llama_cpp", "ollama", "synapd", "anthropic" or "openai".
+# Backend: one of the names in vibe/providers.py (synapd, ollama, llama_cpp,
+# anthropic, claude_code, openai, openrouter, groq, deepseek, mistral, grok,
+# kimi, gemini).
 # Env overrides let a packaged launcher pick the backend without patching this
 # file (SynapseOS ships /usr/bin/vibe exporting VIBE_BACKEND=synapd); the plain
 # upstream default stays neutral.
@@ -28,17 +30,17 @@ SYNAPD_TIMEOUT = 600        # seconds — single-shot codegen can take a while
 # credential. The env vars are honoured because that is how a shell session
 # hands one in, and they win over the file for the same reason.
 #
-#   ~/.config/synui/ai/anthropic.key     ANTHROPIC_API_KEY
-#   ~/.config/synui/ai/openai.key        OPENAI_API_KEY
+#   ~/.config/synui/ai/<provider>.key    <PROVIDER>_API_KEY
 #
-# `vibe key <provider>` writes one; `vibe provider <name>` switches.
+# `vibe key <provider>` writes one; `vibe provider <name>` switches. The
+# providers, their key variables, models and endpoints are listed once, in
+# vibe/providers.py.
 KEY_DIR = Path(
     os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")
 ) / "synui" / "ai"
 
-# Anthropic. claude-opus-5 is the default because it is the model this desktop
-# is asked about by name; sonnet-5 and haiku-4-5 are the other two anybody sets.
-ANTHROPIC_MODEL = os.environ.get("VIBE_ANTHROPIC_MODEL", "claude-opus-5")
+# Anthropic. The model is providers.model("anthropic"): VIBE_ANTHROPIC_MODEL,
+# then `vibe model anthropic <id>`, then the default in providers.py.
 ANTHROPIC_MAX_TOKENS = int(os.environ.get("VIBE_ANTHROPIC_MAX_TOKENS", "16000"))
 ANTHROPIC_TIMEOUT = 600
 # Adaptive thinking, summarised so the window has something to show while a hard
@@ -46,15 +48,13 @@ ANTHROPIC_TIMEOUT = 600
 # family — adaptive is the whole of the control, and `effort` is the dial.
 ANTHROPIC_EFFORT = os.environ.get("VIBE_ANTHROPIC_EFFORT", "high")
 
-# OpenAI, over its own chat-completions endpoint — the same wire shape the
-# ollama backend already speaks, which is why it needs no second client.
-OPENAI_HOST = os.environ.get("VIBE_OPENAI_HOST", "https://api.openai.com")
-OPENAI_MODEL = os.environ.get("VIBE_OPENAI_MODEL", "gpt-4o")
-OPENAI_CTX = 128000
-OPENAI_TIMEOUT = 600
+# Every OpenAI-style provider (OpenAI, OpenRouter, Groq, DeepSeek, Mistral,
+# Grok, Kimi, Gemini) shares one request timeout.
+COMPAT_TIMEOUT = 600
 
-# The context window each cloud model can hold, for the usage bar.
-ANTHROPIC_CTX = 200000
+# Claude Code's `claude -p`. One answer can take a while on a big model.
+CLAUDE_CODE_BIN = os.environ.get("VIBE_CLAUDE_BIN", "claude")
+CLAUDE_CODE_TIMEOUT = 600
 
 
 # ── The launcher's env file ──────────────────────────────────────────────────
@@ -98,6 +98,35 @@ def env_set(key: str, value: str) -> str:
     except OSError as e:
         return f"cannot write {ENV_FILE}: {e}"
     return ""
+
+
+def env_file_get(key: str) -> str:
+    """One key's value from ENV_FILE, or "". The last line for it wins, as in
+    the launcher's reader. Never raises: a missing or unreadable file is the
+    ordinary state of a desktop that has never changed a setting."""
+    try:
+        text = ENV_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    val = ""
+    for ln in text.splitlines():
+        if ln.startswith(f"{key}="):
+            val = ln[len(key) + 1:].strip()
+    return val
+
+
+def setting(key: str, default: str = "") -> str:
+    """The environment's value for `key`, else vibe.env's, else `default`.
+
+    ⚠ FOR THE KEYS THE LAUNCHER DOES NOT READ. /usr/bin/vibe exports
+    VIBE_BACKEND and the synapd target from vibe.env itself; the per-provider
+    model and host and the spending limits are read here instead, so a new
+    setting does not need a new hand-written sed in a shell script. Nothing here
+    executes what the file says — it is matched, never sourced."""
+    v = os.environ.get(key, "").strip()
+    if v:
+        return v
+    return env_file_get(key) or default
 
 
 def synapd_target() -> str:

@@ -3,7 +3,8 @@ secrets.py — where a provider's API key lives.
 
 Three places, in this order, and the first one that answers wins:
 
-  the environment   ANTHROPIC_API_KEY / OPENAI_API_KEY — a shell session
+  the environment   ANTHROPIC_API_KEY, OPENROUTER_API_KEY, … — the variable
+                    each provider names in vibe/providers.py; a shell session
                     handing one in for this run only.
   the keyring       libsecret, through secret-tool(1). Encrypted at rest and
                     unlocked with the login, which is the best a desktop can do.
@@ -44,7 +45,17 @@ import subprocess
 
 import vibe.config as cfg
 
-_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
+def _env_var(provider: str) -> str:
+    """The environment variable that carries `provider`'s key, or "".
+
+    Imported here, not at module scope, for the reason config.api_key imports
+    this module late: providers reads config, and config is imported by all."""
+    from vibe import providers
+    p = providers.get(provider)
+    return p.key_env if p else ""
+
 _LABEL = "SynapseOS assistant"
 _TIMEOUT = 10
 
@@ -150,7 +161,8 @@ def file_clear(provider: str) -> None:
 
 def get(provider: str) -> str:
     """The key for `provider`, or "". Environment, then keyring, then file."""
-    v = os.environ.get(_ENV.get(provider, ""), "").strip()
+    var = _env_var(provider)
+    v = os.environ.get(var, "").strip() if var else ""
     if v:
         return v
     v = keyring_get(provider)
@@ -178,7 +190,8 @@ def clear(provider: str) -> None:
 
 def where(provider: str) -> str:
     """Which of the three is answering, in a word."""
-    if os.environ.get(_ENV.get(provider, ""), "").strip():
+    var = _env_var(provider)
+    if var and os.environ.get(var, "").strip():
         return "environment"
     if keyring_get(provider):
         return "keyring"

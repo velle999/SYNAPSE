@@ -16,6 +16,7 @@ from rich import box
 import vibe.config as cfg
 from vibe import intents as _intents
 from vibe import companion_cli
+from vibe import providers, spend
 from vibe.llm import VibeModel
 from vibe.tools import execute_tool
 from vibe.ui import (
@@ -46,6 +47,9 @@ def _model_label() -> str:
     if cfg.BACKEND == "synapd":
         target = cfg.SYNAPD_HOST or cfg.SYNAPD_SOCKET
         return f"synapd · {target}"
+    from vibe import providers
+    if providers.is_remote(cfg.BACKEND):
+        return f"{cfg.BACKEND} · {providers.model(cfg.BACKEND) or 'default model'}"
     return f"llama-cpp · {cfg.MODEL_PATH.name}"
 
 
@@ -105,10 +109,7 @@ def _show_memory():
 
 def _show_tokens(model: VibeModel):
     used = model.token_count()
-    if cfg.BACKEND == "ollama":
-        limit = cfg.OLLAMA_CTX
-    else:
-        limit = cfg.N_CTX
+    limit = model.context_limit
     pct = min(used / limit, 1.0) if limit else 0
     bar_len = 30
     filled = int(bar_len * pct)
@@ -255,25 +256,23 @@ def _verb_gui(argv) -> int:
 
 
 def _verb_provider(argv) -> int:
-    """Persist the backend choice for the next start.
+    from vibe.provider_cli import verb_provider
+    return verb_provider(argv)
 
-    Written to the launcher's own env file rather than into config.py: the
-    package's config is read-only at runtime, and a setting that needs root to
-    change is not a setting."""
-    known = ("synapd", "ollama", "llama_cpp", "anthropic", "openai")
-    if not argv:
-        print_info(f"backend: {cfg.BACKEND}   (choices: {', '.join(known)})")
-        return 0
-    name = argv[0]
-    if name not in known:
-        print_error(f"no such backend: {name} (try {', '.join(known)})")
-        return 1
-    err = cfg.env_set("VIBE_BACKEND", name)
-    if err:
-        print_error(err)
-        return 1
-    print_info(f"backend is {name} — it applies to the next `vibe`")
-    return 0
+
+def _verb_model(argv) -> int:
+    from vibe.provider_cli import verb_model
+    return verb_model(argv)
+
+
+def _verb_models(argv) -> int:
+    from vibe.provider_cli import verb_models
+    return verb_models(argv)
+
+
+def _verb_spend(argv) -> int:
+    from vibe.provider_cli import verb_spend
+    return verb_spend(argv)
 
 
 def _verb_host(argv) -> int:
@@ -349,16 +348,18 @@ def _verb_key(argv) -> int:
         vibe key anthropic -          read it from stdin (for a script)
         vibe key anthropic --forget   remove it from everywhere
     """
-    from vibe import secrets
+    from vibe import secrets, providers
     if not argv:
-        for prov in ("anthropic", "openai"):
+        for prov in providers.keyed():
             w = secrets.where(prov)
             detail = f"  ({cfg.key_path(prov)})" if w == "file" else ""
             print_info(f"{prov}: {w}{detail}")
         return 0
-    prov = argv[0]
-    if prov not in ("anthropic", "openai"):
-        print_error("which provider? anthropic or openai")
+    prov = providers.resolve(argv[0])
+    if prov not in providers.keyed():
+        print_error(f"which provider? {', '.join(providers.keyed())}"
+                    + ("  (claude_code uses your Claude Code sign-in, "
+                       "not a key)" if prov == "claude_code" else ""))
         return 1
 
     arg = argv[1] if len(argv) > 1 else ""
@@ -657,6 +658,9 @@ _VERBS = {
     "voice": _verb_voice,
     "gui": _verb_gui,
     "provider": _verb_provider,
+    "model": _verb_model,
+    "models": _verb_models,
+    "spend": _verb_spend,
     "host": _verb_host,
     "key": _verb_key,
 }
@@ -745,6 +749,11 @@ def main():
                     console.print(f"  Host:    {cfg.synapd_target()}")
                     console.print(f"  Context: {cfg.SYNAPD_CTX:,}")
                     n = -1
+                elif providers.is_remote(cfg.BACKEND):
+                    console.print(f"  Model:   {providers.model(cfg.BACKEND) or 'the provider default'}")
+                    console.print(f"  Context: {providers.ctx(cfg.BACKEND):,}")
+                    console.print(f"  Spend:   {spend.summary_line()}")
+                    n = -1
                 else:
                     console.print(f"  Model:   {cfg.MODEL_PATH.name}")
                     console.print(f"  Context: {cfg.N_CTX:,}")
@@ -759,6 +768,8 @@ def main():
                 # one writer for the file, so the two surfaces cannot disagree
                 # about what was stored.
                 _verb_host(rest.split())
+            elif cmd == "/spend":
+                _verb_spend(rest.split())
             elif cmd == "/tokens":
                 _show_tokens(model)
             elif cmd == "/save":

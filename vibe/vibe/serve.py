@@ -73,6 +73,7 @@ from pathlib import Path
 import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
+from vibe import provider_cli, providers, spend
 from vibe import productivity as P
 
 
@@ -196,8 +197,14 @@ class Server:
     # ── state ───────────────────────────────────────────────────────────
     def emit_state(self):
         self.wire.rec("S", "backend", cfg.BACKEND)
+        # ⚠ THE NAMES COME FROM providers.py, as the personas come from
+        # personas.py — the window's Backend menu draws this record rather than
+        # a list of its own, which is the copy that went stale the day a
+        # provider was added.
+        self.wire.rec("S", "providers", " ".join(providers.NAMES))
         self.wire.rec("S", "model", self.model_label())
-        self.wire.rec("S", "cloud", "yes" if cfg.BACKEND in ("anthropic", "openai") else "no")
+        self.wire.rec("S", "cloud", "yes" if providers.is_remote(cfg.BACKEND) else "no")
+        self.emit_spend()
         self.wire.rec("S", "keywords", "yes" if keywords.available() else "no")
         self.wire.rec("S", "mode", self.mode)
         self.wire.rec("S", "persona", personas.current())
@@ -307,6 +314,15 @@ class Server:
             self.wire.rec("T", "", greet)
             self.wire.rec("E", "", "")
 
+    def emit_spend(self):
+        """Today's spend against the daily limit, as one line for the window.
+
+        Sent for every backend: a local turn costs nothing, but the figure is
+        the DAY's, and switching to synapd after an hour on Claude does not
+        make what that hour cost disappear."""
+        self.wire.rec("S", "spend", spend.summary_line())
+        self.wire.rec("S", "spendtoday", f"${spend.day_total()[0]:.2f}")
+
     def model_label(self) -> str:
         if cfg.BACKEND == "ollama":
             return cfg.OLLAMA_MODEL
@@ -316,10 +332,8 @@ class Server:
             # same words for two very different places, one of which is off on
             # the network and can stop being there.
             return f"synapd ({cfg.SYNAPD_HOST})" if cfg.SYNAPD_HOST else "synapd (local)"
-        if cfg.BACKEND == "anthropic":
-            return cfg.ANTHROPIC_MODEL
-        if cfg.BACKEND == "openai":
-            return cfg.OPENAI_MODEL
+        if providers.is_remote(cfg.BACKEND):
+            return providers.model(cfg.BACKEND) or f"{cfg.BACKEND} (its default)"
         return "llama.cpp (local)"
 
     def ensure_model(self) -> bool:
@@ -399,6 +413,8 @@ class Server:
               "goal": companion_cli.verb_goal,
               "pom": companion_cli.verb_pom,
               "quant": companion_cli.verb_quant,
+              "spend": provider_cli.verb_spend,
+              "models": provider_cli.verb_models,
               "persona": None}      # persona goes through set_persona, below
 
     def _slash(self, text: str) -> bool:
@@ -431,6 +447,10 @@ class Server:
             self.wire.rec("U", text)
             self.set_host(dec(rest).strip() if rest.strip() else "")
             return True
+        if verb == "model":
+            self.wire.rec("U", text)
+            self.set_model(dec(rest).strip() if rest.strip() else "")
+            return True
         fn = self._SLASH.get(verb)
         if fn is None:
             return False
@@ -446,6 +466,8 @@ class Server:
         # a task list drawn in the model's voice would read as something a model
         # said rather than as what is actually written down.
         self.wire.rec("X", "", buf.getvalue().rstrip() or "(nothing)")
+        if verb == "spend":
+            self.emit_spend()
         # The panel is looking at the same rows this just changed. Re-emitted
         # here rather than polled: a timer in QML would show a task appearing a
         # second or two after the line that added it, which reads as a window
@@ -549,6 +571,9 @@ class Server:
             # against a database this window already holds open is cheaper than
             # a poll that runs whether or not anything happened.
             self.emit_companion()
+            # What the turn cost, before its end record: the window draws the
+            # line where it can be seen without opening anything.
+            self.emit_spend()
             self.wire.rec("E", serial)
 
     # ── commands ────────────────────────────────────────────────────────
@@ -770,7 +795,7 @@ class Server:
             # COMPUTER. The transcription is local either way, but a line that
             # WAKES it becomes a request, and on a paid backend that request
             # leaves the machine. Saying so once is the least this can do.
-            if cfg.BACKEND in ("anthropic", "openai"):
+            if providers.is_remote(cfg.BACKEND):
                 self.wire.rec("A", f"wake is on, and the backend is {cfg.BACKEND} — "
                                    f"anything it hears you say to it goes to them. "
                                    f"`provider synapd` keeps it on this machine.")
@@ -877,10 +902,12 @@ class Server:
         self.wire.rec("S", "mode", name)
 
     def set_provider(self, name: str):
-        known = ("synapd", "ollama", "llama_cpp", "anthropic", "openai")
-        if name not in known:
-            self.wire.rec("A", f"no such backend: {name} (try {', '.join(known)})")
+        canon = providers.resolve(name)
+        if not canon:
+            self.wire.rec("A", f"no such backend: {name} "
+                               f"(try {', '.join(providers.NAMES)})")
             return
+        name = canon
         cfg.BACKEND = name
         # ⚠ DROPPED, NOT RELOADED IN PLACE. The conversation so far was held by
         # the old backend's model object, and a provider switch that carried it
@@ -889,6 +916,23 @@ class Server:
         self.model = None
         self.wire.rec("S", "reset", "yes")
         self.emit_state()
+
+    def set_model(self, arg: str):
+        """`/model [provider] [id]` — the window's door to `vibe model`.
+
+        ⚠ A LIVE SETTING, like /host: the model object was built against the
+        old choice, so it is dropped and the next turn starts a new thread on
+        the new model. Printed output goes into a tool record, as the
+        companion's commands do."""
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = provider_cli.verb_model(arg.split())
+        self.wire.rec("X", "", buf.getvalue().rstrip() or "(nothing)")
+        if rc == 0 and arg.split():
+            self.model = None
+            self.wire.rec("S", "reset", "yes")
+            self.emit_state()
+        self.wire.rec("E", "", "")
 
     def set_host(self, target: str):
         """Point synapd queries at another box's bridge, or back at this one.

@@ -77,6 +77,7 @@ def print_help():
         "  [cyan]/memory[/]                — show current memory file\n"
         "  [cyan]/tokens[/]                — show context token usage\n"
         "  [cyan]/model[/]                 — show current model info\n"
+        "  [cyan]/spend [log|limit|price][/] — what paid backends cost today, and the limits\n"
         "  [cyan]/host [name|local][/]     — which synapd answers: this box, or another over the LAN\n\n"
         "[bold]System Info[/]\n"
         "  [cyan]/sys[/]                   — CPU, RAM, disk, uptime\n"

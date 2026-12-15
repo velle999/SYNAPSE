@@ -162,19 +162,63 @@ input device while it is open, with the band a voice should reach marked.
 **The backend is switchable, including to a paid one.**
 
 ```bash
-vibe provider            # what it is now
-vibe provider anthropic  # or synapd (local, the default), ollama, openai
-vibe key anthropic       # prompts, and stores it 0600 in ~/.config/synui/ai/
+vibe provider               # every backend: which is in use, its key, its model
+vibe provider openrouter    # pick one (it applies to the next `vibe`)
+vibe key openrouter         # prompts, and stores it 0600 in ~/.config/synui/ai/
+vibe model groq <id>        # which model a provider is asked for
+vibe models groq            # the provider's own list of models, asked live
 ```
 
-The local backend is `synapd`, the model already resident on the GPU — no
-second model and no extra VRAM. `anthropic` uses the official SDK
-(`python-anthropic`, an optdepend) with adaptive thinking and the tool-use
-blocks; `openai` speaks its chat-completions endpoint. A key goes into the **system
-keyring** where a desktop has one, and into `~/.config/synui/ai/<provider>.key`
-at 0600 where it does not. The environment (`ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`) beats both, for a single run. `vibe key <provider> --forget`
-removes it from everywhere.
+| backend | what it is | key |
+|---|---|---|
+| `synapd` | the model already resident on the GPU — the default, no second model and no extra VRAM | none |
+| `ollama`, `llama_cpp` | a local model of your own | none |
+| `anthropic` | Claude, through the official SDK (`python-anthropic`, an optdepend), with adaptive thinking and the tool-use blocks | `ANTHROPIC_API_KEY` |
+| `claude_code` | Claude Code's `claude -p`, on your own Claude Code sign-in | none — sign in with `claude` |
+| `openai` | OpenAI | `OPENAI_API_KEY` |
+| `openrouter` | most of the models below and more, through one key; reports each request's exact cost | `OPENROUTER_API_KEY` |
+| `groq`, `deepseek`, `mistral`, `grok`, `kimi`, `gemini` | Groq, DeepSeek, Mistral, xAI's Grok, Moonshot's Kimi, Google's Gemini | `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `MOONSHOT_API_KEY`, `GEMINI_API_KEY` |
+
+Every paid backend except Claude and Claude Code speaks the OpenAI
+chat-completions endpoint at the provider's own address;
+`VIBE_<NAME>_HOST` in `~/.config/synui/vibe.env` points one elsewhere, and
+`VIBE_<NAME>_MAX_TOKENS` caps its replies. `claude_code` runs with Claude
+Code's own tools switched off and without your Claude Code settings, hooks,
+plugins, MCP servers or `CLAUDE.md`: vibe's tools, confirmations and sandbox
+apply exactly as with every other backend.
+
+A key goes into the **system keyring** where a desktop has one, and into
+`~/.config/synui/ai/<provider>.key` at 0600 where it does not. The variable in
+the table beats both, for a single run. `vibe key <provider> --forget` removes
+it from everywhere.
+
+**What the paid backends cost, and the limits on it.**
+
+```bash
+vibe spend                         # today, by provider and model; the month; the limits
+vibe spend log                     # the last 20 requests
+vibe spend limit job 2             # per job: one turn, every tool round in it
+vibe spend limit day 25            # per calendar day
+vibe spend limit day off
+vibe spend price groq openai/gpt-oss-120b 0.15 0.60   # USD per million tokens, in and out
+```
+
+Every request to a paid backend is recorded in `~/.local/share/vibe/spend.db`.
+The limits default to **$2.00 a job** and **$25.00 a day**. A limit stops the
+next request once it is reached, so a turn can go over by the one request it was
+already receiving.
+
+The cost of a request comes from the provider where it reports one (OpenRouter,
+Claude Code), from Anthropic's published prices for `anthropic`, or from a price
+you set with `vibe spend price`. Requests to any other provider are counted in
+tokens and shown as **unpriced** until you set a price, and unpriced requests do
+not count toward the limits. Claude Code reports list price; on a Claude plan
+that comes out of the plan's usage rather than being billed.
+
+In the chat window, **☰ ▸ Backend** lists the backends, sets the model, and
+shows what today has cost; the header shows today's figure beside the model
+while a paid backend is in use. `/spend`, `/model` and `/models` do what the
+commands do.
 
 **And synapd does not have to be on this machine.**
 

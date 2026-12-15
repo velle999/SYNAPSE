@@ -9,6 +9,7 @@ from typing import Iterator
 
 import vibe.config as cfg
 from vibe import cloud, modes
+from vibe import providers, spend
 from vibe import chibi_bridge
 from vibe import personas
 from vibe import companion_tools
@@ -143,17 +144,24 @@ class VibeModel:
         # declined" there would be read back aloud to somebody who was never
         # asked.
         self.declined_by = "user declined"
+        # The spend ledger's job: one per user turn, every tool round inside it
+        # included. `fixed_job`, when set, holds one job across many turns —
+        # what an unattended run is, and what its per-job limit counts.
+        self.job = ""
+        self.fixed_job = ""
 
+        self._init_backend(verbose)
+        self._reset_system()
+
+    def _init_backend(self, verbose: bool):
         if cfg.BACKEND == "ollama":
             self._init_ollama()
         elif cfg.BACKEND == "synapd":
             self._init_synapd()
-        elif cfg.BACKEND in ("anthropic", "openai"):
+        elif providers.is_remote(cfg.BACKEND):
             self._init_cloud()
         else:
             self._init_llama_cpp(verbose)
-
-        self._reset_system()
 
     def _init_llama_cpp(self, verbose: bool):
         from llama_cpp import Llama
@@ -190,10 +198,20 @@ class VibeModel:
         typing; a cloud provider is reachable or not at the moment of the
         request, and a probe at startup only buys a second request to be
         rate-limited by. What CAN be known now is whether there is a key, and
-        that is the mistake worth catching before a window opens."""
-        if not cfg.api_key(cfg.BACKEND):
+        that is the mistake worth catching before a window opens. Claude Code
+        has no key of vibe's — it needs the `claude` command instead."""
+        p = providers.get(cfg.BACKEND)
+        if p.kind == "cli":
+            import shutil
+            if not shutil.which(cfg.CLAUDE_CODE_BIN):
+                raise RuntimeError(
+                    "Claude Code is not installed — `claude` is not on PATH. "
+                    "Install it and sign in, or go back to the local model "
+                    "with `vibe provider synapd`")
+            return
+        if p.key_env and not cfg.api_key(p.name):
             raise RuntimeError(
-                f"no {cfg.BACKEND} key — write one with `vibe key {cfg.BACKEND}`, "
+                f"no {p.label} key — write one with `vibe key {p.name}`, "
                 f"or go back to the local model with `vibe provider synapd`"
             )
 
@@ -280,14 +298,7 @@ class VibeModel:
         """Re-initialize the backend (e.g. after changing GPU layer count)."""
         if verbose is None:
             verbose = self._verbose
-        if cfg.BACKEND == "ollama":
-            self._init_ollama()
-        elif cfg.BACKEND == "synapd":
-            self._init_synapd()
-        elif cfg.BACKEND in ("anthropic", "openai"):
-            self._init_cloud()
-        else:
-            self._init_llama_cpp(verbose)
+        self._init_backend(verbose)
         self._reset_system()
 
     def token_count(self) -> int:
@@ -306,10 +317,8 @@ class VibeModel:
             return cfg.OLLAMA_CTX
         if cfg.BACKEND == "synapd":
             return cfg.SYNAPD_CTX
-        if cfg.BACKEND == "anthropic":
-            return cfg.ANTHROPIC_CTX
-        if cfg.BACKEND == "openai":
-            return cfg.OPENAI_CTX
+        if providers.is_remote(cfg.BACKEND):
+            return providers.ctx(cfg.BACKEND)
         return cfg.N_CTX
 
     def _prune_messages(self):
@@ -417,14 +426,21 @@ class VibeModel:
                 yield content
             except Exception as e:
                 yield f"[summarization failed: {e}]"
-        elif cfg.BACKEND in ("anthropic", "openai"):
+        elif providers.is_remote(cfg.BACKEND):
             # The same call the loop makes, with the tools left off — a
-            # summary is text and a tool call in one would be noise.
+            # summary is text and a tool call in one would be noise. It costs
+            # money like any other request, so the limits and the ledger
+            # apply to it the same.
+            self.job = self.fixed_job or self.job or spend.new_job()
+            why = spend.over(self.job)
+            if why:
+                yield f"[summarization skipped: {why}]"
+                return
             try:
-                gen = (cloud.anthropic_stream(msgs, None)
-                       if cfg.BACKEND == "anthropic"
-                       else cloud.openai_stream(msgs, None))
-                for chunk in gen:
+                for chunk in self._paid_stream(msgs, None):
+                    if "vibe_usage" in chunk:
+                        self._note_usage(chunk["vibe_usage"])
+                        continue
                     part = chunk["choices"][0].get("delta", {}).get("content")
                     if part:
                         yield part
@@ -471,6 +487,7 @@ class VibeModel:
         # by hand is honoured verbatim and routes nothing.
         self.active_mode = modes.resolve(self.mode, user_text)
         self._turn_tools = modes.tools_for(self.active_mode, TOOL_SCHEMAS)
+        self.job = self.fixed_job or spend.new_job()
 
         # The mode's instruction rides on the USER turn rather than the system
         # block, for the reason the tool reminder does: on a Mistral the system
@@ -516,6 +533,20 @@ class VibeModel:
                 yield "\n[max tool iterations reached — stopping]\n"
                 return
 
+            # ── The spending limits, before every paid request ───────────────
+            #
+            # ⚠ BEFORE EACH ROUND, not once per turn. An agent turn is a loop of
+            # model calls with tools between them, and the expensive turn is
+            # the one that keeps going — checked only at the start, a turn
+            # could run its whole budget of rounds past the limit.
+            if providers.is_remote(cfg.BACKEND):
+                why = spend.over(self.job)
+                if why:
+                    yield f"\n[stopped: {why}]\n"
+                    self._messages.append({"role": "assistant",
+                                           "content": f"[stopped: {why}]"})
+                    return
+
             # ── Call the model ────────────────────────────────────────────────
             try:
                 stream = self._stream_completion(
@@ -545,6 +576,9 @@ class VibeModel:
 
             try:
                 for chunk in stream:
+                    if "vibe_usage" in chunk:
+                        self._note_usage(chunk["vibe_usage"])
+                        continue
                     delta = chunk["choices"][0].get("delta", {})
 
                     # Accumulate text tokens
@@ -804,11 +838,8 @@ class VibeModel:
             )
         if cfg.BACKEND == "synapd":
             return self._synapd_stream(no_tools=no_tools)
-        if cfg.BACKEND == "anthropic":
-            return cloud.anthropic_stream(
-                self._messages, None if no_tools else self._turn_tools)
-        if cfg.BACKEND == "openai":
-            return cloud.openai_stream(
+        if providers.is_remote(cfg.BACKEND):
+            return self._paid_stream(
                 self._messages, None if no_tools else self._turn_tools,
                 tool_choice=tool_choice)
         kwargs = dict(
@@ -825,6 +856,21 @@ class VibeModel:
             kwargs["tools"] = self._turn_tools
             kwargs["tool_choice"] = tool_choice
         return self._llm.create_chat_completion(**kwargs)
+
+    def _paid_stream(self, messages: list, tools, tool_choice: str = "auto"):
+        """The stream for whichever remote provider is the backend."""
+        k = providers.kind(cfg.BACKEND)
+        if k == "anthropic":
+            return cloud.anthropic_stream(messages, tools)
+        if k == "cli":
+            return cloud.claude_code_stream(messages, tools)
+        return cloud.compat_stream(cfg.BACKEND, messages, tools,
+                                   tool_choice=tool_choice)
+
+    def _note_usage(self, u: dict):
+        """One request's usage into the spend ledger, against this turn's job."""
+        spend.record(cfg.BACKEND, providers.model(cfg.BACKEND), u,
+                     self.job or spend.new_job())
 
     def _trim_messages_for_ollama(self) -> list[dict]:
         """Return messages with oversized assistant content truncated to avoid HTTP 500."""
