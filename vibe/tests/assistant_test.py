@@ -225,6 +225,23 @@ check("…and states BOTH branches, so it cannot push a fact question into a gre
 check("…and forbids announcing a tool instead of emitting one",
       "do not announce it and do not ask first" in withtools)
 
+# ⛔ A PAST CALL IS WRITTEN ONCE. The stored turn holds the block the model
+# wrote AND the parsed call; both used to be rendered, and Claude Code read the
+# transcript back as having "sent the request twice by mistake".
+CALLED = [{"role": "user", "content": "list it"},
+          {"role": "assistant",
+           "content": 'Looking.\n<tool_call>{"name": "list_dir", "arguments": {"path": "/x"}}</tool_call>',
+           "tool_calls": [{"id": "t", "type": "function",
+                           "function": {"name": "list_dir", "arguments": '{"path": "/x"}'}}]},
+          {"role": "tool", "content": "/x:\n  a.txt"},
+          {"role": "user", "content": "and?"}]
+once = sc.flatten_messages(CALLED, None, "")
+check("a past tool call appears in the transcript once, with the text before it",
+      once.count("<tool_call>") == 1 and "Looking." in once, once)
+unclosed = [dict(CALLED[1], content='<tool_call>{"name": "list_dir", "arguments": {"path": "/x"}}')]
+check("…an unclosed block too",
+      sc.flatten_messages(CALLED[:1] + unclosed + CALLED[2:], None, "").count("<tool_call>") == 1)
+
 # The guard that does not depend on getting any of the above right.
 check("a reply that starts writing the user's turn is cut",
       sc.trim_hallucinated_turn("Answer.\n◁user▷ next?") == "Answer.")

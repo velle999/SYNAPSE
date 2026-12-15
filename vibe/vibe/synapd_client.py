@@ -293,8 +293,19 @@ def trim_hallucinated_turn(text: str) -> str:
 
 
 def _render_tool_calls(content: str, msg: dict) -> str:
-    """An assistant turn, with its tool calls written the way it must write them."""
-    out = content
+    """An assistant turn, with its tool calls written the way it must write them.
+
+    ⛔ ONCE. On a text-protocol backend the turn's content still holds the
+    <tool_call> block the model wrote — llm.py keeps the whole reply and parses
+    the calls out of it — so appending the parsed calls as well showed every
+    past call twice. Claude Code, reading such a transcript back, said it had
+    "sent the request twice by mistake". Everything from the first block on is
+    the calls, and they are written below; the text before it is kept."""
+    out = content or ""
+    if msg.get("tool_calls"):
+        cut = out.find("<tool_call>")
+        if cut >= 0:
+            out = out[:cut]
     for tc in msg.get("tool_calls") or []:
         fn = tc.get("function", {})
         out += (f'\n<tool_call>{{"name": "{fn.get("name", "")}", '

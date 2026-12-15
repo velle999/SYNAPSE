@@ -140,7 +140,7 @@ def _anthropic_messages(messages: list) -> tuple:
     return system, out
 
 
-def anthropic_stream(messages: list, tools: list | None):
+def anthropic_stream(messages: list, tools: list | None, model: str = ""):
     """Yield llm.py's chunk shape from an Anthropic streamed response.
 
     Streaming is not a nicety here: `max_tokens` is in the thousands and a
@@ -151,7 +151,7 @@ def anthropic_stream(messages: list, tools: list | None):
     system, msgs = _anthropic_messages(messages)
 
     kwargs = dict(
-        model=providers.model("anthropic"),
+        model=model or providers.model("anthropic"),
         max_tokens=cfg.ANTHROPIC_MAX_TOKENS,
         messages=msgs,
         # ⚠ Adaptive, and SUMMARISED. The default on this model family is
@@ -258,7 +258,8 @@ def _http_error(label: str, e: urllib.error.HTTPError) -> CloudError:
 
 
 def compat_stream(name: str, messages: list, tools: list | None,
-                  tool_choice: str = "auto"):
+                  tool_choice: str = "auto", model: str = "",
+                  temperature: float | None = None):
     """The same chat-completions call the ollama backend makes, with a key.
 
     Not streamed, and faked as one chunk, for the reason the ollama path is not:
@@ -272,7 +273,7 @@ def compat_stream(name: str, messages: list, tools: list | None,
     """
     p = providers.get(name)
     key = _key_or_raise(p.name)
-    model = providers.model(p.name)
+    model = model or providers.model(p.name)
     if not model:
         raise CloudError(f"no {p.label} model chosen — `vibe models {p.name}` "
                          f"lists them, `vibe model {p.name} <id>` picks one")
@@ -281,7 +282,8 @@ def compat_stream(name: str, messages: list, tools: list | None,
         "model": model,
         "messages": [m for m in messages],
         "stream": False,
-        "temperature": personas.temperature(),
+        "temperature": (personas.temperature() if temperature is None
+                        else temperature),
     }
     cap = cfg.setting(f"VIBE_{p.name.upper()}_MAX_TOKENS")
     if cap.isdigit():
@@ -384,7 +386,7 @@ def _cli_workdir() -> Path:
     return d
 
 
-def claude_code_stream(messages: list, tools: list | None):
+def claude_code_stream(messages: list, tools: list | None, model: str = ""):
     exe = shutil.which(cfg.CLAUDE_CODE_BIN)
     if not exe:
         raise CloudError("Claude Code is not installed — `claude` is not on "
@@ -395,7 +397,7 @@ def claude_code_stream(messages: list, tools: list | None):
             "--setting-sources", "", "--tools", "", "--strict-mcp-config"]
     if system:
         argv += ["--system-prompt", system]
-    model = providers.model("claude_code")
+    model = model or providers.model("claude_code")
     if model:
         argv += ["--model", model]
     # ⚠ A vibe started from inside a Claude Code session inherits its markers,

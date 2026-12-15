@@ -122,7 +122,26 @@ class VibeModel:
                        "desktop_action", "desktop_setting", "move_file"}
                       | companion_tools.WRITE_TOOLS)
 
-    def __init__(self, verbose: bool = False):
+    # Defaults for what __init__ sets, so a model built without it (the tests
+    # make bare ones with __new__) still follows cfg.BACKEND and is no member.
+    _backend = ""
+    _model = ""
+    member = None
+    parent_job = ""
+    parent_cap = None
+    extra_confirm = frozenset()
+
+    def __init__(self, verbose: bool = False, *, backend: str = "",
+                 model: str = "", member: dict | None = None, llm=None):
+        """`backend` and `model` pin this model to a provider of its own —
+        a crew member's. Left empty, it follows cfg.BACKEND and the configured
+        model live, which is what the window and the REPL always did.
+        `member` makes it a crew member (vibe/crew.py): its brief in place of
+        the persona, and no `dispatch`. `llm` lends it an in-process Llama
+        that is already loaded — two in one process would be two in VRAM."""
+        self._backend = backend
+        self._model = model
+        self.member = member
         self._messages: list[dict] = []
         self._think_filter = _ThinkFilter()
         self._llm = None
@@ -164,16 +183,54 @@ class VibeModel:
         # tetris"; an unattended run turns it off, because "Nothing new today."
         # is a whole answer to a routine and must not become a Python file.
         self.code_retry = True
+        # A crew member's dispatcher's job and its limit: every round a member
+        # makes is checked against the turn that sent it as well as its own,
+        # so a crew cannot spend past the limit of the work it is part of.
+        self.parent_job = ""
+        self.parent_cap = None
+        self._children_of = ""
+        self._children = 0
 
-        self._init_backend(verbose)
+        if llm is not None and self.backend == "llama_cpp":
+            self._llm = llm
+        else:
+            self._init_backend(verbose)
         self._reset_system()
 
+    @property
+    def backend(self) -> str:
+        """The provider this model asks: its own if pinned, else cfg.BACKEND."""
+        return self._backend or cfg.BACKEND
+
+    @property
+    def model_id(self) -> str:
+        """The model asked for, "" for the provider's own default."""
+        if self._model:
+            return self._model
+        if self.backend == "ollama":
+            return cfg.OLLAMA_MODEL
+        return providers.model(self.backend)
+
+    def next_child_job(self) -> str:
+        """The next crew dispatch's job id under this turn's: `<job>.<n>`."""
+        if self._children_of != self.job:
+            self._children_of, self._children = self.job, 0
+        self._children += 1
+        return f"{self.job}.{self._children}"
+
+    def _temperature(self) -> float:
+        """The persona's, for the person's conversation; a crew member works
+        at the default — a sarcastic coder is not what anybody configured."""
+        if self.member:
+            return personas.PROFILES["default"]["temperature"]
+        return personas.temperature()
+
     def _init_backend(self, verbose: bool):
-        if cfg.BACKEND == "ollama":
+        if self.backend == "ollama":
             self._init_ollama()
-        elif cfg.BACKEND == "synapd":
+        elif self.backend == "synapd":
             self._init_synapd()
-        elif providers.is_remote(cfg.BACKEND):
+        elif providers.is_remote(self.backend):
             self._init_cloud()
         else:
             self._init_llama_cpp(verbose)
@@ -215,7 +272,7 @@ class VibeModel:
         rate-limited by. What CAN be known now is whether there is a key, and
         that is the mistake worth catching before a window opens. Claude Code
         has no key of vibe's — it needs the `claude` command instead."""
-        p = providers.get(cfg.BACKEND)
+        p = providers.get(self.backend)
         if p.kind == "cli":
             import shutil
             if not shutil.which(cfg.CLAUDE_CODE_BIN):
@@ -301,8 +358,13 @@ class VibeModel:
         # user written by another program, and a memory that can issue orders
         # is an injection surface. Empty on a machine without chibi, which is
         # every plain-Arch install. See vibe/chibi_bridge.py.
-        system_content += chibi_bridge.memory_section()
-        system_content += personas.voice_section()
+        if self.member:
+            # A crew member's brief, in place of both — see crew.role_section.
+            from vibe import crew
+            system_content += crew.role_section(self.member)
+        else:
+            system_content += chibi_bridge.memory_section()
+            system_content += personas.voice_section()
         self._messages = [
             {"role": "system", "content": system_content}
         ]
@@ -320,7 +382,7 @@ class VibeModel:
 
     def token_count(self) -> int:
         text = " ".join(m.get("content", "") or "" for m in self._messages)
-        if cfg.BACKEND == "llama_cpp" and self._llm:
+        if self.backend == "llama_cpp" and self._llm:
             try:
                 return len(self._llm.tokenize(text.encode())) if text else 0
             except Exception:
@@ -330,12 +392,12 @@ class VibeModel:
 
     @property
     def context_limit(self) -> int:
-        if cfg.BACKEND == "ollama":
+        if self.backend == "ollama":
             return cfg.OLLAMA_CTX
-        if cfg.BACKEND == "synapd":
+        if self.backend == "synapd":
             return cfg.SYNAPD_CTX
-        if providers.is_remote(cfg.BACKEND):
-            return providers.ctx(cfg.BACKEND)
+        if providers.is_remote(self.backend):
+            return providers.ctx(self.backend)
         return cfg.N_CTX
 
     def _prune_messages(self):
@@ -399,11 +461,11 @@ class VibeModel:
         name. An unknown backend answers no, which is the safe way round — a
         missing directive costs a little thinking, an unwanted one is noise in
         the prompt."""
-        if cfg.BACKEND == "synapd":
+        if self.backend == "synapd":
             name = self._synapd_model
-        elif cfg.BACKEND == "ollama":
-            name = cfg.OLLAMA_MODEL
-        elif cfg.BACKEND == "llama_cpp":
+        elif self.backend == "ollama":
+            name = self.model_id
+        elif self.backend == "llama_cpp":
             name = str(cfg.MODEL_PATH)
         else:
             name = ""
@@ -418,14 +480,14 @@ class VibeModel:
             {"role": "user", "content": self._user_content(user_text)}
         ]
 
-        if cfg.BACKEND == "ollama":
+        if self.backend == "ollama":
             # Non-streaming, no tools
             payload = json.dumps({
-                "model": cfg.OLLAMA_MODEL,
+                "model": self.model_id,
                 "messages": msgs,
                 "stream": False,
                 "options": {
-                    "temperature": personas.temperature(),
+                    "temperature": self._temperature(),
                     "num_predict": cfg.MAX_TOKENS,
                     "num_ctx": cfg.OLLAMA_CTX,
                     "num_gpu": cfg.OLLAMA_NUM_GPU,
@@ -443,7 +505,7 @@ class VibeModel:
                 yield content
             except Exception as e:
                 yield f"[summarization failed: {e}]"
-        elif providers.is_remote(cfg.BACKEND):
+        elif providers.is_remote(self.backend):
             # The same call the loop makes, with the tools left off — a
             # summary is text and a tool call in one would be noise. It costs
             # money like any other request, so the limits and the ledger
@@ -463,7 +525,7 @@ class VibeModel:
                         yield part
             except Exception as e:
                 yield f"[summarization failed: {e}]"
-        elif cfg.BACKEND == "synapd":
+        elif self.backend == "synapd":
             # Single-shot, no tools described in the prompt.
             try:
                 yield synapd_client.query(
@@ -480,7 +542,7 @@ class VibeModel:
             # llama-cpp: create completion without tools
             for chunk in self._llm.create_chat_completion(
                 messages=msgs,
-                temperature=personas.temperature(),
+                temperature=self._temperature(),
                 max_tokens=cfg.MAX_TOKENS,
                 stream=True,
             ):
@@ -503,7 +565,7 @@ class VibeModel:
         # question with no tools and then act on the next line. A mode chosen
         # by hand is honoured verbatim and routes nothing.
         self.active_mode = modes.resolve(self.mode, user_text)
-        self._turn_tools = modes.tools_for(self.active_mode, TOOL_SCHEMAS)
+        self._turn_tools = self._tools_for_turn()
         self.job = self.fixed_job or spend.new_job()
         self.stop_reason = ""
 
@@ -512,7 +574,12 @@ class VibeModel:
         # block is folded into the FIRST user turn, so by message ten it is
         # thousands of tokens behind the question and a 7B has stopped
         # following it.
-        text_for_model = user_text + modes.PROMPT.get(self.active_mode, "")
+        if self.member:
+            from vibe import crew
+            text_for_model = user_text + crew.turn_prompt(self.member,
+                                                          self.active_mode)
+        else:
+            text_for_model = user_text + modes.PROMPT.get(self.active_mode, "")
         # ⚠ ONLY WHEN THE LINE IS ABOUT THIS MACHINE. An ASK turn with no tools
         # asked about a real folder invented its contents; see modes._ASK_NO_INVENT.
         if self.active_mode == modes.ASK:
@@ -521,7 +588,8 @@ class VibeModel:
         # described once in a system block Mistral folded into turn one has
         # faded by message ten, and a persona that quietly stops being itself
         # halfway through a conversation is the whole feature not working.
-        text_for_model += personas.reminder()
+        if not self.member:
+            text_for_model += personas.reminder()
 
         self._messages.append({
             "role": "user",
@@ -544,6 +612,7 @@ class VibeModel:
         _no_tools = False        # disable tools entirely (for code-block retries)
         _original_user_text = user_text  # saved for clean retry
         _loop_count = 0
+        _dispatched = False      # a crew member worked on this turn
 
         while True:
             _loop_count += 1
@@ -557,8 +626,13 @@ class VibeModel:
             # model calls with tools between them, and the expensive turn is
             # the one that keeps going — checked only at the start, a turn
             # could run its whole budget of rounds past the limit.
-            if providers.is_remote(cfg.BACKEND):
+            if providers.is_remote(self.backend):
                 why = spend.over(self.job, self.job_cap)
+                # ⚠ AND THE DISPATCHER'S. A crew member's rounds count toward
+                # the turn that sent it (spend.job_total adds the children),
+                # so its limit is checked here as well as the member's own.
+                if not why and self.parent_job:
+                    why = spend.over(self.parent_job, self.parent_cap)
                 if why:
                     self.stop_reason = why
                     yield f"\n[stopped: {why}]\n"
@@ -736,7 +810,11 @@ class VibeModel:
                 # dangerous one: a folder listing that was never read, reported
                 # as fact. None of them ran anything, so the honest reading of
                 # all three is that the turn has not happened yet.
+                # ⚠ NOT AFTER A DISPATCH either: "Here are the files the
+                # researcher found" is the crew's real result, and forcing a
+                # tool call here would send the work out — and pay — again.
                 if (_toolpush_remaining > 0 and self._turn_tools
+                        and not _dispatched
                         and self.active_mode == modes.AGENT
                         and not _has_code_block and _TOOL_STALL_RE.search(_visible)):
                     _toolpush_remaining -= 1
@@ -778,7 +856,11 @@ class VibeModel:
                 # answer to a question about this machine — "I need to look."
                 # — was read as a stall and retried into a Python file the user
                 # never asked for. Measured 2 of 3 turns.
+                # ⚠ NOT AFTER A DISPATCH. The reply then reports what the
+                # crew did, and "Done — the coder fixed it." is all of it;
+                # retried, the conversation is reset and a program demanded.
                 if (_autopush_remaining > 0 and _is_stall and self.code_retry
+                        and not _dispatched
                         and self.active_mode == modes.AGENT):
                     _autopush_remaining -= 1
                     # Signal to UI that we're retrying
@@ -827,7 +909,18 @@ class VibeModel:
 
                 yield f"\x00TOOL_START\x00{name}\x00{json.dumps(args)}\x00"
 
-                if not self._gate(name, args):
+                if name == "dispatch" and not self.member:
+                    # ⚠ NOT A TOOL CALL LIKE THE OTHERS: a whole model runs
+                    # inside it, and its tool records are passed up as they
+                    # happen. Not gated itself — every tool the member reaches
+                    # for passes through this same gate. See vibe/crew.py.
+                    from vibe import crew
+                    _dispatched = True
+                    try:
+                        result = yield from crew.dispatch(self, args)
+                    except Exception as e:            # noqa: BLE001
+                        result = f"Error executing dispatch: {e}"
+                elif not self._gate(name, args):
                     result = f"[skipped: {self.declined_by} to run {name}]"
                 else:
                     try:
@@ -848,22 +941,43 @@ class VibeModel:
 
             # Loop: send tool results back to model
 
+    def _tools_for_turn(self) -> list | None:
+        """What this turn may reach for: the mode's tools, plus `dispatch` when
+        there is a crew — or, for a crew member, its own narrower list.
+
+        ⚠ dispatch IS OFFERED IN PLAN TOO. A member dispatched from a PLAN turn
+        runs in PLAN itself (crew.ceiling), so it can look and not change, and
+        a plan that had a researcher read the configs first is a better plan.
+        Never in ASK: ASK has no tools at all."""
+        from vibe import crew
+        if self.member:
+            return crew.tools_for(self.member, self.active_mode, TOOL_SCHEMAS)
+        tools = modes.tools_for(self.active_mode, TOOL_SCHEMAS)
+        if self.active_mode in (modes.AGENT, modes.PLAN):
+            try:
+                d = crew.schema(crew.members())
+            except Exception:                      # noqa: BLE001
+                d = None
+            if d:
+                tools = list(tools or []) + [d]
+        return tools
+
     def _stream_completion(self, force_tool: bool = False, no_tools: bool = False):
         tool_choice = "required" if force_tool else "auto"
-        if cfg.BACKEND == "ollama":
+        if self.backend == "ollama":
             return self._ollama_stream(
                 tool_choice=tool_choice,
                 no_tools=no_tools,
             )
-        if cfg.BACKEND == "synapd":
+        if self.backend == "synapd":
             return self._synapd_stream(no_tools=no_tools)
-        if providers.is_remote(cfg.BACKEND):
+        if providers.is_remote(self.backend):
             return self._paid_stream(
                 self._messages, None if no_tools else self._turn_tools,
                 tool_choice=tool_choice)
         kwargs = dict(
             messages=self._messages,
-            temperature=personas.temperature(),
+            temperature=self._temperature(),
             top_p=cfg.TOP_P,
             top_k=cfg.TOP_K,
             min_p=cfg.MIN_P,
@@ -878,17 +992,18 @@ class VibeModel:
 
     def _paid_stream(self, messages: list, tools, tool_choice: str = "auto"):
         """The stream for whichever remote provider is the backend."""
-        k = providers.kind(cfg.BACKEND)
+        k = providers.kind(self.backend)
         if k == "anthropic":
-            return cloud.anthropic_stream(messages, tools)
+            return cloud.anthropic_stream(messages, tools, model=self._model)
         if k == "cli":
-            return cloud.claude_code_stream(messages, tools)
-        return cloud.compat_stream(cfg.BACKEND, messages, tools,
-                                   tool_choice=tool_choice)
+            return cloud.claude_code_stream(messages, tools, model=self._model)
+        return cloud.compat_stream(self.backend, messages, tools,
+                                   tool_choice=tool_choice, model=self._model,
+                                   temperature=self._temperature())
 
     def _note_usage(self, u: dict):
         """One request's usage into the spend ledger, against this turn's job."""
-        spend.record(cfg.BACKEND, providers.model(cfg.BACKEND), u,
+        spend.record(self.backend, self.model_id, u,
                      self.job or spend.new_job())
 
     def _trim_messages_for_ollama(self) -> list[dict]:
@@ -905,11 +1020,11 @@ class VibeModel:
     def _ollama_stream(self, tool_choice: str = "auto", no_tools: bool = False):
         """Non-streaming ollama call, faked as a stream of chunks."""
         body: dict = {
-            "model": cfg.OLLAMA_MODEL,
+            "model": self.model_id,
             "messages": self._trim_messages_for_ollama(),
             "stream": False,
             "options": {
-                "temperature": personas.temperature(),
+                "temperature": self._temperature(),
                 "top_p": cfg.TOP_P,
                 "top_k": cfg.TOP_K,
                 "repeat_penalty": cfg.REPEAT_PENALTY,

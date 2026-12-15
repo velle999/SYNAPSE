@@ -134,7 +134,43 @@ pkgver=0.1.0
 #   notify-send, the real systemd-analyze. Live: a Claude Code (Haiku) run read
 #   a folder through list_dir, had its write_file declined and logged, and its
 #   reported cost reached the ledger. All nine suites green.
-pkgrel=43
+# 44: A CREW. `vibe crew add NAME --preset researcher|coder|reviewer|writer` or
+#   `--role "…"` keeps a member in ~/.config/synui/ai/crew/<name>.json: a role
+#   (what the assistant reads to choose it), a brief, and optionally its own
+#   provider, model, mode, tools and budget; `set` changes some of it, an empty
+#   value clears. Once there is a crew the assistant has a `dispatch` tool, in
+#   Agent and Plan, never Ask; with no crew the tools sent are exactly 43's.
+#   The member runs in a VibeModel of its own — backend and model are now
+#   per-model, following cfg.BACKEND when not pinned, so the window and the
+#   REPL are unchanged — with its brief in place of the persona and chibi's
+#   memory, and only the task. Its tool records come up as "<member> ›
+#   <tool>"; its last round's text is the tool result, closed with an end
+#   line (the text protocol's tool reminder rides on that turn, and Claude
+#   Code took it for the member's words).
+#   THE SAME GATE: a member's gated tools ask the same person, the ask naming
+#   the member; in a routine they are declined as usual. It runs in the LOWER
+#   of its mode and the turn's (a coder from a Plan turn plans), and has no
+#   dispatch of its own. A member made read-only is told to look and report,
+#   not PLAN's numbered steps — Haiku appended a plan to its findings.
+#   MONEY: a dispatch is job <parent>.<n>; spend.job_total of a job now counts
+#   its children, so the per-job limit covers the crew, and every member round
+#   checks the dispatcher's limit as well as its own --budget. A member on the
+#   local model is refused during a game. A turn stopped mid-dispatch leaves
+#   the member's job `stopped`. jobs.db gains agent and parent (added to a 43
+#   file); `vibe jobs` prints 3f2a91c0.1 and `vibe jobs show` a run's crew.
+#   `vibe run --agent NAME`, `vibe routine add … --agent NAME`. Window ☰ ▸
+#   Crew and /crew; REPL /crew.
+#   FIXED: on synapd and Claude Code every past tool call was in the transcript
+#   twice — the stored turn keeps the block the model wrote and the parsed call
+#   was appended again; Claude Code said it had "sent the request twice by
+#   mistake". A turn that dispatched is not retried for its answer: not as a
+#   program for a short one ("Done — the coder fixed it."), and not as an
+#   invented listing for "Here are the files the researcher found", which
+#   would have sent the work out, and paid for it, again.
+#   tests/crew_test.py: 83 assertions, two fake providers, no network.
+#   Live: Claude Code (Haiku) dispatched a researcher, which listed a folder in
+#   Plan and answered; its cost sat under the run's. All ten suites green.
+pkgrel=44
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

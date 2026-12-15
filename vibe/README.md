@@ -265,6 +265,45 @@ In the chat window, **☰ ▸ Routines** lists the routines and their recent run
 `/routine` and `/jobs` do what the commands do, and `/routine run <name>` starts
 a routine in the background.
 
+**It can hand work to a crew.**
+
+```bash
+vibe crew presets                       # researcher, coder, reviewer, writer
+vibe crew add researcher --preset researcher --provider openrouter
+vibe crew add coder --preset coder --provider claude_code --budget 0.50
+vibe crew add ledger --role "keeps my budget spreadsheet in ~/money" \
+    --instructions "Read ~/money/2026.csv before you answer." --mode plan
+vibe crew                               # who is on it
+vibe crew show coder                    # its settings and its last jobs
+vibe crew set coder --model haiku
+vibe crew rm ledger
+
+vibe run --agent researcher "what is taking the space in ~/Videos?"
+vibe routine add weekly "Sun 20:00" "what changed in ~/projects this week?" --agent researcher
+```
+
+A crew member has a name, a role, and optionally its own instructions,
+provider, model, mode, tools and budget. Each one is kept in
+`~/.config/synui/ai/crew/<name>.json`. Once there is a crew, the assistant can
+hand a task to a member with its `dispatch` tool, in Agent and Plan mode. The
+member works on its own backend with only the task it was given, and its
+answer comes back to the assistant. Its tool calls show in the window as they
+happen, under its name.
+
+A member does no more than the conversation could. It works in its own mode or
+the conversation's, whichever does less: a coder sent from a Plan turn reads
+and plans. Anything that asks first in the window asks you, naming the member,
+and in a routine it is declined as usual. A member cannot hand work on.
+
+What a member spends counts toward the job that sent it, so the per-job limit
+covers the whole crew. A member's `--budget` is a smaller limit on its own
+share of each task. `vibe jobs` lists each dispatch as its own job
+(`3f2a91c0.1`), and `vibe jobs show` on a run lists its crew. While a game is
+running, a member on the local model is not started.
+
+In the chat window, **☰ ▸ Crew** lists the crew and the presets, and `/crew`
+does what the command does.
+
 **And synapd does not have to be on this machine.**
 
 ```bash
@@ -458,6 +497,7 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/spend`   | What paid backends cost today, and the limits     |
 | `/routine` | Tasks carried out on a schedule — add, run, on, off, rm |
 | `/jobs`    | The last runs, and what each one did              |
+| `/crew`    | Members the assistant can hand work to — add, set, show, rm |
 | `/save`    | Summarize session to `.vibe/memory.md`            |
 | `/memory`  | Print current `.vibe/memory.md`                   |
 | `/exit`    | Quit                                              |

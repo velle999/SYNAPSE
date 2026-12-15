@@ -15,6 +15,11 @@ Statuses:
   skipped   it did not start: a game is running and the backend is the local
             model synui has stopped for it
 
+A crew dispatch (vibe/crew.py) is a job too: id `<parent>.<n>`, `agent` the
+member, `parent` the job or chat turn that sent it. A member given a task
+directly (`vibe run --agent`, a routine with an agent) has `agent` and no
+parent.
+
 ⚠ Connections are per call and short-lived — the store.py rule. A timer can
 start two routines in the same second, and the window reads this while they
 run.
@@ -43,7 +48,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     ended DATETIME,
     result TEXT,
     error TEXT,
-    pid INTEGER
+    pid INTEGER,
+    agent TEXT,
+    parent TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_routine ON jobs(routine);
 CREATE INDEX IF NOT EXISTS idx_jobs_started ON jobs(started);
@@ -58,6 +65,9 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON job_events(job);
 """
 
 STATUSES = ("running", "done", "stopped", "failed", "skipped")
+
+# Columns added after the table first shipped, for a jobs.db made before them.
+_ADDED = (("agent", "TEXT"), ("parent", "TEXT"))
 
 
 def db_path() -> Path:
@@ -77,6 +87,10 @@ def _db():
     con.row_factory = sqlite3.Row
     try:
         con.executescript(SCHEMA)
+        have = {r[1] for r in con.execute("PRAGMA table_info(jobs)")}
+        for col, typ in _ADDED:
+            if col not in have:
+                con.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
         yield con
         con.commit()
     finally:
@@ -84,11 +98,14 @@ def _db():
 
 
 def create(job: str, task: str, *, routine: str = "", provider: str = "",
-           model: str = "", mode: str = "") -> None:
+           model: str = "", mode: str = "", agent: str = "",
+           parent: str = "") -> None:
     with _db() as con:
         con.execute("INSERT INTO jobs (id, routine, task, provider, model, mode,"
-                    " status, pid) VALUES (?,?,?,?,?,?, 'running', ?)",
-                    (job, routine or None, task, provider, model, mode, os.getpid()))
+                    " status, pid, agent, parent)"
+                    " VALUES (?,?,?,?,?,?, 'running', ?,?,?)",
+                    (job, routine or None, task, provider, model, mode,
+                     os.getpid(), agent or None, parent or None))
 
 
 def finish(job: str, status: str, result: str = "", error: str = "") -> None:
@@ -129,16 +146,53 @@ def state(row) -> str:
     return row["status"]
 
 
+def short(job: str) -> str:
+    """The id as `vibe jobs` prints it: 8 characters, and a crew dispatch's
+    number after them — `1a2b3c4d.2`."""
+    head, dot, n = job.partition(".")
+    return head[:8] + (f".{n}" if dot else "")
+
+
 def get(prefix: str):
-    """The job whose id starts with `prefix`, or None (also when ambiguous)."""
+    """The job `prefix` names, or None (also when ambiguous): a whole id, the
+    start of one, or a dispatch as `short()` prints it (`1a2b3c4d.2`).
+
+    ⚠ A PLAIN PREFIX NAMES A TOP-LEVEL JOB. Every dispatch's id begins with
+    its parent's, so without this `vibe jobs show 1a2b3c4d` would match the
+    run and its whole crew, and answer nothing."""
+    prefix = prefix.strip()
+    if not prefix:
+        return None
     with _db() as con:
-        rows = con.execute("SELECT * FROM jobs WHERE id LIKE ? ORDER BY started DESC",
-                           (prefix + "%",)).fetchall()
+        row = con.execute("SELECT * FROM jobs WHERE id = ?", (prefix,)).fetchone()
+        if row is not None:
+            return row
+        head, dot, n = prefix.partition(".")
+        if dot:
+            rows = con.execute(
+                "SELECT * FROM jobs WHERE substr(id, 1, ?) = ?"
+                " AND substr(id, instr(id, '.') + 1) = ?",
+                (len(head), head, n)).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM jobs WHERE substr(id, 1, ?) = ? AND instr(id, '.') = 0",
+                (len(prefix), prefix)).fetchall()
     return rows[0] if len(rows) == 1 else None
 
 
-def recent(n: int = 20, routine: str = "") -> list:
+def children(job: str) -> list:
+    """The crew dispatches a job made, in order."""
     with _db() as con:
+        return con.execute("SELECT * FROM jobs WHERE parent = ?"
+                           " ORDER BY started, rowid", (job,)).fetchall()
+
+
+def recent(n: int = 20, routine: str = "", agent: str = "") -> list:
+    with _db() as con:
+        if agent:
+            return con.execute("SELECT * FROM jobs WHERE agent = ?"
+                               " ORDER BY started DESC, rowid DESC LIMIT ?",
+                               (agent, int(n))).fetchall()
         if routine:
             return con.execute("SELECT * FROM jobs WHERE routine = ?"
                                " ORDER BY started DESC, rowid DESC LIMIT ?",

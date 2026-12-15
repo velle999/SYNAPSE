@@ -17,6 +17,10 @@ tools and the same tool loop as the chat window, with three differences:
      one per-job limit — a routine's own `budget` if it has one, else
      vibe.env's — and the day limit as always.
 
+A job can be given to a member of the crew (`agent`, vibe/crew.py): it runs
+as that member — its brief, and its provider, model, mode and budget wherever
+the run does not name its own — with no `dispatch` of its own.
+
 ⛔ A GAME STOPS A LOCAL RUN BEFORE IT STARTS. While a game is running synui
 stops synapd to give it the GPU, and synapd.socket would start it again on the
 first query: a routine at the wrong moment would load the model back into the
@@ -96,8 +100,8 @@ def _toast(title: str, body: str):
 
 
 def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
-        mode: str = modes.AGENT, budget: float | None = None, job: str = "",
-        notify: bool = True, confirm=None, out=None) -> int:
+        mode: str = "", budget: float | None = None, job: str = "",
+        notify: bool = True, confirm=None, out=None, agent: str = "") -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
 
     `confirm`, when given, is a person's yes/no for the tools that ask first;
@@ -106,6 +110,26 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     ⚠ ITS OWN PROCESS. This sets the backend and model for the process it runs
     in — never call it inside the window's engine."""
     out = out or sys.stdout
+    member = None
+    if agent:
+        from vibe import crew
+        member = crew.load(agent)
+        if member is None:
+            job = job or spend.new_job()
+            why = (f"nobody on the crew is called {agent!r} — `vibe crew` "
+                   f"lists them")
+            jobs.create(job, task, routine=routine, mode=mode or modes.AGENT,
+                        agent=agent)
+            jobs.event(job, "error", why)
+            jobs.finish(job, "failed", error=why)
+            print(f"failed: {why}", file=out)
+            return EXIT_FAILED
+        # The run's own settings first, the member's where it names none.
+        provider = provider or member.get("provider", "")
+        model = model or member.get("model", "")
+        mode = mode or member.get("mode", "")
+        if budget is None and member.get("budget") is not None:
+            budget = float(member["budget"])
     name = providers.resolve(provider) if provider else cfg.BACKEND
     if provider and not name:
         print(f"no such provider: {provider}", file=out)
@@ -118,9 +142,10 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     if mode not in modes.MODES:
         mode = modes.AGENT
     job = job or spend.new_job()
-    label = f"routine {routine}" if routine else "job"
+    label = (f"routine {routine}" if routine
+             else f"crew {agent}" if agent else "job")
     jobs.create(job, task, routine=routine, provider=name,
-                model=providers.model(name), mode=mode)
+                model=providers.model(name), mode=mode, agent=agent)
 
     if not providers.is_remote(name) and game_running():
         why = ("a game is running, and the local model is stopped for it — "
@@ -147,7 +172,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     text, status, error = "", "done", ""
     try:
         from vibe.llm import VibeModel
-        m = VibeModel()
+        m = VibeModel(member=member)
         m.mode = mode
         m.fixed_job = job
         m.job_cap = budget

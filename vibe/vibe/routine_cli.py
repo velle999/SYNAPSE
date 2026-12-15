@@ -19,11 +19,11 @@ import sys
 from vibe import jobs, modes, providers, routines, runner, spend
 from vibe.routines import RoutineError
 
-_VALUED = {"provider", "model", "mode", "budget", "routine"}
+_VALUED = {"provider", "model", "mode", "budget", "routine", "agent"}
 _FLAGS = {"unattended", "no-notify", "off", "replace", "background", "quiet"}
 
 
-def _opts(argv: list[str]) -> tuple[list[str], dict]:
+def _opts(argv: list[str], valued=_VALUED, flags=_FLAGS) -> tuple[list[str], dict]:
     pos, opt = [], {}
     i = 0
     while i < len(argv):
@@ -33,9 +33,9 @@ def _opts(argv: list[str]) -> tuple[list[str], dict]:
             break
         if a.startswith("--") and len(a) > 2:
             key, eq, val = a[2:].partition("=")
-            if key in _FLAGS and not eq:
+            if key in flags and not eq:
                 opt[key] = True
-            elif key in _VALUED:
+            elif key in valued:
                 if not eq:
                     i += 1
                     if i >= len(argv):
@@ -70,9 +70,11 @@ def _usd(x: float) -> str:
 
 # ── vibe run ────────────────────────────────────────────────────────────────
 
-RUN_USAGE = """usage: vibe run "<task>" [--provider P] [--model M] [--mode agent|plan|ask]
-                [--budget USD] [--unattended] [--no-notify]
-       vibe run --routine NAME"""
+RUN_USAGE = """usage: vibe run "<task>" [--agent NAME] [--provider P] [--model M]
+                [--mode agent|plan|ask] [--budget USD] [--unattended] [--no-notify]
+       vibe run --routine NAME
+
+--agent gives the task to a member of the crew (`vibe crew`)."""
 
 
 def verb_run(argv: list[str], confirm=None) -> int:
@@ -85,8 +87,9 @@ def verb_run(argv: list[str], confirm=None) -> int:
             return runner.run(r["task"], routine=r["name"],
                               provider=r.get("provider", ""),
                               model=r.get("model", ""),
-                              mode=r.get("mode") or modes.AGENT,
+                              mode=r.get("mode") or "",
                               budget=_budget(r.get("budget")),
+                              agent=r.get("agent", ""),
                               notify=not opt.get("no-notify"))
         task = " ".join(pos).strip()
         if not task and not sys.stdin.isatty():
@@ -98,8 +101,9 @@ def verb_run(argv: list[str], confirm=None) -> int:
                     and sys.stdin.isatty() and sys.stderr.isatty())
         return runner.run(task, provider=opt.get("provider", ""),
                           model=opt.get("model", ""),
-                          mode=opt.get("mode") or modes.AGENT,
+                          mode=opt.get("mode") or "",
                           budget=_budget(opt.get("budget")),
+                          agent=opt.get("agent", ""),
                           notify=bool(opt.get("unattended")) and not opt.get("no-notify"),
                           confirm=confirm if attended else None)
     except RoutineError as e:
@@ -110,8 +114,9 @@ def verb_run(argv: list[str], confirm=None) -> int:
 # ── vibe routine ────────────────────────────────────────────────────────────
 
 ROUTINE_USAGE = """usage: vibe routine                       list them, with the next and last run
-       vibe routine add NAME SCHEDULE "<task>" [--provider P] [--model M]
-                        [--mode agent|plan|ask] [--budget USD] [--off] [--replace]
+       vibe routine add NAME SCHEDULE "<task>" [--agent NAME] [--provider P]
+                        [--model M] [--mode agent|plan|ask] [--budget USD]
+                        [--off] [--replace]
        vibe routine show NAME             its settings and its last runs
        vibe routine run NAME              run it now
        vibe routine on|off NAME           start or stop its timer
@@ -120,7 +125,8 @@ ROUTINE_USAGE = """usage: vibe routine                       list them, with the
 
 SCHEDULE is a systemd calendar: daily, hourly, 07:30, 'Mon..Fri 08:00',
 '*:0/30' (every half hour), 'Sun 21:00'. Routines run in Agent mode with
-nobody to ask: anything that would ask first is declined and logged."""
+nobody to ask: anything that would ask first is declined and logged.
+--agent has a member of the crew do it, with its own settings."""
 
 
 def _list() -> int:
@@ -153,10 +159,13 @@ def _show(name: str) -> int:
             print(f"  next      {routines.calendar(r['schedule'])}")
         except RoutineError as e:
             print(f"  next      {e}")
+    theirs = "(the member's)" if r.get("agent") else ""
+    if r.get("agent"):
+        print(f"  crew      {r['agent']}")
     prov = r.get("provider") or ""
-    print(f"  backend   {prov or '(the current one)'}"
+    print(f"  backend   {prov or theirs or '(the current one)'}"
           + (f" · {r['model']}" if r.get("model") else ""))
-    print(f"  mode      {r.get('mode') or modes.AGENT}")
+    print(f"  mode      {r.get('mode') or theirs or modes.AGENT}")
     if r.get("budget") is not None:
         print(f"  budget    {_usd(float(r['budget']))} a run")
     print(f"  task      {r['task']}")
@@ -189,6 +198,8 @@ def _add(pos: list[str], opt: dict) -> int:
         r["mode"] = opt["mode"]
     if opt.get("budget") is not None:
         r["budget"] = _budget(opt["budget"])
+    if opt.get("agent"):
+        r["agent"] = opt["agent"]
     routines.save(r)
     why = routines.install(r)
     nxt = routines.calendar(schedule)
@@ -275,7 +286,12 @@ def _jobs_show(prefix: str) -> int:
         print(f"no single job starts with {prefix!r}")
         return 1
     print(f"job {j['id']}  {jobs.state(j)}"
-          + (f"  (routine {j['routine']})" if j["routine"] else ""))
+          + (f"  (routine {j['routine']})" if j["routine"] else "")
+          + (f"  (crew {j['agent']})" if j["agent"] else ""))
+    if j["parent"]:
+        up = jobs.get(j["parent"])
+        print(f"  for       "
+              + (f"job {jobs.short(up['id'])}" if up is not None else "a chat turn"))
     print(f"  started   {j['started']}" + (f"   ended {j['ended']}" if j["ended"] else ""))
     print(f"  backend   {j['provider']} · {j['model']}   mode {j['mode']}")
     print(f"  cost      {_usd(spend.job_total(j['id']))}")
@@ -285,6 +301,12 @@ def _jobs_show(prefix: str) -> int:
         print("  log")
         for e in ev:
             print(f"    {e['at'][11:19]}  {e['kind']:<8} {e['detail'] or ''}")
+    kids = jobs.children(j["id"])
+    if kids:
+        print("  crew")
+        for k in kids:
+            print(f"    {jobs.short(k['id']):<11} {k['agent'] or '?':<14} "
+                  f"{jobs.state(k):<8} {_usd(spend.job_total(k['id'])):>7}")
     if j["error"]:
         print(f"  why       {j['error']}")
     if j["result"]:
@@ -312,11 +334,11 @@ def verb_jobs(argv: list[str]) -> int:
         print("no runs yet — `vibe run \"<task>\"`, or a routine")
         return 0
     for j in rows:
-        who = j["routine"] or "-"
+        who = j["routine"] or (f"crew {j['agent']}" if j["agent"] else "-")
         task = j["task"].replace("\n", " ")
         if len(task) > 48:
             task = task[:47] + "…"
-        print(f"  {j['id'][:8]}  {j['started'][5:16]}  {who:<14} "
+        print(f"  {jobs.short(j['id']):<10}  {j['started'][5:16]}  {who:<14} "
               f"{jobs.state(j):<8} {_usd(spend.job_total(j['id'])):>7}  {task}")
     return 0
 

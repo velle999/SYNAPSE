@@ -1,7 +1,7 @@
 """routines.py — a task the assistant carries out on a schedule.
 
 A routine is a name, a schedule, a task, and optionally its own provider,
-model, mode and spending budget. It is kept as one JSON file per routine in
+model, mode and spending budget — or a member of the crew to do it. It is kept as one JSON file per routine in
 ~/.config/synui/ai/routines/, which is the whole truth about it; the systemd
 timer that fires it is GENERATED from that file and can be rebuilt from it at
 any time (`vibe routine sync`).
@@ -38,7 +38,7 @@ from pathlib import Path
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 FIELDS = ("name", "schedule", "task", "provider", "model", "mode", "budget",
-          "enabled")
+          "enabled", "agent")
 
 
 class RoutineError(ValueError):
@@ -140,6 +140,11 @@ def save(r: dict) -> None:
         r["provider"] = providers.resolve(r["provider"])
     if r.get("model") and not providers.model_ok(r["model"]):
         raise RoutineError(f"not a model id: {r['model']!r}")
+    if r.get("agent"):
+        from vibe import crew
+        if crew.load(r["agent"]) is None:
+            raise RoutineError(f"nobody on the crew is called {r['agent']!r} — "
+                               f"`vibe crew` lists them")
     if r.get("mode") and r["mode"] not in modes.MODES:
         raise RoutineError(f"mode is one of {', '.join(modes.MODES)}")
     if r.get("budget") is not None:

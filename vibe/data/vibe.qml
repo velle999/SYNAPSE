@@ -837,6 +837,21 @@ FloatingWindow {
                             onTriggered: root.prefill("/routine add ")
                         }
                     }
+                    SynMenu {
+                        title: "Crew"
+                        SynMenuItem {
+                            text: "Crew"
+                            onTriggered: root.slash("/crew")
+                        }
+                        SynMenuItem {
+                            text: "Presets"
+                            onTriggered: root.slash("/crew presets")
+                        }
+                        SynMenuItem {
+                            text: "New member…"
+                            onTriggered: root.prefill("/crew add ")
+                        }
+                    }
 
                     SynMenuSeparator {}
 
@@ -1623,7 +1638,8 @@ FloatingWindow {
                             ["/models",  "the models the backend offers"],
                             ["/spend",   "what paid backends cost today, and the limits"],
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
-                            ["/jobs",    "the last runs, and what each one did"]]
+                            ["/jobs",    "the last runs, and what each one did"],
+                            ["/crew",    "members the assistant can hand work to — add, set, show, rm"]]
 
                     Rectangle {
                         id: hrowItem

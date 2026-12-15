@@ -74,7 +74,7 @@ from pathlib import Path
 import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
-from vibe import provider_cli, providers, routine_cli, spend
+from vibe import crew_cli, provider_cli, providers, routine_cli, spend
 from vibe import productivity as P
 
 
@@ -419,11 +419,12 @@ class Server:
               "routine": routine_cli.verb_routine_window,
               "routines": routine_cli.verb_routine_window,
               "jobs": routine_cli.verb_jobs,
+              "crew": crew_cli.verb_crew,
               "persona": None}      # persona goes through set_persona, below
     # ⚠ QUOTES MEAN SOMETHING ONLY HERE. `/routine add NAME "Mon 08:00" "…"`
     # needs its quoted words kept together; `/todo add Bob's party` must keep
     # its apostrophe — so only these split like a shell.
-    _SHELL_SPLIT = {"routine", "routines"}
+    _SHELL_SPLIT = {"routine", "routines", "crew"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.

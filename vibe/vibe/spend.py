@@ -301,7 +301,13 @@ def month_total() -> float:
 
 
 def job_total(job: str) -> float:
-    row = _one("SELECT COALESCE(SUM(cost),0) FROM spend WHERE job = ?", (job,))
+    """What a job cost — ⚠ ITS CREW INCLUDED. A crew dispatch is job
+    `<job>.<n>` (vibe/crew.py), and the per-job limit bounds the whole of a
+    piece of work, so the parent's total is its own rows and every child's.
+    substr, not LIKE: an id is never a pattern."""
+    row = _one("SELECT COALESCE(SUM(cost),0) FROM spend"
+               " WHERE job = ? OR substr(job, 1, ?) = ?",
+               (job, len(job) + 1, job + "."))
     return float(row[0]) if row else 0.0
 
 

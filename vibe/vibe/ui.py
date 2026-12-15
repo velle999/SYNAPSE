@@ -80,6 +80,7 @@ def print_help():
         "  [cyan]/spend [log|limit|price][/] — what paid backends cost today, and the limits\n"
         "  [cyan]/routine [add|run|on|off|rm][/] — tasks carried out on a schedule\n"
         "  [cyan]/jobs [show ID][/]         — the last runs, and what each one did\n"
+        "  [cyan]/crew [add|set|show|rm][/] — members the assistant can hand work to\n"
         "  [cyan]/host [name|local][/]     — which synapd answers: this box, or another over the LAN\n\n"
         "[bold]System Info[/]\n"
         "  [cyan]/sys[/]                   — CPU, RAM, disk, uptime\n"
@@ -115,6 +116,13 @@ def print_help():
 
 
 def print_tool_call(name: str, args: dict):
+    # A crew member's tool comes as "<member> › <tool>": drawn like the tool,
+    # with the member in front of it.
+    who, sep, base = name.rpartition(" › ")
+    prefix = ""
+    if sep:
+        prefix = f"[magenta]{who}[/] "
+        name = base
     if name == "bash":
         arg_str = args.get("command", "")
         label = f"[bold yellow]❯[/] [yellow]{name}[/]  [dim]{arg_str[:80]}[/]"
@@ -125,7 +133,7 @@ def print_tool_call(name: str, args: dict):
         label = f"[bold green]❯[/] [green]{name}[/]  [dim]{args.get('pattern', '')}[/]"
     else:
         label = f"[bold blue]❯[/] [blue]{name}[/]  [dim]{json.dumps(args)[:80]}[/]"
-    console.print(label)
+    console.print(prefix + label)
 
 
 def print_tool_result(result: str, name: str):
@@ -213,7 +221,7 @@ def stream_response(token_iter) -> str:
                     except Exception:
                         args = {}
                     print_tool_call(name, args)
-                    current_tool_name = name
+                    current_tool_name = name.rpartition(" › ")[2]
                     tool_count += 1
                     continue
 

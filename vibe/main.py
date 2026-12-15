@@ -196,6 +196,10 @@ def _confirm_tool(name: str, args: dict) -> bool:
     global _gate_enabled
     if not _gate_enabled:
         return True
+    # A crew member's ask carries its name (vibe/crew.py): said, not shown as
+    # one more argument.
+    who = args.get("crew", "")
+    args = {k: v for k, v in args.items() if k != "crew"}
     if name == "bash":
         detail = args.get("command", "")
     elif "path" in args:                       # write_file / edit_file
@@ -205,7 +209,8 @@ def _confirm_tool(name: str, args: dict) -> bool:
         # showed a blank line would be asking the user to approve a verb
         # without saying which one — which is the same as not asking.
         detail = " ".join(f"{k}={v}" for k, v in args.items())
-    console.print(f"  [yellow]⚠ about to run[/] [bold]{name}[/] [dim]{detail}[/]")
+    by = f"[magenta]{who}[/] [yellow]is[/] " if who else ""
+    console.print(f"  [yellow]⚠[/] {by}[yellow]about to run[/] [bold]{name}[/] [dim]{detail}[/]")
     try:
         ans = console.input(
             "  [Y]es / [n]o / [a]lways for this session: "
@@ -290,6 +295,11 @@ def _verb_routine(argv) -> int:
 def _verb_jobs(argv) -> int:
     from vibe import routine_cli
     return routine_cli.verb_jobs(argv)
+
+
+def _verb_crew(argv) -> int:
+    from vibe import crew_cli
+    return crew_cli.verb_crew(argv)
 
 
 def _verb_host(argv) -> int:
@@ -682,6 +692,7 @@ _VERBS = {
     "routine": _verb_routine,
     "routines": _verb_routine,
     "jobs": _verb_jobs,
+    "crew": _verb_crew,
     "host": _verb_host,
     "key": _verb_key,
 }
@@ -804,6 +815,12 @@ def main():
                     routine_cli.verb_jobs(argv)
                 else:
                     routine_cli.verb_routine_window(argv)
+            elif cmd == "/crew":
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                _verb_crew(argv)
             elif cmd == "/tokens":
                 _show_tokens(model)
             elif cmd == "/save":
