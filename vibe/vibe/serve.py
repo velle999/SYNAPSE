@@ -78,7 +78,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
-from vibe import flow_cli, mcp_cli, skill_cli, station, xp, xp_cli
+from vibe import flow_cli, mcp_cli, skill_cli, slashform, station, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -162,76 +162,25 @@ def _hide_mcp_values(rest: str) -> str:
                     (f'"{w}"' if " " in w else w) for w in out)
 
 
-# ── the window's own form of a command ──────────────────────────────────────
+# ── the window's own form of a command (vibe/slashform.py) ──────────────────
 #
-# ⛔ A HINT THE WINDOW SHOWS IS A LINE TO TYPE IN THE WINDOW. The CLI functions
-# the slash table runs were written for a terminal, and they end with the next
-# step as `vibe crew add NAME --preset P`. Typed into the window, that line was
-# a question for the model: nothing was added, and with synapd off the answer
-# was an unreachable-daemon error. Two halves, and each alone leaves the trap:
-# what the window prints says `/crew add …`, and a `vibe crew add …` typed here
-# (copied from a terminal, the README, an old hint) runs as `/crew add …`.
-#
-# ⚠ THE COMMANDS THE WINDOW REFUSES KEEP `vibe …`. `/channel serve` and
-# `/hook job` answer "runs on its own, not in the window", and `/mcp add …
-# --client-secret` needs a terminal to read the secret, so a hint naming one of
-# them says where it runs.
-
-_WINDOW_REFUSES = {"channel": channel_cli.WINDOW_REFUSES,
-                   "hook": hook_cli.WINDOW_REFUSES,
-                   "hooks": hook_cli.WINDOW_REFUSES}
+# What the window prints says `/crew add …`, and a `vibe crew add …` typed here
+# runs as `/crew add …` — the reasons are in slashform.py, which the REPL uses
+# too. ⚠ The window has no terminal to read an MCP client secret on, so
+# `mcp add … --client-secret` stays `vibe …` here, where the REPL runs it.
 
 
 def _terminal_only(verb: str, words: list[str]) -> bool:
     """True for a command the window will not run: it stays `vibe …`."""
-    if verb == "mcp":
-        return "--client-secret" in words
-    return bool(words) and words[0] in _WINDOW_REFUSES.get(verb, ())
-
-
-# `vibe VERB rest` between backticks: a hint inside a sentence.
-_HINT = re.compile(r"`vibe ([a-z]+)\b([^`]*)`")
-# A usage line: `usage: vibe VERB …` or the indented `vibe VERB …` under it.
-_USAGE = re.compile(r"^(usage: | +)vibe ([a-z]+)\b(.*)$", re.M)
-# "vibe VERB" -> "/VERB" is this much shorter; the description column after
-# the first gap of two or more spaces is pushed back by it.
-_SHRINK = len("vibe ") - len("/")
+    return slashform.terminal_only(verb, words, secrets_at_prompt=False)
 
 
 def window_form(out: str, verbs) -> str:
-    """CLI output as the window shows it: `vibe VERB …` is `/VERB …` for every
-    VERB the window runs, outside the commands it refuses. Hints between
-    backticks and usage lines only; prose that happens to say "vibe" stays."""
-    def hint(m):
-        verb, rest = m.group(1), m.group(2)
-        if verb not in verbs or _terminal_only(verb, rest.split()):
-            return m.group(0)
-        return f"`/{verb}{rest}`"
-
-    def usage(m):
-        lead, verb, rest = m.group(1), m.group(2), m.group(3)
-        if verb not in verbs or _terminal_only(verb, rest.split()):
-            return m.group(0)
-        gap = re.search(r" {2,}(?=\S)", rest)
-        if gap:
-            rest = rest[:gap.start()] + " " * _SHRINK + rest[gap.start():]
-        return f"{lead}/{verb}{rest}"
-
-    return _USAGE.sub(usage, _HINT.sub(hint, out))
+    """CLI output as the window shows it."""
+    return slashform.rewrite(out, verbs, _terminal_only)
 
 
-def as_slash(text: str, verbs) -> str:
-    """`vibe crew add …` typed in the window is `/crew add …`; any other line is
-    returned as it came. A `$ ` pasted with it from a terminal goes too. Only a
-    VERB the window runs: `vibe run …` or `vibe provider …` stays a line for
-    the model, as it was."""
-    line = text.strip()
-    if line.startswith("$ "):
-        line = line[2:].lstrip()
-    words = line.split(None, 2)
-    if len(words) >= 2 and words[0] == "vibe" and words[1].lower() in verbs:
-        return "/" + line.split(None, 1)[1]
-    return text
+as_slash = slashform.as_slash
 
 
 class Wire:

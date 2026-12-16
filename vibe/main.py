@@ -17,7 +17,7 @@ from rich import box
 import vibe.config as cfg
 from vibe import intents as _intents
 from vibe import companion_cli
-from vibe import providers, spend
+from vibe import providers, slashform, spend
 from vibe.llm import VibeModel
 from vibe.tools import execute_tool
 from vibe.ui import (
@@ -315,6 +315,29 @@ def _offer_rating(model, target: dict) -> None:
     target.clear()
     target.update(job=model.job, agents=agents)
     console.print("[dim]  rate it: /rate up — nailed it · /rate down — missed[/]")
+
+
+# The REPL's slash commands that run `vibe VERB` with the same words — the
+# chain in main() below. slashform reads it to print `/crew add …` here rather
+# than the shell's `vibe crew add …`, and to run a `vibe crew add …` typed at
+# this prompt as `/crew add …` instead of handing it to the model.
+# ⚠ /model is NOT one: here it shows the backend, where `vibe model` sets one.
+# tests/crew_test.py checks every name against the chain.
+_REPL_VERBS = frozenset({"host", "spend", "routine", "routines", "jobs", "crew", "rate",
+                         "xp", "station", "flow", "flows", "mcp", "skill", "skills",
+                         "channel", "hook", "hooks"})
+
+
+def _repl_keeps(verb: str, words: list[str]) -> bool:
+    """A command this prompt will not run keeps its shell form. The REPL has a
+    terminal, so unlike the window it reads an MCP client secret itself."""
+    return slashform.terminal_only(verb, words, secrets_at_prompt=True)
+
+
+def _cli(fn, argv):
+    """A CLI verb run from a slash command here, its hints in this prompt's form."""
+    with slashform.rewriting(_REPL_VERBS, _repl_keeps):
+        return fn(argv)
 
 
 def _rate_here(argv, target: dict) -> None:
@@ -825,6 +848,8 @@ def main():
             continue
 
         # ── Slash commands ───────────────────────────────────────────
+        # `vibe crew add …` typed here is `/crew add …` (see _REPL_VERBS).
+        text = slashform.as_slash(text, _REPL_VERBS)
         if text.startswith("/"):
             cmd = text.split()[0].lower()
             rest = text[len(cmd):].strip()
@@ -882,9 +907,9 @@ def main():
                 # The same verb the window's menu sends and `vibe host` runs —
                 # one writer for the file, so the two surfaces cannot disagree
                 # about what was stored.
-                _verb_host(rest.split())
+                _cli(_verb_host, rest.split())
             elif cmd == "/spend":
-                _verb_spend(rest.split())
+                _cli(_verb_spend, rest.split())
             elif cmd in ("/routine", "/routines", "/jobs"):
                 # ⚠ The window's variant: `/routine run` starts the routine's
                 # unit, because a run in this process would swap out the
@@ -895,19 +920,19 @@ def main():
                 except ValueError:
                     argv = rest.split()
                 if cmd == "/jobs":
-                    routine_cli.verb_jobs(argv)
+                    _cli(routine_cli.verb_jobs, argv)
                 else:
-                    routine_cli.verb_routine_window(argv)
+                    _cli(routine_cli.verb_routine_window, argv)
             elif cmd == "/crew":
                 try:
                     argv = shlex.split(rest)
                 except ValueError:
                     argv = rest.split()
-                _verb_crew(argv)
+                _cli(_verb_crew, argv)
             elif cmd == "/rate":
-                _rate_here(rest.split(), rate_target)
+                _cli(lambda a: _rate_here(a, rate_target), rest.split())
             elif cmd in ("/xp", "/station"):
-                (_verb_xp if cmd == "/xp" else _verb_station)(rest.split())
+                _cli(_verb_xp if cmd == "/xp" else _verb_station, rest.split())
             elif cmd in ("/flow", "/flows"):
                 try:
                     argv = shlex.split(rest)
@@ -923,13 +948,13 @@ def main():
                     _offer_rating(model, rate_target)
                 else:
                     from vibe import flow_cli
-                    flow_cli.verb_flow(argv)
+                    _cli(flow_cli.verb_flow, argv)
             elif cmd in ("/mcp", "/skill", "/skills"):
                 try:
                     argv = shlex.split(rest)
                 except ValueError:
                     argv = rest.split()
-                (_verb_mcp if cmd == "/mcp" else _verb_skill)(argv)
+                _cli(_verb_mcp if cmd == "/mcp" else _verb_skill, argv)
             elif cmd == "/channel":
                 # The window's variant: `serve` and `job` are processes of
                 # their own, never this conversation's.
@@ -938,10 +963,10 @@ def main():
                     argv = shlex.split(rest)
                 except ValueError:
                     argv = rest.split()
-                if argv[:1] in (["serve"], ["job"]):
-                    channel_cli.verb_channel_window(argv)
+                if argv[:1] and argv[0] in channel_cli.WINDOW_REFUSES:
+                    _cli(channel_cli.verb_channel_window, argv)
                 else:
-                    channel_cli.verb_channel(argv)
+                    _cli(channel_cli.verb_channel, argv)
             elif cmd in ("/hook", "/hooks"):
                 # The window's variant, for the same reason as /channel.
                 from vibe import hook_cli
@@ -949,7 +974,7 @@ def main():
                     argv = shlex.split(rest)
                 except ValueError:
                     argv = rest.split()
-                hook_cli.verb_hook_window(argv)
+                _cli(hook_cli.verb_hook_window, argv)
             elif cmd == "/tokens":
                 _show_tokens(model)
             elif cmd == "/save":

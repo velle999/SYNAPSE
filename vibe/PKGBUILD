@@ -414,7 +414,17 @@ pkgver=0.1.0
 #   for every verb the window has (as_slash). What the window refuses keeps
 #   `vibe …`: channel/hook serve|job (WINDOW_REFUSES, now named once in each
 #   CLI) and `mcp add … --client-secret`. crew_test +15 (98).
-pkgrel=56
+# 57: the REPL too. Its `/crew presets` printed the same `vibe crew add …`,
+#   and that line typed at `vibe ❯` went to the model. The rewrite moved to
+#   vibe/slashform.py, shared by both prompts: main._cli runs each CLI-backed
+#   slash command with stdout through slashform.LineRewriter — LINE BY LINE,
+#   so `/mcp login`'s address still shows before it waits — and a typed
+#   `vibe VERB …` runs as `/VERB …` for main._REPL_VERBS. /model is not one
+#   (here it shows the backend; `vibe model` sets one), and the REPL reads an
+#   MCP client secret itself, so only serve/job keep `vibe …` there.
+#   crew_test +10 (108), one a check that every _REPL_VERBS name is in the
+#   chain; driven in a pty, `vibe crew add NAME --preset writer` adds it.
+pkgrel=57
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

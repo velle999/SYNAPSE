@@ -663,6 +663,48 @@ check("... shows the line as /crew, and never loads a model",
 recs = turn("$ vibe crew rm penman")
 check("a pasted `$ vibe crew rm …` removes it", crew.load("penman") is None, recs)
 
+# ── The REPL's own form (main._REPL_VERBS, main._cli) ───────────────────────
+# The same trap at the terminal prompt: `/crew presets` printed `vibe crew
+# add …`, and that line typed at `vibe ❯` went to the model.
+import main as repl                      # noqa: E402
+from vibe import slashform               # noqa: E402
+
+R = repl._REPL_VERBS
+src = (ROOT / "main.py").read_text()
+missing = [v for v in sorted(R) if f'"/{v}"' not in src]
+check("every _REPL_VERBS name is a slash command the REPL's chain handles", not missing, missing)
+check("/model is not one — at the REPL it shows the backend, `vibe model` sets one",
+      "model" not in R and slashform.as_slash("vibe model x", R) == "vibe model x")
+
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    repl._cli(repl._verb_crew, ["presets"])
+x = buf.getvalue()
+check("/crew presets at the REPL: the hint is the REPL's form",
+      "`/crew add NAME --preset P`" in x and "`vibe crew" not in x, x)
+check("the REPL reads an MCP client secret itself, so that hint is rewritten there",
+      slashform.rewrite("`vibe mcp add N --url U --client-secret`", R, repl._repl_keeps)
+      == "`/mcp add N --url U --client-secret`")
+check("...but serve and job stay a shell's at the REPL too",
+      slashform.rewrite("`vibe channel serve`, `vibe hook job <id>`", R, repl._repl_keeps)
+      == "`vibe channel serve`, `vibe hook job <id>`")
+check("as_slash at the REPL: `vibe crew add …` is /crew add …",
+      slashform.as_slash("vibe crew add w --preset writer", R) == "/crew add w --preset writer")
+
+# ⛔ Streamed, not captured: `/mcp login` prints an address and then WAITS.
+out = io.StringIO()
+w = slashform.LineRewriter(out, lambda ln: slashform.rewrite(ln, R))
+w.write("open this: https://example.com/authorize\n")
+check("a whole line goes out the moment it is written",
+      out.getvalue() == "open this: https://example.com/authorize\n", out.getvalue())
+w.write("then `vibe mcp tools signin`")
+check("a partial line waits for its newline or a flush",
+      out.getvalue().count("\n") == 1 and "tools" not in out.getvalue(), out.getvalue())
+w.flush()
+check("...and is rewritten when it goes", out.getvalue().endswith("then `/mcp tools signin`"),
+      out.getvalue())
+check("isatty and friends are the real stream's", w.isatty() is out.isatty())
+
 httpd.shutdown()
 print(f"\n  {npass} passed, {nfail} failed")
 sys.exit(1 if nfail else 0)

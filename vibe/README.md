@@ -38,11 +38,11 @@ vibe intents                       # what it answers directly
 vibe intents "open my downloads"   # what a line would do — and does nothing
 ```
 
-**Nor do its own commands.** In the chat window, `/crew add writer --preset
-writer` runs that command, and so does the terminal spelling, `vibe crew add
-writer --preset writer` — every command the window has a `/` for. The window
-shows its hints in the `/` form. A command that runs only in a terminal, such
-as `vibe channel serve`, keeps the `vibe` form there: run it in a terminal.
+**Nor do its own commands.** In the chat window and at the `vibe ❯` prompt,
+`/crew add writer --preset writer` runs that command, and so does the shell
+spelling, `vibe crew add writer --preset writer` — every command that has a `/`
+there. Both show their hints in the `/` form. A command that runs only from a
+shell, such as `vibe channel serve`, keeps the `vibe` form: run it in a shell.
 
 It covers opening (a folder by its plain name, an app, a panel, a path, a URL),
 reading a folder, the compositor's verbs by the phrases people use for them,
