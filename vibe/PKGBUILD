@@ -264,7 +264,32 @@ pkgver=0.1.0
 #   the SDK and a fake provider (exits 77 without python-mcp);
 #   tests/skills_test.py: 70, the sandbox included; channel_test +4 for the
 #   race, which fail against the old daemon.
-pkgrel=47
+# 48: WORKFLOWS. A flow (vibe/flows.py) carries one task through the crew:
+#   ~/.config/synui/ai/flows/<name>.json holds its steps as one line.
+#   `researcher > writer` hands each answer to the next; route(code: x,
+#   research: y, "invoice, receipt": z, else: w) takes one lane by the words in
+#   the work, with no model call; each(a | b) runs both on the same work and
+#   joins their answers under their names; parts(a | b) gives each a numbered
+#   part (a planner with no tools writes the parts when no step before did);
+#   turns(a | b) takes the next branch on each run; loop(writer > reviewer, N)
+#   redrafts until the last says APPROVED, at most 5 passes; `> @other` hands
+#   the result to another flow as a run of its own (at most 4 in a chain, never
+#   in a circle, only from a run that finished). Every step is a crew member,
+#   or `assistant`, run the way dispatch runs one (crew.run_member, split out
+#   of dispatch): its own child job, a mode no more than the run's, every tool
+#   through the same gate, the person asked one question at a time. Branches
+#   run at once only when every member works on a cloud backend, and are
+#   waited for 10 min (--wait 1-120); one left out marks the result partial. A
+#   run's limit (--budget, else the per-job limit) is checked before every
+#   step, and a stop hands back what was finished. Five presets. `vibe flow`
+#   (add, set, show, preview, run, rm, presets), `vibe run --flow`, routines
+#   with --flow, @name in the chat app (a member's name first) and /flows
+#   there, run_flow for the assistant in agent and plan mode, and /flow and
+#   ☰ ▸ Workflows in the window, where /flow run is a turn of its own.
+#   jobs.db gains `flow`; `vibe jobs` names a flow run and lists its steps.
+#   tests/flows_test.py: 152 assertions against a threaded fake provider, the
+#   CLI and the window's server included. Every suite green.
+pkgrel=48
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

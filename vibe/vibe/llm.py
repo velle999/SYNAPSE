@@ -934,6 +934,15 @@ class VibeModel:
                         result = yield from crew.dispatch(self, args)
                     except Exception as e:            # noqa: BLE001
                         result = f"Error executing dispatch: {e}"
+                elif name == "run_flow" and not self.member:
+                    # Like dispatch: members run inside it, and every tool
+                    # they reach for passes this same gate. See vibe/flows.py.
+                    from vibe import flows
+                    _dispatched = True
+                    try:
+                        result = yield from flows.tool(self, args)
+                    except Exception as e:            # noqa: BLE001
+                        result = f"Error executing run_flow: {e}"
                 elif not self._gate(name, args):
                     result = f"[skipped: {self.declined_by} to run {name}]"
                 else:
@@ -977,6 +986,16 @@ class VibeModel:
                 d = None
             if d:
                 tools = list(tools or []) + [d]
+            # The person's workflows (vibe/flows.py): offered where dispatch
+            # is, for the same reason — each step works in its own mode or
+            # this turn's, whichever does less.
+            try:
+                from vibe import flows
+                f = flows.schema(flows.all_flows())
+            except Exception:                      # noqa: BLE001
+                f = None
+            if f:
+                tools = list(tools or []) + [f]
         return tools
 
     def _added_tools(self) -> list:

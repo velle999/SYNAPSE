@@ -302,6 +302,13 @@ def _verb_crew(argv) -> int:
     return crew_cli.verb_crew(argv)
 
 
+def _verb_flow(argv) -> int:
+    # `vibe flow run` is `vibe run --flow`: the terminal's yes/no when a
+    # person is there.
+    from vibe import flow_cli
+    return flow_cli.verb_flow(argv, confirm=_confirm_tool)
+
+
 def _verb_mcp(argv) -> int:
     from vibe import mcp_cli
     return mcp_cli.verb_mcp(argv)
@@ -708,6 +715,8 @@ _VERBS = {
     "routines": _verb_routine,
     "jobs": _verb_jobs,
     "crew": _verb_crew,
+    "flow": _verb_flow,
+    "flows": _verb_flow,
     "mcp": _verb_mcp,
     "skill": _verb_skill,
     "skills": _verb_skill,
@@ -840,6 +849,20 @@ def main():
                 except ValueError:
                     argv = rest.split()
                 _verb_crew(argv)
+            elif cmd in ("/flow", "/flows"):
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                if argv[:1] == ["run"] and len(argv) >= 3:
+                    # A turn of its own: the steps show as they happen and
+                    # ask here, at this terminal.
+                    from vibe import flows
+                    stream_response(flows.direct(model, argv[1].lower(),
+                                                 " ".join(argv[2:])))
+                else:
+                    from vibe import flow_cli
+                    flow_cli.verb_flow(argv)
             elif cmd in ("/mcp", "/skill", "/skills"):
                 try:
                     argv = shlex.split(rest)

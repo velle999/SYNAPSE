@@ -165,7 +165,7 @@ def _toast(title: str, body: str):
 def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode: str = "", budget: float | None = None, job: str = "",
         notify: bool = True, confirm=None, out=None, agent: str = "",
-        asker=None, history=None, origin: str = "") -> int:
+        asker=None, history=None, origin: str = "", flow: str = "") -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
 
     `confirm`, when given, is the yes/no of a person at the terminal. Without
@@ -178,6 +178,27 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     in — never call it inside the window's engine."""
     out = out or sys.stdout
     member = None
+    fl = None
+    if flow:
+        from vibe import flows
+        fl = flows.load(flow)
+        gone = flows.missing_members(fl["tree"]) if fl is not None else []
+        if fl is None or gone:
+            job = job or spend.new_job()
+            why = (f"there is no flow called {flow!r} — `vibe flow` lists them"
+                   if fl is None else
+                   f"the {flow} flow needs {', '.join(gone)} on the crew, and nobody "
+                   f"there is called that")
+            jobs.create(job, task, routine=routine, mode=mode or modes.AGENT,
+                        flow=flow, origin=origin)
+            jobs.event(job, "error", why)
+            jobs.finish(job, "failed", error=why)
+            print(f"failed: {why}", file=out)
+            if confirm is None:
+                _report(routine, job, "failed", why)
+            return EXIT_FAILED
+        if budget is None and fl.get("budget") is not None:
+            budget = float(fl["budget"])
     if agent:
         from vibe import crew
         member = crew.load(agent)
@@ -212,10 +233,11 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode = modes.AGENT
     job = job or spend.new_job()
     label = (f"routine {routine}" if routine
-             else f"crew {agent}" if agent else "job")
+             else f"crew {agent}" if agent
+             else f"the {flow} flow" if flow else "job")
     jobs.create(job, task, routine=routine, provider=name,
                 model=providers.model(name), mode=mode, agent=agent,
-                origin=origin)
+                origin=origin, flow=flow)
 
     if not providers.is_remote(name) and game_running():
         why = ("a game is running, and the local model is stopped for it — "
@@ -249,6 +271,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             asker = channel.Asker(job, label)
     gate = Gate(job, confirm if attended else asker)
     text, status, error = "", "done", ""
+    flow_finished, flow_note = False, ""
     # Only the main thread may set a handler; a run called from anywhere else
     # (a test) simply has none.
     old_term = None
@@ -270,6 +293,25 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         for before, answer in history or ():
             m._messages.append({"role": "user", "content": before})
             m._messages.append({"role": "assistant", "content": answer})
+        if fl is not None:
+            # A workflow: its steps are child jobs with logs of their own, so
+            # their records are not logged here a second time, and conduct()
+            # finishes this job itself — after a hand-off the answer is the
+            # NEXT flow's, which must not be written over this one's.
+            from vibe import flows
+            gen = flows.conduct(m, flow, task,
+                                mode=mode if mode in (modes.AGENT, modes.PLAN) else modes.AGENT,
+                                job=job, create=False, budget=budget, origin=origin)
+            try:
+                while True:
+                    next(gen)
+            except StopIteration as s_:
+                fo = s_.value
+            text, status = fo.text, fo.status
+            error = fo.why if fo.status != "done" else ""
+            if fo.partial:
+                flow_note = "partial: a branch did not finish in time"
+            flow_finished = True
         # chat() yields each tool record as a piece of its own, \x00-framed;
         # they go to the log, and only plain text is the answer. ⚠ THE ANSWER
         # IS THE LAST ROUND'S TEXT. Every round before a tool call narrates
@@ -277,7 +319,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         # the result — a toast or a log that kept both reads twice. Everything
         # is kept only when the last round said nothing. A RETRY means the
         # text before it was a stalled attempt that the model then redid.
-        for piece in m.chat(task):
+        for piece in (() if fl is not None else m.chat(task)):
             if piece.startswith("\x00TOOL_START\x00"):
                 parts = piece.split("\x00")
                 if len(parts) > 3:
@@ -291,7 +333,8 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                 continue
             everything.append(piece)
             last.append(piece)
-        text = "".join(last).strip() or "".join(everything).strip()
+        if fl is None:
+            text = "".join(last).strip() or "".join(everything).strip()
         if m.stop_reason:
             status, error = "stopped", m.stop_reason
             jobs.event(job, "stopped", m.stop_reason)
@@ -307,13 +350,16 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         if old_term is not None:
             signal.signal(signal.SIGTERM, old_term)
 
-    jobs.finish(job, status, result=text, error=error)
+    if not flow_finished:
+        jobs.finish(job, status, result=text, error=error)
     cost = spend.job_total(job)
 
     if text:
         print(text, file=out)
     if error and status != "done":
         print(f"\n[{status}: {error}]", file=out)
+    if flow_note:
+        print(f"\n[{flow_note}]", file=out)
     if gate.declined:
         who = " — nobody to ask" if gate.ask is None else ""
         print(f"\n[{len(gate.declined)} action(s) declined{who}: "

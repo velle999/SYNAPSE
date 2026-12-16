@@ -19,7 +19,7 @@ import sys
 from vibe import jobs, modes, providers, routines, runner, spend
 from vibe.routines import RoutineError
 
-_VALUED = {"provider", "model", "mode", "budget", "routine", "agent"}
+_VALUED = {"provider", "model", "mode", "budget", "routine", "agent", "flow"}
 _FLAGS = {"unattended", "no-notify", "off", "replace", "background", "quiet"}
 
 
@@ -70,11 +70,12 @@ def _usd(x: float) -> str:
 
 # ── vibe run ────────────────────────────────────────────────────────────────
 
-RUN_USAGE = """usage: vibe run "<task>" [--agent NAME] [--provider P] [--model M]
+RUN_USAGE = """usage: vibe run "<task>" [--agent NAME | --flow NAME] [--provider P] [--model M]
                 [--mode agent|plan|ask] [--budget USD] [--unattended] [--no-notify]
        vibe run --routine NAME
 
---agent gives the task to a member of the crew (`vibe crew`)."""
+--agent gives the task to a member of the crew (`vibe crew`); --flow carries
+it through a workflow (`vibe flow`)."""
 
 
 def verb_run(argv: list[str], confirm=None) -> int:
@@ -90,7 +91,10 @@ def verb_run(argv: list[str], confirm=None) -> int:
                               mode=r.get("mode") or "",
                               budget=_budget(r.get("budget")),
                               agent=r.get("agent", ""),
+                              flow=r.get("flow", ""),
                               notify=not opt.get("no-notify"))
+        if opt.get("agent") and opt.get("flow"):
+            raise RoutineError("--agent or --flow, not both")
         task = " ".join(pos).strip()
         if not task and not sys.stdin.isatty():
             task = sys.stdin.read().strip()
@@ -104,6 +108,7 @@ def verb_run(argv: list[str], confirm=None) -> int:
                           mode=opt.get("mode") or "",
                           budget=_budget(opt.get("budget")),
                           agent=opt.get("agent", ""),
+                          flow=opt.get("flow", ""),
                           notify=bool(opt.get("unattended")) and not opt.get("no-notify"),
                           confirm=confirm if attended else None)
     except RoutineError as e:
@@ -114,7 +119,7 @@ def verb_run(argv: list[str], confirm=None) -> int:
 # ── vibe routine ────────────────────────────────────────────────────────────
 
 ROUTINE_USAGE = """usage: vibe routine                       list them, with the next and last run
-       vibe routine add NAME SCHEDULE "<task>" [--agent NAME] [--provider P]
+       vibe routine add NAME SCHEDULE "<task>" [--agent NAME | --flow NAME] [--provider P]
                         [--model M] [--mode agent|plan|ask] [--budget USD]
                         [--off] [--replace]
        vibe routine show NAME             its settings and its last runs
@@ -127,7 +132,8 @@ SCHEDULE is a systemd calendar: daily, hourly, 07:30, 'Mon..Fri 08:00',
 '*:0/30' (every half hour), 'Sun 21:00'. Routines run in Agent mode with
 nobody at the desk: anything that would ask first is asked over the chat app
 (`vibe channel`), or declined and logged when there is none.
---agent has a member of the crew do it, with its own settings."""
+--agent has a member of the crew do it, with its own settings; --flow carries
+it through a workflow."""
 
 
 def _list() -> int:
@@ -163,6 +169,8 @@ def _show(name: str) -> int:
     theirs = "(the member's)" if r.get("agent") else ""
     if r.get("agent"):
         print(f"  crew      {r['agent']}")
+    if r.get("flow"):
+        print(f"  flow      {r['flow']}")
     prov = r.get("provider") or ""
     print(f"  backend   {prov or theirs or '(the current one)'}"
           + (f" · {r['model']}" if r.get("model") else ""))
@@ -201,6 +209,8 @@ def _add(pos: list[str], opt: dict) -> int:
         r["budget"] = _budget(opt["budget"])
     if opt.get("agent"):
         r["agent"] = opt["agent"]
+    if opt.get("flow"):
+        r["flow"] = opt["flow"]
     routines.save(r)
     why = routines.install(r)
     nxt = routines.calendar(schedule)
@@ -289,7 +299,8 @@ def _jobs_show(prefix: str) -> int:
     print(f"job {j['id']}  {jobs.state(j)}"
           + (f"  (routine {j['routine']})" if j["routine"] else "")
           + ("  (from the chat app)" if j["origin"] == "chat" else "")
-          + (f"  (crew {j['agent']})" if j["agent"] else ""))
+          + (f"  (crew {j['agent']})" if j["agent"] else "")
+          + (f"  (flow {j['flow']})" if j["flow"] else ""))
     if j["parent"]:
         up = jobs.get(j["parent"])
         print(f"  for       "
@@ -305,7 +316,7 @@ def _jobs_show(prefix: str) -> int:
             print(f"    {e['at'][11:19]}  {e['kind']:<8} {e['detail'] or ''}")
     kids = jobs.children(j["id"])
     if kids:
-        print("  crew")
+        print("  steps" if j["flow"] else "  crew")
         for k in kids:
             print(f"    {jobs.short(k['id']):<11} {k['agent'] or '?':<14} "
                   f"{jobs.state(k):<8} {_usd(spend.job_total(k['id'])):>7}")
@@ -337,6 +348,7 @@ def verb_jobs(argv: list[str]) -> int:
         return 0
     for j in rows:
         who = j["routine"] or (f"crew {j['agent']}" if j["agent"]
+                               else f"flow {j['flow']}" if j["flow"]
                                else "chat" if j["origin"] == "chat" else "-")
         task = j["task"].replace("\n", " ")
         if len(task) > 48:

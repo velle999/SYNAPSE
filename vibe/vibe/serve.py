@@ -75,7 +75,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, provider_cli, providers, routine_cli, spend
-from vibe import mcp_cli, skill_cli
+from vibe import flow_cli, mcp_cli, skill_cli
 from vibe import productivity as P
 
 
@@ -450,6 +450,8 @@ class Server:
               "routines": routine_cli.verb_routine_window,
               "jobs": routine_cli.verb_jobs,
               "crew": crew_cli.verb_crew,
+              "flow": flow_cli.verb_flow,
+              "flows": flow_cli.verb_flow,
               "mcp": mcp_cli.verb_mcp,
               "skill": skill_cli.verb_skill,
               "skills": skill_cli.verb_skill,
@@ -458,7 +460,8 @@ class Server:
     # ⚠ QUOTES MEAN SOMETHING ONLY HERE. `/routine add NAME "Mon 08:00" "…"`
     # needs its quoted words kept together; `/todo add Bob's party` must keep
     # its apostrophe — so only these split like a shell.
-    _SHELL_SPLIT = {"routine", "routines", "crew", "channel", "mcp", "skill", "skills"}
+    _SHELL_SPLIT = {"routine", "routines", "crew", "channel", "mcp", "skill", "skills",
+                    "flow", "flows"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -538,10 +541,22 @@ class Server:
         serial = next(self._serial)
         self._turn_error = ""
         self._last_said = ""
-        if self._slash(text):
+        if self._flow_run(text) is None and self._slash(text):
             return
         self.wire.rec("U", text)
         try:
+            # `/flow run NAME <task>`: the workflow is the turn. Its steps show
+            # as they happen and ask in this window, which the slash table's
+            # captured output could not do.
+            run = self._flow_run(text)
+            if run is not None:
+                if not self.ensure_model():
+                    return
+                self.wire.rec("M", modes.AGENT if self.mode not in (modes.AGENT, modes.PLAN)
+                              else self.mode)
+                from vibe import flows
+                self._stream(flows.direct(self.model, *run))
+                return
             # synsh first, and only for a line it claims whole. See keywords.py.
             answered = keywords.answer(text)
             if answered is not None:
@@ -586,23 +601,7 @@ class Server:
             # consequences had already scrolled past.
             self.wire.rec("M", active)
 
-            for piece in self.model.chat(text):
-                if self._stop.is_set():
-                    return
-                # llm.py marks tool boundaries inside the token stream with
-                # \x00-delimited records. They are structure, not text, and a
-                # window that printed them would show the machinery.
-                if piece.startswith("\x00TOOL_START\x00"):
-                    parts = piece.split("\x00")
-                    self.wire.rec("X", parts[2] if len(parts) > 2 else "?", "…")
-                    continue
-                if piece.startswith("\x00TOOL_END\x00"):
-                    parts = piece.split("\x00")
-                    self.wire.rec("X", "", parts[2] if len(parts) > 2 else "")
-                    continue
-                if piece:
-                    self.wire.rec("T", piece)
-                    self._said += piece
+            self._stream(self.model.chat(text))
         except Exception as e:
             self._turn_error = f"{type(e).__name__}: {e}"
             self.wire.rec("A", self._turn_error)
@@ -633,6 +632,39 @@ class Server:
             # line where it can be seen without opening anything.
             self.emit_spend()
             self.wire.rec("E", serial)
+
+    def _stream(self, pieces) -> None:
+        """A turn's pieces to the wire. Returns early when the window stops it."""
+        for piece in pieces:
+            if self._stop.is_set():
+                return
+            # llm.py marks tool boundaries inside the token stream with
+            # \x00-delimited records. They are structure, not text, and a
+            # window that printed them would show the machinery.
+            if piece.startswith("\x00TOOL_START\x00"):
+                parts = piece.split("\x00")
+                self.wire.rec("X", parts[2] if len(parts) > 2 else "?", "…")
+                continue
+            if piece.startswith("\x00TOOL_END\x00"):
+                parts = piece.split("\x00")
+                self.wire.rec("X", "", parts[2] if len(parts) > 2 else "")
+                continue
+            if piece:
+                self.wire.rec("T", piece)
+                self._said += piece
+
+    @staticmethod
+    def _flow_run(text: str):
+        """(name, task) for `/flow run NAME <task>`, else None."""
+        if not text.startswith(("/flow run ", "/flows run ")):
+            return None
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            words = text.split()
+        if len(words) < 4:
+            return None
+        return words[2].lower(), " ".join(words[3:])
 
     # ── commands ────────────────────────────────────────────────────────
     def command(self, line: str) -> bool:

@@ -65,6 +65,7 @@ COMMANDS = [
     ("routines", "the routines", ""),
     ("run", "run a routine now", "NAME"),
     ("crew", "the crew", ""),
+    ("flows", "the workflows", ""),
     ("help", "what this bot does", ""),
 ]
 
@@ -73,13 +74,13 @@ HELP = """Send me a task in plain words: I do it on the desktop and answer here.
 
 A message carries on from the last few unless you send {p}new, or six hours have passed.
 
-@name task — give it to a member of the crew
+@name task — give it to a member of the crew, or carry it through a workflow
 {p}status — what is running, and today's spend
 {p}jobs — the last runs · {p}job ID — one of them
 {p}stop — stop what is running · {p}stop ID — one
 {p}new — start a fresh conversation
 {p}routines — the routines · {p}run NAME — run one now
-{p}crew — the crew"""
+{p}crew — the crew · {p}flows — the workflows"""
 
 # At most this many tasks from the chat at once.
 MAX_RUNNING = 3
@@ -402,16 +403,20 @@ class Daemon:
 
     def start_job(self, ev: dict, text: str) -> None:
         from vibe import spend
-        agent = ""
+        agent = flow = ""
         if text.startswith("@"):
             name, _, rest = text[1:].partition(" ")
-            from vibe import crew
+            from vibe import crew, flows
+            # A member first, then a workflow: a name both use is the member's.
             if rest.strip() and crew.load(name.lower()) is not None:
                 agent, text = name.lower(), rest.strip()
+            elif rest.strip() and flows.load(name.lower()) is not None:
+                flow, text = name.lower(), rest.strip()
             elif rest.strip():
-                from vibe import crew as _c
-                who = ", ".join(m["name"] for m in _c.members()) or "nobody yet"
-                self.reply(ev, f"Nobody on the crew is called {name}. The crew: {who}.")
+                who = ", ".join(m["name"] for m in crew.members()) or "nobody yet"
+                fl = ", ".join(f["name"] for f in flows.all_flows())
+                self.reply(ev, f"Nobody on the crew is called {name}, and no workflow "
+                               f"is. The crew: {who}." + (f" Workflows: {fl}." if fl else ""))
                 return
         live = self.running()
         if len(live) >= MAX_RUNNING:
@@ -425,7 +430,7 @@ class Daemon:
         job = spend.new_job()
         channel.spool_write(job, {"task": text, "chat": ev["chat"],
                                   "msg": ev.get("msg", 0), "history": history,
-                                  "agent": agent})
+                                  "agent": agent, "flow": flow})
         why = self.spawn(job)
         if why:
             channel.spool_take(job)
@@ -445,7 +450,7 @@ class Daemon:
               "status": self.cmd_status, "jobs": self.cmd_jobs,
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
               "routines": self.cmd_routines, "run": self.cmd_run,
-              "crew": self.cmd_crew}.get(cmd)
+              "crew": self.cmd_crew, "flows": self.cmd_flows}.get(cmd)
         if fn is None:
             self.reply(ev, f"I don't know {self.p}{cmd}. {self.p}help lists what I do.")
             return
@@ -473,7 +478,8 @@ class Daemon:
     def _what(r) -> str:
         from vibe import jobs
         who = (f"routine {r['routine']}" if r["routine"]
-               else f"@{r['agent']}" if r["agent"] else "task")
+               else f"@{r['agent']}" if r["agent"]
+               else f"@{r['flow']}" if r["flow"] else "task")
         task = (r["task"] or "").replace("\n", " ")
         if len(task) > 60:
             task = task[:59] + "…"
@@ -505,6 +511,7 @@ class Daemon:
                        f"{r['started'][5:16]}" + (f"  ${cost:.2f}" if cost >= 0.005 else ""))
             who = (r["routine"] and f"routine {r['routine']}") or \
                   (r["agent"] and f"@{r['agent']}") or \
+                  (r["flow"] and f"@{r['flow']}") or \
                   ("chat" if r["origin"] == "chat" else "run")
             task = (r["task"] or "").replace("\n", " ")
             out.append(f"  {who} · {task[:48] + ('…' if len(task) > 48 else '')}")
@@ -591,6 +598,17 @@ class Daemon:
             return
         self.reply(ev, "\n".join(f"@{m['name']} — {m['role']}" for m in rows)
                    + "\n\n@name task gives one of them a task.")
+
+    def cmd_flows(self, ev, arg):
+        from vibe import flows
+        rows = flows.all_flows()
+        if not rows:
+            self.reply(ev, "No workflows. `vibe flow add NAME --preset research-line` "
+                           "on the desktop adds one.")
+            return
+        self.reply(ev, "\n".join(f"@{f['name']} — {f['description'] or f['steps']}"
+                                 for f in rows)
+                   + "\n\n@name task carries a task through one of them.")
 
     # ── the socket ──────────────────────────────────────────────────────
     def listen(self) -> socket.socket:

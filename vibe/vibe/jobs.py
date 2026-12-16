@@ -17,7 +17,11 @@ Statuses:
             model synui has stopped for it
 
 `origin` says where a job came from when that is not a routine: `chat` for a
-task sent from the chat app (vibe/channel.py).
+task sent from the chat app (vibe/channel.py), `window` for a workflow run
+with /flow run, `handoff` for one a workflow handed on.
+
+A workflow run (vibe/flows.py) has `flow` set; its steps are its children,
+`<job>.<n>`, with `agent` the member who did each.
 
 A crew dispatch (vibe/crew.py) is a job too: id `<parent>.<n>`, `agent` the
 member, `parent` the job or chat turn that sent it. A member given a task
@@ -55,7 +59,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     pid INTEGER,
     agent TEXT,
     parent TEXT,
-    origin TEXT
+    origin TEXT,
+    flow TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_routine ON jobs(routine);
 CREATE INDEX IF NOT EXISTS idx_jobs_started ON jobs(started);
@@ -72,7 +77,8 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON job_events(job);
 STATUSES = ("running", "done", "stopped", "failed", "skipped")
 
 # Columns added after the table first shipped, for a jobs.db made before them.
-_ADDED = (("agent", "TEXT"), ("parent", "TEXT"), ("origin", "TEXT"))
+_ADDED = (("agent", "TEXT"), ("parent", "TEXT"), ("origin", "TEXT"),
+          ("flow", "TEXT"))
 
 
 def db_path() -> Path:
@@ -104,13 +110,14 @@ def _db():
 
 def create(job: str, task: str, *, routine: str = "", provider: str = "",
            model: str = "", mode: str = "", agent: str = "",
-           parent: str = "", origin: str = "") -> None:
+           parent: str = "", origin: str = "", flow: str = "") -> None:
     with _db() as con:
         con.execute("INSERT INTO jobs (id, routine, task, provider, model, mode,"
-                    " status, pid, agent, parent, origin)"
-                    " VALUES (?,?,?,?,?,?, 'running', ?,?,?,?)",
+                    " status, pid, agent, parent, origin, flow)"
+                    " VALUES (?,?,?,?,?,?, 'running', ?,?,?,?,?)",
                     (job, routine or None, task, provider, model, mode,
-                     os.getpid(), agent or None, parent or None, origin or None))
+                     os.getpid(), agent or None, parent or None, origin or None,
+                     flow or None))
 
 
 def finish(job: str, status: str, result: str = "", error: str = "") -> None:
@@ -192,8 +199,12 @@ def children(job: str) -> list:
                            " ORDER BY started, rowid", (job,)).fetchall()
 
 
-def recent(n: int = 20, routine: str = "", agent: str = "") -> list:
+def recent(n: int = 20, routine: str = "", agent: str = "", flow: str = "") -> list:
     with _db() as con:
+        if flow:
+            return con.execute("SELECT * FROM jobs WHERE flow = ?"
+                               " ORDER BY started DESC, rowid DESC LIMIT ?",
+                               (flow, int(n))).fetchall()
         if agent:
             return con.execute("SELECT * FROM jobs WHERE agent = ?"
                                " ORDER BY started DESC, rowid DESC LIMIT ?",

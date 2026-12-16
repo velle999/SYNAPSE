@@ -38,7 +38,7 @@ from pathlib import Path
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 FIELDS = ("name", "schedule", "task", "provider", "model", "mode", "budget",
-          "enabled", "agent")
+          "enabled", "agent", "flow")
 
 
 class RoutineError(ValueError):
@@ -145,6 +145,14 @@ def save(r: dict) -> None:
         if crew.load(r["agent"]) is None:
             raise RoutineError(f"nobody on the crew is called {r['agent']!r} — "
                                f"`vibe crew` lists them")
+    if r.get("flow"):
+        from vibe import flows
+        if r.get("agent"):
+            raise RoutineError("a routine goes to a member (--agent) or a flow "
+                               "(--flow), not both")
+        if flows.load(r["flow"]) is None:
+            raise RoutineError(f"there is no flow called {r['flow']!r} — "
+                               f"`vibe flow` lists them")
     if r.get("mode") and r["mode"] not in modes.MODES:
         raise RoutineError(f"mode is one of {', '.join(modes.MODES)}")
     if r.get("budget") is not None:

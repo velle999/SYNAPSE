@@ -366,6 +366,7 @@ def run_job(job: str) -> int:
             history.append((j["task"], j["result"]))
     asker = channel.Asker(job, "this task", chat=chat, reply_to=msg)
     rc = runner.run(str(d.get("task", "")), job=job, agent=str(d.get("agent") or ""),
+                    flow=str(d.get("flow") or ""),
                     notify=False, asker=asker, history=history, origin="chat",
                     out=io.StringIO())
     why = channel.say(channel.reply_for(job), chat=chat, reply_to=msg)

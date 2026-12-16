@@ -852,6 +852,28 @@ FloatingWindow {
                             onTriggered: root.prefill("/crew add ")
                         }
                     }
+                    // Workflows: a task carried through the crew, step by
+                    // step. Running one is a line typed — a name and a task —
+                    // so it is prefilled. vibe/flows.py.
+                    SynMenu {
+                        title: "Workflows"
+                        SynMenuItem {
+                            text: "Workflows"
+                            onTriggered: root.slash("/flow")
+                        }
+                        SynMenuItem {
+                            text: "Presets"
+                            onTriggered: root.slash("/flow presets")
+                        }
+                        SynMenuItem {
+                            text: "New workflow…"
+                            onTriggered: root.prefill("/flow add ")
+                        }
+                        SynMenuItem {
+                            text: "Run a workflow…"
+                            onTriggered: root.prefill("/flow run ")
+                        }
+                    }
                     // What the person adds to the assistant: MCP servers'
                     // tools, and skills it loads for a kind of task.
                     // vibe/mcp_host.py, vibe/skills.py.
@@ -1707,6 +1729,7 @@ FloatingWindow {
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
+                            ["/flow",    "workflows: a task carried through the crew — add, run, show, preview, rm"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]

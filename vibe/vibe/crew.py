@@ -376,9 +376,6 @@ def dispatch(parent, args: dict):
     """Run one dispatch for `parent` (a VibeModel). A generator: it yields the
     member's tool records, renamed, so the window shows the work as it
     happens, and RETURNS the tool result the assistant reads."""
-    from vibe import jobs, providers, runner
-    from vibe.llm import VibeModel
-
     if getattr(parent, "member", None):
         return "Error: a crew member cannot dispatch — do the task yourself."
     name = str(args.get("agent") or args.get("name") or "").strip().lower()
@@ -390,23 +387,60 @@ def dispatch(parent, args: dict):
     if not task:
         return ("Error: dispatch needs a task — everything the member needs to "
                 "know, written out.")
+    r = yield from run_member(parent, m, task)
+    if r["refused"]:
+        return f"Error: {r['error']}"
+    text, error, declined = r["text"], r["error"], r["declined"]
+    note = ""
+    if declined:
+        note = (f"\n[{len(declined)} of {name}'s actions were declined: "
+                f"{', '.join(sorted(set(declined)))}]")
+    # ⚠ THE ANSWER IS CLOSED. On the text-protocol backends the one-line tool
+    # reminder rides on the latest turn — here, this result — and Claude Code
+    # read it as the end of the member's reply ("the researcher's reply also
+    # ended with a line telling me to emit a tool call").
+    end = f"\n[end of {name}'s answer]"
+    if r["status"] == "failed":
+        return f"Error: {name} failed: {error}"
+    if r["status"] == "stopped":
+        return (f"{name} was stopped: {error}"
+                + (f"\nWhat {name} had so far:\n{text}" if text else "") + note + end)
+    return f"{name} answered:\n{text or '(nothing)'}" + note + end
+
+
+def run_member(parent, m: dict, task: str, *, mode: str = ""):
+    """One member's work on one task, as a child job of `parent`'s — a
+    VibeModel, or anything with the same attributes (flows.Conductor). A
+    generator: it yields the member's tool records, renamed; it RETURNS
+    {status, text, error, declined, job, refused}. `refused` means it never
+    started (no provider, a game running, llama_cpp it cannot borrow), and
+    `error` says why. `mode`, when given, is the turn's mode in place of
+    parent.active_mode."""
+    from vibe import jobs, providers, runner
+    from vibe.llm import VibeModel
+
+    name = m["name"]
+
+    def refused(why):
+        return {"status": "failed", "text": "", "error": why, "declined": [],
+                "job": "", "refused": True}
 
     backend = providers.resolve(m["provider"]) if m.get("provider") else parent.backend
     if not backend:
-        return f"Error: {name}'s provider {m.get('provider')!r} is not one vibe knows."
+        return refused(f"{name}'s provider {m.get('provider')!r} is not one vibe knows.")
     if not providers.is_remote(backend) and runner.game_running():
-        return (f"Error: {name} works on the local model, and a game is "
-                f"running — the model is stopped for it, and this would start "
-                f"it again. Do it yourself, or ask again after the game.")
+        return refused(f"{name} works on the local model, and a game is "
+                       f"running — the model is stopped for it, and this would start "
+                       f"it again. Do it yourself, or ask again after the game.")
     borrowed = None
     if backend == "llama_cpp":
         if parent.backend != "llama_cpp":
-            return (f"Error: {name} is set to llama_cpp, which only the main "
-                    f"conversation can load. Give {name} a provider with "
-                    f"`vibe crew set {name} --provider …`.")
+            return refused(f"{name} is set to llama_cpp, which only the main "
+                           f"conversation can load. Give {name} a provider with "
+                           f"`vibe crew set {name} --provider …`.")
         borrowed = parent._llm
 
-    mode = ceiling(parent.active_mode, m.get("mode") or "agent")
+    mode = ceiling(mode or parent.active_mode, m.get("mode") or "agent")
     job = parent.next_child_job()
     model_id = m.get("model") or (parent.model_id if backend == parent.backend
                                   else providers.model(backend))
@@ -421,7 +455,8 @@ def dispatch(parent, args: dict):
         why = f"{type(e).__name__}: {e}"
         jobs.event(job, "error", why)
         jobs.finish(job, "failed", error=why)
-        return f"Error: {name} could not start: {e}"
+        return {"status": "failed", "text": "", "error": f"{name} could not start: {e}",
+                "declined": [], "job": job, "refused": True}
     child.mode = mode
     child.fixed_job = job
     child.job_cap = m.get("budget")
@@ -472,19 +507,5 @@ def dispatch(parent, args: dict):
 
     text = "".join(last).strip() or "".join(everything).strip()
     jobs.finish(job, status, result=text, error=error)
-
-    note = ""
-    if declined:
-        note = (f"\n[{len(declined)} of {name}'s actions were declined: "
-                f"{', '.join(sorted(set(declined)))}]")
-    # ⚠ THE ANSWER IS CLOSED. On the text-protocol backends the one-line tool
-    # reminder rides on the latest turn — here, this result — and Claude Code
-    # read it as the end of the member's reply ("the researcher's reply also
-    # ended with a line telling me to emit a tool call").
-    end = f"\n[end of {name}'s answer]"
-    if status == "failed":
-        return f"Error: {name} failed: {error}"
-    if status == "stopped":
-        return (f"{name} was stopped: {error}"
-                + (f"\nWhat {name} had so far:\n{text}" if text else "") + note + end)
-    return f"{name} answered:\n{text or '(nothing)'}" + note + end
+    return {"status": status, "text": text, "error": error, "declined": declined,
+            "job": job, "refused": False}

@@ -306,6 +306,60 @@ running, a member on the local model is not started.
 In the chat window, **☰ ▸ Crew** lists the crew and the presets, and `/crew`
 does what the command does.
 
+**It carries a task through a workflow.**
+
+```bash
+vibe flow presets                       # five ready-made workflows
+vibe flow add review --preset draft-and-review
+vibe flow add sorter "route(code: coder, research: researcher, else: writer)"
+vibe flow add digest "researcher > writer > @publish" --budget 1.50
+vibe flow                               # the workflows
+vibe flow show review                   # its steps, drawn, and its last runs
+vibe flow preview sorter "fix the bug in my script"   # the route; runs nothing
+vibe flow run review "a note to the landlord about the boiler"
+vibe flow set digest --steps "researcher > reviewer > writer"
+vibe flow rm sorter
+
+vibe run --flow review "a cover letter for the job in ~/jobs/ad.txt"
+vibe routine add weekly "Sun 20:00" "what changed in ~/projects?" --flow digest
+```
+
+A workflow is a line of steps, each one a member of the crew or `assistant`.
+Each step gets the task and the answer of the step before it; the last step's
+answer is the result. A workflow is kept in
+`~/.config/synui/ai/flows/<name>.json`.
+
+| Steps | What happens |
+|---|---|
+| `researcher > writer` | the researcher's answer goes to the writer |
+| `route(code: coder, research: researcher, else: writer)` | one lane, by the words in the work: `code`, `research`, or your own words — `"invoice, receipt": ledger`. `else` takes the rest |
+| `each(researcher \| reviewer)` | both work on the same thing at once; their answers go on together, each under its name |
+| `parts(coder \| coder)` | the work is split into numbered parts, a part to each. A numbered list from the step before is used as the parts; otherwise a planner writes them |
+| `turns(alice \| bob)` | each run goes to the next one in turn |
+| `loop(writer > reviewer, 3)` | draft and review, up to 3 passes (at most 5); it ends early when the reviewer answers `APPROVED` on a line of its own. `loop(writer, 2)` has the writer redo its own draft |
+| `writer > @publish` | the result starts the `publish` workflow, as a run of its own |
+
+Steps nest: `each(researcher > writer | reviewer) > writer`. A workflow has at
+most 20 steps, and a chain of hand-offs at most 4 workflows. A hand-off happens
+only when the run finished.
+
+Each step works the way a crew member does when the assistant hands it work:
+in its own mode or the run's, whichever does less, with anything that asks
+first asking you and naming the member. Branches of `each` and `parts` run at
+the same time when every member in them works on a cloud backend, and one at a
+time otherwise. A branch that has not finished in 10 minutes (`--wait 1-120`)
+is left out, and the result is marked partial.
+
+A run is a job. Each step is a job under it (`3f2a91c0.1`), and `vibe jobs show`
+on the run lists its steps. `--budget` is the limit for the whole run, every
+step included; without one, the per-job limit applies. It is checked before
+each step, and a run that reaches it stops and gives back what had finished.
+
+In Agent and Plan mode the assistant can run a workflow with its `run_flow`
+tool. In the chat app, `@name task` runs a workflow when no crew member has
+that name. In the chat window, **☰ ▸ Workflows** lists them, and `/flow run
+<name> <task>` runs one in the conversation, its steps showing as they happen.
+
 **It uses the tools of MCP servers you add.**
 
 ```bash
@@ -413,7 +467,8 @@ Send the bot a task in plain words; the answer comes back as a reply. Each task
 is a job of its own (`vibe jobs` lists it as `chat`), in Agent mode, under the
 same spending limits. A task carries on from the last six in the chat; `/new`
 starts afresh, and so do six hours without a message. `@researcher <task>`
-gives a task to a member of the crew. At most three tasks run at once. A
+gives a task to a member of the crew, or runs a workflow of that name. At most
+three tasks run at once. A
 message that reaches the computer more than 10 minutes after it was sent —
 while the computer was off or asleep — is not run, and the bot says so.
 
@@ -435,6 +490,7 @@ default), only the ones that did not finish (`--reports failures`), or none.
 | `/new` | start a fresh conversation |
 | `/routines`, `/run NAME` | the routines; run one now |
 | `/crew` | the crew |
+| `/flows` | the workflows |
 
 In Slack these are `/vibe status`, `/vibe jobs` and so on.
 
@@ -640,6 +696,7 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/routine` | Tasks carried out on a schedule — add, run, on, off, rm |
 | `/jobs`    | The last runs, and what each one did              |
 | `/crew`    | Members the assistant can hand work to — add, set, show, rm |
+| `/flow`    | Workflows: a task carried through the crew — add, run, show, preview, rm |
 | `/mcp`     | MCP servers whose tools it may use — add, import, tools, allow, rm |
 | `/skill`   | Skills it loads for a kind of task — new, add, show, on, off, rm |
 | `/channel` | The chat app — add telegram, discord or slack, pair, set, test |
