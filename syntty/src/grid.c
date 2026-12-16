@@ -933,7 +933,13 @@ void st_set_region(st_grid_t *g, int top, int bot)
 		{ top = 0; bot = g->rows - 1; }
 	g->top = (uint16_t)top;
 	g->bot = (uint16_t)bot;
-	st_move_to(g, 0, g->origin ? 0 : top);
+	/* DECSTBM HOMES THE CURSOR — to 1;1 in the program's own coordinates,
+	 * which st_move_to() already speaks: the region's first row under DECOM,
+	 * the SCREEN's first row without it. Until 0.1.0-42 it went to the region
+	 * top in both cases, so `CSI 8;3H CSI 5;10r` left the cursor on row 5
+	 * where xterm and the VT510 manual put it on row 1. A program that sets a
+	 * region and writes before moving drew its first line four rows low. */
+	st_move_to(g, 0, 0);
 }
 
 void st_move_to(st_grid_t *g, int col, int row)

@@ -1950,6 +1950,36 @@ r=$(kbd '\033[3;3H\033[2E\033[6n')
 echo "$r" | seen 'reply *ESC\[5;1R$'
 check "...and so is CNL" $?
 
+# ── DECSTBM homes the cursor ────────────────────────────────────────────────
+#
+# ⚠ HOME IS 1;1 IN THE PROGRAM'S COORDINATES: the screen's first row with
+# origin mode off, the region's first row with it on. Until 42 syntty went to
+# the region top either way, so with origin OFF the cursor landed on row 5
+# where xterm puts it on row 1.
+r=$(kbd '\033[8;3H\033[5;10r\033[6n')
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "setting a scroll region homes the cursor to 1;1 (origin off)" $?
+
+row=$(printf '\033[8;3H\033[5;10rX' | "$ST" dump - --cols=10 --rows=12 | sed -n '1p')
+[ "$row" = "X" ] \
+    && ok "...and on the SCREEN that is row 1, not the region's top" \
+    || bad "...and on the SCREEN that is row 1, not the region's top (row 1 is '$row')"
+
+r=$(kbd '\033[?6h\033[8;3H\033[5;10r\033[6n')
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "...and with origin mode on, 1;1 of the region" $?
+
+row=$(printf '\033[?6h\033[8;3H\033[5;10rX' | "$ST" dump - --cols=10 --rows=12 | sed -n '5p')
+[ "$row" = "X" ] \
+    && ok "...which on the SCREEN is the region's first row" \
+    || bad "...which on the SCREEN is the region's first row (row 5 is '$row')"
+
+# RIS resets the region too, and must still land on 1;1 with origin mode on
+# when the reset began — it clears origin mode only after.
+r=$(kbd '\033[5;10r\033[?6h\033[3;3H\033c\033[6n')
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "...and a full reset (ESC c) from inside a region lands on 1;1" $?
+
 # ── the font lookup, and the cache that exists to skip it ───────────────────
 #
 # ⚠ THE ONE PART OF THIS FILE THAT NEEDS SOMETHING INSTALLED. The rule at the

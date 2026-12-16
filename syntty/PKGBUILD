@@ -354,6 +354,18 @@
 # Test: 19 new assertions, 11 of which fail on 40 (two read the SCREEN,
 # because CPR cannot report a row above the region). 41: 314 ok, meson test
 # 2/2, ASan build 2/2.
+#
+# ── 0.1.0-42: setting a scroll region homes the cursor to 1;1 ───────────────
+#
+# DECSTBM (`CSI t;b r`) homes the cursor in the program's own coordinates:
+# the screen's first row with origin mode off, the region's first row with it
+# on. st_set_region() went to the region top in both cases, so with origin off
+# `CSI 8;3H CSI 5;10r` left the cursor on row 5 where xterm puts it on row 1.
+# Origin-on behaviour is unchanged. In syntty since stage 1.
+#
+# Test: 5 new assertions, 2 of which fail on 41 (one reads the SCREEN); the
+# origin-on and RIS cases guard what did not change. 42: 319 ok, meson test
+# 2/2, ASan build 2/2.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -361,7 +373,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=41
+pkgrel=42
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
