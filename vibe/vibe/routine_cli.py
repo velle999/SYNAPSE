@@ -16,11 +16,16 @@ from __future__ import annotations
 
 import sys
 
-from vibe import jobs, modes, providers, routines, runner, spend
+from vibe import allow, jobs, modes, providers, routines, runner, spend
 from vibe.routines import RoutineError
 
-_VALUED = {"provider", "model", "mode", "budget", "routine", "agent", "flow"}
-_FLAGS = {"unattended", "no-notify", "off", "replace", "background", "quiet"}
+_VALUED = {"provider", "model", "mode", "budget", "routine", "agent", "flow",
+           "allow"}
+_FLAGS = {"unattended", "no-notify", "off", "replace", "background", "quiet",
+          "all"}
+# Options that may be given more than once, each adding one value. ⚠ NOT
+# comma-split: a command rule (`bash:echo a,b`) may contain a comma.
+_MULTI = {"allow"}
 
 
 def _opts(argv: list[str], valued=_VALUED, flags=_FLAGS) -> tuple[list[str], dict]:
@@ -41,7 +46,10 @@ def _opts(argv: list[str], valued=_VALUED, flags=_FLAGS) -> tuple[list[str], dic
                     if i >= len(argv):
                         raise RoutineError(f"--{key} needs a value")
                     val = argv[i]
-                opt[key] = val
+                if key in _MULTI:
+                    opt.setdefault(key, []).append(val)
+                else:
+                    opt[key] = val
             else:
                 raise RoutineError(f"unknown option --{key}")
         else:
@@ -71,11 +79,13 @@ def _usd(x: float) -> str:
 # ── vibe run ────────────────────────────────────────────────────────────────
 
 RUN_USAGE = """usage: vibe run "<task>" [--agent NAME | --flow NAME] [--provider P] [--model M]
-                [--mode agent|plan|ask] [--budget USD] [--unattended] [--no-notify]
+                [--mode agent|plan|ask] [--budget USD] [--allow RULE]…
+                [--unattended] [--no-notify]
        vibe run --routine NAME
 
 --agent gives the task to a member of the crew (`vibe crew`); --flow carries
-it through a workflow (`vibe flow`)."""
+it through a workflow (`vibe flow`). --allow lets the run do one thing without
+asking — see `vibe routine allow`."""
 
 
 def verb_run(argv: list[str], confirm=None) -> int:
@@ -92,6 +102,7 @@ def verb_run(argv: list[str], confirm=None) -> int:
                               budget=_budget(r.get("budget")),
                               agent=r.get("agent", ""),
                               flow=r.get("flow", ""),
+                              allow=r.get("allow"),
                               notify=not opt.get("no-notify"))
         if opt.get("agent") and opt.get("flow"):
             raise RoutineError("--agent or --flow, not both")
@@ -103,7 +114,12 @@ def verb_run(argv: list[str], confirm=None) -> int:
             return 2
         attended = (confirm is not None and not opt.get("unattended")
                     and sys.stdin.isatty() and sys.stderr.isatty())
+        try:
+            rules = allow.parse(opt.get("allow"))
+        except allow.AllowError as e:
+            raise RoutineError(str(e)) from None
         return runner.run(task, provider=opt.get("provider", ""),
+                          allow=rules,
                           model=opt.get("model", ""),
                           mode=opt.get("mode") or "",
                           budget=_budget(opt.get("budget")),
@@ -121,19 +137,28 @@ def verb_run(argv: list[str], confirm=None) -> int:
 ROUTINE_USAGE = """usage: vibe routine                       list them, with the next and last run
        vibe routine add NAME SCHEDULE "<task>" [--agent NAME | --flow NAME] [--provider P]
                         [--model M] [--mode agent|plan|ask] [--budget USD]
-                        [--off] [--replace]
+                        [--allow RULE]… [--off] [--replace]
        vibe routine show NAME             its settings and its last runs
        vibe routine run NAME              run it now
        vibe routine on|off NAME           start or stop its timer
+       vibe routine allow NAME RULE…      let it do these without asking
+       vibe routine disallow NAME RULE…|--all
        vibe routine rm NAME               remove it and its timer
        vibe routine sync                  rebuild every timer from the routines
+       vibe routine linger [on|off]       run routines while you are logged out
 
 SCHEDULE is a systemd calendar: daily, hourly, 07:30, 'Mon..Fri 08:00',
 '*:0/30' (every half hour), 'Sun 21:00'. Routines run in Agent mode with
 nobody at the desk: anything that would ask first is asked over the chat app
 (`vibe channel`), or declined and logged when there is none.
 --agent has a member of the crew do it, with its own settings; --flow carries
-it through a workflow."""
+it through a workflow.
+
+An allow RULE is what the routine may do without asking anyone:
+  write_file                 the whole tool          mcp:SERVER   all its tools
+  write_file:~/notes         writes inside a folder  (edit_file:, move_file: too)
+  bash:git -C ~/notes pull   this one command        bash:ls *    with any arguments
+  desktop_action:NAME        one action              desktop_setting:KEY   one setting"""
 
 
 def _list() -> int:
@@ -154,6 +179,69 @@ def _list() -> int:
         tail = f"last {jobs.state(last)} {last['started'][5:16]}" if last else "never run"
         print(f"  {r['name']:<16} {on} {r['schedule']:<18} "
               f"{('next ' + nxt) if nxt else '':<36} {tail}")
+    if not routines.linger():
+        print(f"\n  {LINGER_OFF_NOTE}")
+    return 0
+
+
+LINGER_OFF_NOTE = ("routines run while you are logged in — `vibe routine "
+                   "linger on` runs them when you are not")
+
+
+def _linger(rest: list[str]) -> int:
+    if not rest:
+        on = routines.linger()
+        print("linger on — routines run while you are logged out too" if on
+              else "linger off — " + LINGER_OFF_NOTE)
+        return 0
+    if len(rest) != 1 or rest[0] not in ("on", "off"):
+        print("usage: vibe routine linger [on|off]")
+        return 2
+    want = rest[0] == "on"
+    why = routines.set_linger(want)
+    if why:
+        print(f"⚠ loginctl said: {why}")
+        return 1
+    print("linger on — routines run while you are logged out too, and after "
+          "a restart before anyone logs in" if want else
+          "linger off — routines run while you are logged in")
+    return 0
+
+
+def _allow(name: str, rules: list[str]) -> int:
+    r = routines.load(name)
+    if not rules:
+        have = r.get("allow") or []
+        print(f"{name} may do without asking: " + (", ".join(have) if have else "nothing"))
+        return 0
+    r["allow"] = [*(r.get("allow") or []), *rules]
+    routines.save(r)
+    print(f"{name} may now do without asking: {', '.join(r.get('allow') or [])}")
+    return 0
+
+
+def _disallow(name: str, rules: list[str], everything: bool) -> int:
+    from vibe import allow
+    r = routines.load(name)
+    have = r.get("allow") or []
+    if everything:
+        drop = set(have)
+    else:
+        if not rules:
+            print("usage: vibe routine disallow NAME RULE…|--all")
+            return 2
+        try:
+            drop = set(allow.parse(rules))
+        except allow.AllowError as e:
+            raise RoutineError(str(e)) from None
+        missing = drop - set(have)
+        if missing:
+            raise RoutineError(f"{name} does not allow {', '.join(sorted(missing))} — "
+                               f"it allows: {', '.join(have) or 'nothing'}")
+    r["allow"] = [x for x in have if x not in drop]
+    routines.save(r)
+    left = r.get("allow") or []
+    print(f"{name} may do without asking: {', '.join(left) if left else 'nothing'}")
     return 0
 
 
@@ -177,6 +265,12 @@ def _show(name: str) -> int:
     print(f"  mode      {r.get('mode') or theirs or modes.AGENT}")
     if r.get("budget") is not None:
         print(f"  budget    {_usd(float(r['budget']))} a run")
+    rules = r.get("allow") or []
+    print(f"  allowed   " + (rules[0] if rules else
+                             "nothing — every action asks over the chat app, "
+                             "or is declined"))
+    for rule in rules[1:]:
+        print(f"            {rule}")
     print(f"  task      {r['task']}")
     rows = jobs.recent(5, name)
     if rows:
@@ -211,6 +305,8 @@ def _add(pos: list[str], opt: dict) -> int:
         r["agent"] = opt["agent"]
     if opt.get("flow"):
         r["flow"] = opt["flow"]
+    if opt.get("allow"):
+        r["allow"] = opt["allow"]
     routines.save(r)
     why = routines.install(r)
     nxt = routines.calendar(schedule)
@@ -258,6 +354,18 @@ def verb_routine(argv: list[str]) -> int:
         sub, rest = pos[0], pos[1:]
         if sub == "add":
             return _add(rest, opt)
+        if sub == "linger":
+            return _linger(rest)
+        if sub == "allow":
+            if not rest:
+                print(ROUTINE_USAGE)
+                return 2
+            return _allow(rest[0], [*rest[1:], *(opt.get("allow") or [])])
+        if sub == "disallow":
+            if not rest:
+                print(ROUTINE_USAGE)
+                return 2
+            return _disallow(rest[0], rest[1:], bool(opt.get("all")))
         if sub in ("show", "run", "on", "off", "rm", "remove") and len(rest) != 1:
             print(ROUTINE_USAGE)
             return 2

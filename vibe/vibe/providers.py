@@ -52,6 +52,7 @@ class Provider:
     model: str = ""     # default model ("" = the provider's own default)
     ctx: int = 128000   # context window, for pruning and the usage bar
     cost: str = ""      # reported | table | priced ("" for local)
+    note: str = ""      # one line of subtext wherever the provider is listed
 
 
 # ⚠ THE ORDER IS THE MENU'S ORDER: local first, then the paid ones.
@@ -62,8 +63,16 @@ _ALL = (
     Provider("anthropic", "Anthropic (Claude)", "anthropic",
              key_env="ANTHROPIC_API_KEY", model="claude-opus-5",
              ctx=200000, cost="table"),
+    # ⚠ THE FIGURE IS LIST PRICE, AND ON A PLAN IT IS NOT A BILL. Claude
+    # Code reports total_cost_usd for every request whatever the sign-in is;
+    # on a Claude plan that request is drawn from the plan's usage. The
+    # limits count it anyway — a cap that ignored it would not cap a routine
+    # running Opus all night — and the note says so wherever it is listed.
     Provider("claude_code", "Claude Code (your Claude sign-in)", "cli",
-             ctx=200000, cost="reported"),
+             ctx=200000, cost="reported",
+             note="On a Claude plan this uses the plan's allowance and is not "
+                  "billed. Spending limits still count it at the list price "
+                  "Claude Code reports."),
     Provider("openai", "OpenAI", "compat", key_env="OPENAI_API_KEY",
              host="https://api.openai.com/v1", model="gpt-4o",
              ctx=128000, cost="priced"),

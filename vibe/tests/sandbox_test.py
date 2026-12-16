@@ -10,6 +10,7 @@ import os, sys, tempfile, pathlib
 # path that only reaches the module fails with ModuleNotFoundError before a
 # single sandbox check runs — which is how this suite stopped running.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 from vibe import tools
 
 BUILD = os.path.abspath(sys.argv[1])

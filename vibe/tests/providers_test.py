@@ -49,6 +49,7 @@ os.environ["VIBE_BACKEND"] = "synapd"
 
 sys.path.insert(0, str(ROOT))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 import vibe.config as cfg               # noqa: E402
 from vibe import providers, spend, secrets, cloud, serve, modes   # noqa: E402
 
@@ -464,6 +465,30 @@ check("…and today's spend", s_rec.get("spend", "").endswith("today of $25.00")
       or "today" in s_rec.get("spend", ""), s_rec.get("spend"))
 eng.set_provider("xai")
 check("the window's backend switch takes an alias", cfg.BACKEND == "grok")
+cfg.BACKEND = "synapd"
+
+# ⚠ CLAUDE CODE'S FIGURE IS LIST PRICE; on a Claude plan it is not a bill.
+import contextlib                         # noqa: E402
+from vibe import provider_cli             # noqa: E402
+note = providers.get("claude_code").note
+check("Claude Code carries a note about plan usage and list price",
+      "not billed" in note and "list price" in note, note)
+for argv, where in (([], "the provider list"), (["limit"], "vibe spend limit")):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        (provider_cli.verb_spend if argv else provider_cli.verb_provider)(argv)
+    check(f"…shown in {where}", note in buf.getvalue(), buf.getvalue()[-300:])
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    provider_cli.verb_provider(["claude_code"])
+check("…and when it is picked", note in buf.getvalue(), buf.getvalue())
+wire_out.seek(0)
+wire_out.truncate()
+eng.set_provider("claude_code")
+recs = [ln.split("\t") for ln in wire_out.getvalue().splitlines()]
+check("…and in the window, as a note under the switch",
+      any(r[0] == "N" and serve.dec(r[1]) == note for r in recs), recs)
+eng.set_provider("synapd")
 cfg.BACKEND = "synapd"
 
 httpd.shutdown()

@@ -1,7 +1,8 @@
 """routines.py — a task the assistant carries out on a schedule.
 
 A routine is a name, a schedule, a task, and optionally its own provider,
-model, mode and spending budget — or a member of the crew to do it. It is kept as one JSON file per routine in
+model, mode and spending budget — or a member of the crew to do it — and an
+allow list: what it may do without asking anyone (vibe/allow.py). It is kept as one JSON file per routine in
 ~/.config/synui/ai/routines/, which is the whole truth about it; the systemd
 timer that fires it is GENERATED from that file and can be rebuilt from it at
 any time (`vibe routine sync`).
@@ -18,7 +19,9 @@ person's own unit. The task never goes into a unit at all: the service reads
 it from the JSON at run time.
 
 ⚠ USER TIMERS RUN WHILE THE USER'S SYSTEMD DOES. That is while somebody is
-logged in, unless lingering is on (`loginctl enable-linger`). Persistent=true
+logged in, unless lingering is on — `vibe routine linger on`, which is
+`loginctl enable-linger` for the person's own account (polkit's
+set-self-linger, allowed without a password). Off unless they turn it on. Persistent=true
 runs a routine missed while the machine was off or nobody was logged in once,
 at the next chance — so "every morning at 7" still happens on a morning the
 machine was switched on at 9.
@@ -38,7 +41,7 @@ from pathlib import Path
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 FIELDS = ("name", "schedule", "task", "provider", "model", "mode", "budget",
-          "enabled", "agent", "flow")
+          "enabled", "agent", "flow", "allow")
 
 
 class RoutineError(ValueError):
@@ -153,6 +156,14 @@ def save(r: dict) -> None:
         if flows.load(r["flow"]) is None:
             raise RoutineError(f"there is no flow called {r['flow']!r} — "
                                f"`vibe flow` lists them")
+    if "allow" in r:
+        from vibe import allow
+        try:
+            r["allow"] = allow.parse(r["allow"])
+        except allow.AllowError as e:
+            raise RoutineError(str(e)) from None
+        if not r["allow"]:
+            del r["allow"]
     if r.get("mode") and r["mode"] not in modes.MODES:
         raise RoutineError(f"mode is one of {', '.join(modes.MODES)}")
     if r.get("budget") is not None:
@@ -270,3 +281,39 @@ def sync() -> list[str]:
     for name in orphans():
         uninstall(name)
     return problems
+
+
+# ── lingering: routines while nobody is logged in ───────────────────────────
+
+LINGER_DIR = Path("/var/lib/systemd/linger")
+
+
+def linger() -> bool:
+    """True when this account's systemd runs without anybody logged in.
+    logind keeps one empty file per lingering user in LINGER_DIR."""
+    import pwd
+    try:
+        return (LINGER_DIR / pwd.getpwuid(os.getuid()).pw_name).exists()
+    except (KeyError, OSError):
+        return False
+
+
+def set_linger(on: bool) -> str:
+    """Turn lingering on or off for this account. Returns "" or why not.
+
+    ⚠ --no-ask-password: polkit lets a user change their OWN lingering
+    without a password, and where a site has made it ask, this must fail in a
+    sentence rather than wait on a prompt nobody sees."""
+    exe = shutil.which("loginctl")
+    if not exe:
+        return "loginctl is not installed"
+    try:
+        r = subprocess.run([exe, "--no-ask-password",
+                            "enable-linger" if on else "disable-linger"],
+                           capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    if r.returncode != 0:
+        return (r.stderr or r.stdout).strip() or f"loginctl exited {r.returncode}"
+    return ""

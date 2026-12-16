@@ -9,7 +9,9 @@ tools and the same tool loop as the chat window, with three differences:
      phone with Allow and Decline, and the run waits for it. With no chat app,
      or no answer in time, it is DECLINED, written to the job's log, and the
      model is told which of those it was. It never approves anything on its
-     own.
+     own — except what the run's ALLOW LIST names (a routine's `allow`,
+     `vibe run --allow`; vibe/allow.py), which runs without asking anyone
+     and is logged as `allowed`.
   2. THE DESKTOP LAUNCHERS ASK TOO. desktop_open and play_music run without
      asking in the window, where the person pressed Enter a moment ago. Here
      they would be a window or a song at 3 a.m. on a screen nobody is
@@ -166,7 +168,8 @@ def _toast(title: str, body: str):
 def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode: str = "", budget: float | None = None, job: str = "",
         notify: bool = True, confirm=None, out=None, agent: str = "",
-        asker=None, history=None, origin: str = "", flow: str = "") -> int:
+        asker=None, history=None, origin: str = "", flow: str = "",
+        allow=None) -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
 
     `confirm`, when given, is the yes/no of a person at the terminal. Without
@@ -174,6 +177,9 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     made here when a chat app is paired — and with neither, declined.
 
     `history` is [(task, answer)] from earlier in a chat-app conversation.
+
+    `allow` is the run's allow list (vibe/allow.py): the gated calls it makes
+    without asking anyone — at the terminal, over the chat app, or not at all.
 
     ⚠ ITS OWN PROCESS. This sets the backend and model for the process it runs
     in — never call it inside the window's engine."""
@@ -240,6 +246,18 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                 model=providers.model(name), mode=mode, agent=agent,
                 origin=origin, flow=flow)
 
+    from vibe import allow as allow_mod
+    try:
+        rules = allow_mod.parse(allow)
+    except allow_mod.AllowError as e:
+        why = f"its allow list does not read: {e}"
+        jobs.event(job, "error", why)
+        jobs.finish(job, "failed", error=why)
+        print(f"failed: {why}", file=out)
+        if confirm is None:
+            _report(routine, job, "failed", why)
+        return EXIT_FAILED
+
     if not providers.is_remote(name) and game_running():
         why = ("a game is running, and the local model is stopped for it — "
                "this run would have started it again")
@@ -287,6 +305,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         m.job_cap = budget
         m.code_retry = False
         m.confirm_tool = gate
+        m.allowed = rules
         if not attended:
             m.extra_confirm = set(DESKTOP_LAUNCHERS)
             m.declined_by = gate.why
@@ -363,9 +382,11 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         print(f"\n[{flow_note}]", file=out)
     if gate.declined:
         who = " — nobody to ask" if gate.ask is None else ""
+        hint = (f"; `vibe routine allow {routine} TOOL` lets this routine do "
+                f"one without asking" if routine and gate.ask is None else "")
         print(f"\n[{len(gate.declined)} action(s) declined{who}: "
               f"{', '.join(sorted(set(gate.declined)))}. "
-              f"`vibe jobs show {job[:8]}` lists them]", file=out)
+              f"`vibe jobs show {job[:8]}` lists them{hint}]", file=out)
 
     if not attended:
         _report(routine, job, status, error)

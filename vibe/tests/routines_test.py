@@ -16,6 +16,11 @@ real systemd.
   7. The CLI verbs, as separate processes, with stdout holding only the answer.
   8. The window: quoted /routine arguments, and /routine run starting the
      routine's unit instead of running inside the window's engine.
+  9. The allow list: what a rule allows and refuses (one command, never a
+     line that can do two things; a folder by its real path), an unattended
+     run doing what it allows and declining the rest, the CLI verbs.
+ 10. Linger: read from logind's file, set with loginctl without a password,
+     said in the routine list and drawn in the window's menu.
 
 Scratch everything: XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_RUNTIME_DIR, the spend
 and job ledgers, and HOME for the child processes (chibi's memory lives under
@@ -74,6 +79,7 @@ def forget(tool):
 
 sys.path.insert(0, str(ROOT))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 import vibe.config as cfg               # noqa: E402
 from vibe import (chibi_bridge, jobs, modes, routine_cli, routines, runner,  # noqa: E402
                   secrets, serve, spend)
@@ -457,6 +463,167 @@ check("/jobs lists the runs", "piped answer" not in x and len(x.splitlines()) >=
 x = slash("/routine")
 check("/routine lists them", "news" in x, x)
 routines.remove("news")
+
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("9. the allow list")
+from vibe import allow                  # noqa: E402
+NOTES = SCRATCH / "notes"
+NOTES.mkdir()
+(SCRATCH / "elsewhere").mkdir()
+(NOTES / "escape").symlink_to(SCRATCH / "elsewhere")
+check("rules are checked and tidied",
+      allow.parse(["write_file", " bash:git  -C ~/notes   pull ", "bash:ls *",
+                   f"write_file:{NOTES}", "mcp:github", "desktop_action:screenshot",
+                   "mcp__github__list_issues", "write_file"])
+      == ["write_file", "bash:git -C ~/notes pull", "bash:ls *", f"write_file:{NOTES}",
+          "mcp:github", "desktop_action:screenshot", "mcp__github__list_issues"])
+for bad, why in (("list_dir", "it never asks"), ("bash:ls; rm -rf ~", "two commands"),
+                 ("bash:echo $(id)", "a substitution"), ("bash:cat < x", "a redirection"),
+                 ("write_file:notes", "a relative path"), ("todo_add:milk", "no scope"),
+                 ("mcp:Not A Server", "a bad server name"), ("bash:", "nothing after :"),
+                 ("write_file\nbash", "a line break")):
+    try:
+        allow.parse([bad])
+        ok = False
+    except allow.AllowError:
+        ok = True
+    check(f"…and refused: {why}", ok)
+rules = allow.parse(["bash:git -C ~/notes pull", "bash:ls *", f"write_file:{NOTES}",
+                     f"move_file:{NOTES}", "desktop_action:screenshot", "mcp:github"])
+for name, args, want in (
+        ("bash", {"command": "git -C ~/notes pull"}, True),
+        ("bash", {"command": "git  -C ~/notes  pull"}, True),
+        ("bash", {"command": "git -C ~/notes pull --rebase"}, False),
+        ("bash", {"command": "ls -la /tmp"}, True),
+        ("bash", {"command": "ls"}, True),
+        ("bash", {"command": "lsblk"}, False),
+        ("bash", {"command": "ls; rm -rf ~"}, False),
+        ("bash", {"command": "ls && rm -rf ~"}, False),
+        ("bash", {"command": "ls `rm -rf ~`"}, False),
+        ("bash", {"command": "ls\nrm -rf ~"}, False),
+        ("write_file", {"path": str(NOTES / "today.md")}, True),
+        ("write_file", {"path": str(NOTES / "deep" / "er.md")}, True),
+        ("write_file", {"path": str(NOTES / ".." / "elsewhere" / "x")}, False),
+        ("write_file", {"path": str(NOTES / "escape" / "x")}, False),
+        ("write_file", {"path": str(NOTES) + "-other/x"}, False),
+        ("edit_file", {"path": str(NOTES / "today.md")}, False),
+        ("move_file", {"source": str(NOTES / "a"), "dest": str(NOTES / "b")}, True),
+        ("move_file", {"source": str(NOTES / "a"), "dest": str(SCRATCH / "b")}, False),
+        ("desktop_action", {"action": "screenshot"}, True),
+        ("desktop_action", {"action": "lock"}, False),
+        ("mcp__github__list_issues", {}, True),
+        ("mcp__gitlab__list_issues", {}, False)):
+    check(f"{name} {json.dumps(args)[:52]} is {'allowed' if want else 'not'}",
+          bool(allow.permits(rules, name, args)) == want)
+
+inside, outside = NOTES / "summary.md", SCRATCH / "elsewhere" / "summary.md"
+reply["next"] = [answer("", call("write_file", {"path": str(inside), "content": "in"})),
+                 answer("", call("write_file", {"path": str(outside), "content": "out"}, "c2")),
+                 answer("Wrote the summary.")]
+rc, out = run("write the summary", provider="openrouter", allow=[f"write_file:{NOTES}"])
+ev = [(e["kind"], e["detail"]) for e in jobs.events(last_job()["id"])]
+check("an unattended run writes what its allow list allows",
+      inside.read_text() == "in", (out, ev))
+kinds = [k for k, _ in ev]
+check("…logged as allowed, with the rule, and never as a question",
+      any(k == "allowed" and f"by write_file:{NOTES}" in d for k, d in ev)
+      and kinds[:2] == ["tool", "allowed"] and kinds.count("ask") == 1, kinds)
+check("…and still declines what it does not",
+      not outside.exists() and any(k == "declined" and str(outside) in d for k, d in ev), ev)
+reply["next"] = [answer("", call("desktop_open", {"target": "downloads"})), answer("ok")]
+rc, out = run("open downloads", provider="openrouter", allow=["desktop_open"])
+ev = [e["kind"] for e in jobs.events(last_job()["id"])]
+check("a desktop launcher can be allowed too", "allowed" in ev and "declined" not in ev, ev)
+rc, out = run("x", provider="openrouter", allow=["bash:ls; rm -rf ~"])
+check("a run whose allow list does not read fails before it starts",
+      rc == runner.EXIT_FAILED and "allow list" in (last_job()["error"] or ""), out)
+
+forget("systemctl")
+buf = io.StringIO()
+import contextlib                       # noqa: E402
+with contextlib.redirect_stdout(buf):
+    routine_cli.verb_routine(["add", "notes", "daily", "write today's notes",
+                              "--allow", f"write_file:{NOTES}", "--allow", "bash:ls *"])
+check("routine add --allow keeps each rule, commas and all",
+      routines.load("notes")["allow"] == [f"write_file:{NOTES}", "bash:ls *"], buf.getvalue())
+
+
+def rcli(*argv):
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        rc_ = routine_cli.verb_routine(list(argv))
+    return rc_, b.getvalue()
+
+
+rc, out = rcli("allow", "notes", "bash:echo a,b")
+check("routine allow adds one", routines.load("notes")["allow"][-1] == "bash:echo a,b"
+      and rc == 0, out)
+rc, out = rcli("allow", "notes", "list_dir")
+check("…and refuses a tool that never asks, saying which do",
+      rc == 2 and "bash" in out and routines.load("notes")["allow"][-1] == "bash:echo a,b", out)
+rc, out = rcli("show", "notes")
+check("routine show lists what it may do", f"allowed   write_file:{NOTES}" in out
+      and "bash:echo a,b" in out, out)
+rc, out = rcli("disallow", "notes", "bash:ls *")
+check("routine disallow takes one away", "bash:ls *" not in routines.load("notes")["allow"]
+      and rc == 0, out)
+rc, out = rcli("disallow", "notes", "bash:pwd")
+check("…and says so when it was never there", rc == 2 and "does not allow" in out, out)
+rc, out = rcli("disallow", "notes", "--all")
+check("disallow --all empties it", "allow" not in routines.load("notes")
+      and "nothing" in out, out)
+rc, out = rcli("show", "notes")
+check("…and show says every action asks", "allowed   nothing" in out, out)
+routines.save({**routines.load("notes"), "allow": [f"write_file:{NOTES}"],
+               "provider": "openrouter"})
+reply["next"] = [answer("", call("write_file", {"path": str(NOTES / "r.md"), "content": "r"})),
+                 answer("ok")]
+b = io.StringIO()
+with contextlib.redirect_stdout(b):
+    rc = routine_cli.verb_run(["--routine", "notes", "--no-notify"])
+cfg.BACKEND = "synapd"
+check("the routine's run carries its allow list", (NOTES / "r.md").exists(), b.getvalue())
+reply["next"] = [answer("", call("bash", {"command": "id"})), answer("ok")]
+b = io.StringIO()
+with contextlib.redirect_stdout(b):
+    routine_cli.verb_run(["--routine", "notes", "--no-notify"])
+cfg.BACKEND = "synapd"
+check("a declined action names the verb that would allow it",
+      "vibe routine allow notes TOOL" in b.getvalue(), b.getvalue())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("10. linger")
+import getpass                          # noqa: E402
+routines.LINGER_DIR = SCRATCH / "linger"
+routines.LINGER_DIR.mkdir()
+(BIN / "loginctl").write_text(f"#!/bin/sh\necho \"$*\" >> '{SCRATCH}/loginctl.log'\n")
+(BIN / "loginctl").chmod(0o755)
+check("off: logind keeps no file for this account", routines.linger() is False)
+rc, out = rcli()
+check("the routine list says routines stop when you log out",
+      "linger on" in out, out)
+rc, out = rcli("linger", "on")
+check("linger on asks logind, never for a password",
+      calls("loginctl") == ["--no-ask-password enable-linger"] and rc == 0, (calls("loginctl"), out))
+(routines.LINGER_DIR / getpass.getuser()).touch()
+check("on: logind's file for this account", routines.linger() is True)
+rc, out = rcli()
+check("…and the list no longer says it", "linger on" not in out, out)
+forget("loginctl")
+rc, out = rcli("linger", "off")
+check("linger off", calls("loginctl") == ["--no-ask-password disable-linger"], calls("loginctl"))
+(BIN / "loginctl").write_text("#!/bin/sh\necho 'Interactive authentication required.' >&2\nexit 1\n")
+rc, out = rcli("linger", "on")
+check("a refusal is said, not hidden", rc == 1 and "Interactive authentication" in out, out)
+(routines.LINGER_DIR / getpass.getuser()).unlink()
+routines.remove("notes")
+x = slash("/routine linger")
+recs = [ln.split("\t") for ln in wire_out.getvalue().splitlines()]
+check("the window's Routines menu is told the state after /routine",
+      ["S", "linger", "off"] in recs, recs)
 
 httpd.shutdown()
 print(f"\n  {npass} passed, {nfail} failed")

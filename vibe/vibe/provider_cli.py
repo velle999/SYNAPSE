@@ -38,6 +38,8 @@ def verb_provider(argv: list[str]) -> int:
             model = providers.model(p.name) or ("(Claude Code's default)"
                                                 if p.kind == "cli" else "")
             print(f"{mark} {p.name:<12} {p.label:<36} {_key_state(p):<26} {model}")
+            if p.note:
+                print(f"    {'':<12} {p.note}")
         print("\n  vibe provider <name>  picks one; it applies to the next `vibe`")
         return 0
     name = providers.resolve(argv[0])
@@ -50,6 +52,8 @@ def verb_provider(argv: list[str]) -> int:
         return 1
     p = providers.get(name)
     print(f"backend is {name} — it applies to the next `vibe`")
+    if p.note:
+        print(p.note)
     if p.key_env:
         from vibe import secrets
         if secrets.where(name) == "not set":
@@ -156,8 +160,7 @@ def verb_spend(argv: list[str]) -> int:
                   f"in the totals or the limits. `vibe spend price <provider> "
                   f"<model> <in> <out>` sets one (USD per million tokens).")
         if any(r[0] == "claude_code" for r in rows):
-            print("\n  Claude Code reports list price. On a Claude plan that "
-                  "is drawn from the plan's usage rather than billed.")
+            print(f"\n  claude_code: {providers.get('claude_code').note}")
         return 0
 
     if sub == "log":
@@ -173,6 +176,7 @@ def verb_spend(argv: list[str]) -> int:
             job_cap, day_cap = spend.limits()
             print(f"  per job  {'$%.2f' % job_cap if job_cap else 'off'}")
             print(f"  per day  {'$%.2f' % day_cap if day_cap else 'off'}")
+            print(f"\n  claude_code: {providers.get('claude_code').note}")
             return 0
         if len(argv) != 3:
             print("vibe spend limit job|day <usd|off>")

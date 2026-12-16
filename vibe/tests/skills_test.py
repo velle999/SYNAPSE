@@ -52,6 +52,7 @@ os.environ["VIBE_JOBS_DB"] = str(SCRATCH / "jobs.db")
 
 sys.path.insert(0, str(ROOT))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 from vibe import crew, modes, skills, skill_cli, tools   # noqa: E402
 from vibe.llm import VibeModel                           # noqa: E402
 

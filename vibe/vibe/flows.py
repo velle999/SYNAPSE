@@ -598,6 +598,7 @@ class Conductor:
         self.job_cap = cap
         self.extra_confirm = set(getattr(model, "extra_confirm", ()) or ())
         self.declined_by = model.declined_by
+        self.allowed = getattr(model, "allowed", ()) or ()
         ask = model.confirm_tool
         self._one = threading.Lock()
         if ask is None:

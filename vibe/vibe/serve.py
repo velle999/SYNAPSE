@@ -240,6 +240,7 @@ class Server:
         self.wire.rec("S", "model", self.model_label())
         self.wire.rec("S", "cloud", "yes" if providers.is_remote(cfg.BACKEND) else "no")
         self.emit_spend()
+        self.emit_linger()
         self.wire.rec("S", "keywords", "yes" if keywords.available() else "no")
         self.wire.rec("S", "mode", self.mode)
         self.wire.rec("S", "persona", personas.current())
@@ -357,6 +358,12 @@ class Server:
         make what that hour cost disappear."""
         self.wire.rec("S", "spend", spend.summary_line())
         self.wire.rec("S", "spendtoday", f"${spend.day_total()[0]:.2f}")
+
+    def emit_linger(self):
+        """Whether routines run while nobody is logged in — the checkmark on
+        ☰ ▸ Routines ▸ Run while logged out."""
+        from vibe import routines
+        self.wire.rec("S", "linger", "on" if routines.linger() else "off")
 
     def model_label(self) -> str:
         if cfg.BACKEND == "ollama":
@@ -538,6 +545,8 @@ class Server:
         self.wire.rec("X", "", buf.getvalue().rstrip() or "(nothing)")
         if verb == "spend":
             self.emit_spend()
+        if verb in ("routine", "routines"):
+            self.emit_linger()
         # The panel is looking at the same rows this just changed. Re-emitted
         # here rather than polled: a timer in QML would show a task appearing a
         # second or two after the line that added it, which reads as a window
@@ -1059,6 +1068,9 @@ class Server:
         self.model = None
         self.wire.rec("S", "reset", "yes")
         self.emit_state()
+        note = providers.get(name).note
+        if note:
+            self.wire.rec("N", note)
 
     def set_model(self, arg: str):
         """`/model [provider] [id]` — the window's door to `vibe model`.

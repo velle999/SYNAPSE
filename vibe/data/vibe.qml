@@ -446,6 +446,7 @@ FloatingWindow {
     // short figure for the header.
     property var providerList: []
     property string spendLine: ""
+    property bool lingerOn: false
     property string spendToday: ""
 
     // The focus timer, as the bar sees it: a deadline in epoch seconds, and a
@@ -579,6 +580,7 @@ FloatingWindow {
             else if (a === "providers") root.providerList = b.split(" ").filter(x => x.length)
             else if (a === "spend")    root.spendLine = b
             else if (a === "spendtoday") root.spendToday = b
+            else if (a === "linger")   root.lingerOn = (b === "on")
             else if (a === "reset")    log.clear()
             root.firstRecord = true
         } else if (tag === "V") {
@@ -598,6 +600,10 @@ FloatingWindow {
         } else if (tag === "K") {
             // synsh answered it. Marked as its own kind, because "the desktop
             // answered this without a model" is worth being able to see.
+            root.say("note", a)
+        } else if (tag === "N") {
+            // A line of subtext from the engine itself — what a choice just
+            // made means (a provider's note). Drawn like synsh's, dimmed.
             root.say("note", a)
         } else if (tag === "T") {
             root.append(a)
@@ -854,6 +860,21 @@ FloatingWindow {
                         SynMenuItem {
                             text: "New routine…"
                             onTriggered: root.prefill("/routine add ")
+                        }
+                        // What one may do without asking: prefilled, a
+                        // routine's name and a rule are typed.
+                        SynMenuItem {
+                            text: "Allow a routine…"
+                            onTriggered: root.prefill("/routine allow ")
+                        }
+                        SynMenuSeparator {}
+                        // ⚠ THE MARK IS THE STATE, read from logind by the
+                        // engine (S linger) — never assumed from the last
+                        // press, which may have been refused.
+                        SynMenuItem {
+                            text: (root.lingerOn ? "● " : "   ") + "Run while logged out"
+                            onTriggered: root.slash("/routine linger "
+                                                    + (root.lingerOn ? "off" : "on"))
                         }
                     }
                     SynMenu {
@@ -1808,7 +1829,7 @@ FloatingWindow {
                             ["/model",   "which model the backend is asked for"],
                             ["/models",  "the models the backend offers"],
                             ["/spend",   "what paid backends cost today, and the limits"],
-                            ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
+                            ["/routine", "tasks it carries out on a schedule — add, run, on, off, allow, linger, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
                             ["/flow",    "workflows: a task carried through the crew — add, run, show, preview, rm"],

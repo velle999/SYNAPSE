@@ -13,7 +13,7 @@ from vibe import providers, spend
 from vibe import chibi_bridge
 from vibe import personas
 from vibe import companion_tools
-from vibe import mcp_host, skills
+from vibe import allow, mcp_host, skills
 from . import synapd_client
 from .tools import TOOL_MAP, TOOL_SCHEMAS, execute_tool
 
@@ -131,6 +131,10 @@ class VibeModel:
     parent_job = ""
     parent_cap = None
     extra_confirm = frozenset()
+    # A run's allow list (vibe/allow.py): the gated calls it may make without
+    # asking anyone. Empty everywhere but `vibe run --allow` and a routine's
+    # `allow`, and handed down to the crew and a workflow's steps.
+    allowed: tuple | list = ()
     _tools_note = ""
     _left_out = ()
 
@@ -315,10 +319,22 @@ class VibeModel:
                 and name not in getattr(self, "extra_confirm", ())
                 and not (mcp_host.is_mcp(name) and mcp_host.needs_confirm(name))):
             return True
+        job = getattr(self, "fixed_job", "")
+        # ⚠ ALLOWED BY THE RUN ITSELF — a routine's allow list. Not asked, so
+        # no `ask` event: the station must not show anyone waiting for it.
+        rules = getattr(self, "allowed", ())
+        rule = allow.permits(rules, name, args) if rules else ""
+        if rule:
+            if job:
+                from vibe import jobs
+                detail = json.dumps(args, ensure_ascii=False)
+                if len(detail) > 400:
+                    detail = detail[:400] + "…"
+                jobs.event(job, "allowed", f"{name} {detail} — by {rule}")
+            return True
         # ⚠ IN THE LEDGER WHILE IT WAITS, for a job that has a row — a run, a
         # routine, a crew member. station.py shows the agent waiting on the
         # person from these two lines and nothing else.
-        job = getattr(self, "fixed_job", "")
         logged = bool(job)
         if logged:
             from vibe import jobs
@@ -642,8 +658,19 @@ class VibeModel:
         _force_tool = False      # force tool_choice="required" on next call
         _no_tools = False        # disable tools entirely (for code-block retries)
         _original_user_text = user_text  # saved for clean retry
+        # This turn's own message, found again BY IDENTITY when a retry rolls
+        # the turn back — pruning can shift every index under it.
+        _turn_msg = self._messages[-1]
         _loop_count = 0
         _dispatched = False      # a crew member worked on this turn
+        # ⛔ A TOOL RAN IN THIS TURN. Both retries below were written for a
+        # turn that has done NOTHING yet, and read anything short or
+        # list-shaped as a stall. After a real tool call the reply is a report
+        # of a real result — "Here are the files in the box folder: a.txt.",
+        # "Done." — and retrying it re-asked a turn that had already finished
+        # (5 requests for one list_dir, and a "Done." that reset the
+        # conversation into a demand for a program).
+        _acted = False
 
         while True:
             _loop_count += 1
@@ -845,10 +872,16 @@ class VibeModel:
                 # ⚠ NOT AFTER A DISPATCH either: "Here are the files the
                 # researcher found" is the crew's real result, and forcing a
                 # tool call here would send the work out — and pay — again.
+                # ⚠ AND AFTER ANY OTHER TOOL, ONLY THE UNMISTAKABLE SHAPES. A
+                # listing after list_dir is the listing, and "would you like me
+                # to open it?" is an offer; what still counts is a forged
+                # result, the block described, or "I'll use `tool`" with no
+                # call behind it — the small local model's narrated next step.
+                _stall_re = _TOOL_STALL_AFTER_RE if _acted else _TOOL_STALL_RE
                 if (_toolpush_remaining > 0 and self._turn_tools
                         and not _dispatched
                         and self.active_mode == modes.AGENT
-                        and not _has_code_block and _TOOL_STALL_RE.search(_visible)):
+                        and not _has_code_block and _stall_re.search(_visible)):
                     _toolpush_remaining -= 1
                     yield "\x00RETRY\x00"
                     self._messages.append({
@@ -891,13 +924,26 @@ class VibeModel:
                 # ⚠ NOT AFTER A DISPATCH. The reply then reports what the
                 # crew did, and "Done — the coder fixed it." is all of it;
                 # retried, the conversation is reset and a program demanded.
+                # ⚠ NOR AFTER ANY TOOL: the work is done, and the reply is
+                # its summary however short (see _acted).
                 if (_autopush_remaining > 0 and _is_stall and self.code_retry
-                        and not _dispatched
+                        and not _dispatched and not _acted
                         and self.active_mode == modes.AGENT):
                     _autopush_remaining -= 1
                     # Signal to UI that we're retrying
                     yield "\x00RETRY\x00"
-                    self._reset_system()
+                    # ⛔ ONLY THIS TURN IS TAKEN BACK. It used to be
+                    # _reset_system(), which wiped the whole conversation —
+                    # everything said before this line — to re-ask one
+                    # request. The turn's own message (and a tool-shaped
+                    # retry's, after it) goes; the system prompt and every
+                    # earlier turn stay.
+                    _at = next((i for i, mm in enumerate(self._messages)
+                                if mm is _turn_msg), None)
+                    if _at is None:
+                        self._reset_system()
+                    else:
+                        del self._messages[_at:]
                     self._messages.append({
                         "role": "user",
                         "content": self._user_content(
@@ -941,6 +987,7 @@ class VibeModel:
 
                 yield f"\x00TOOL_START\x00{name}\x00{json.dumps(args)}\x00"
                 self.worked = True
+                _acted = True
 
                 if name == "dispatch" and not self.member:
                     # ⚠ NOT A TOOL CALL LIKE THE OTHERS: a whole model runs
@@ -1282,6 +1329,19 @@ _TOOL_STALL_RE = re.compile(
     # invented by construction.
     r"|\b(?:here (?:are|is)|these are)\b[\s\S]{0,40}"
     r"\b(?:files|folders|contents|directory|folder)\b"
+)
+
+# The same test AFTER A TOOL HAS RUN in the turn — only what cannot be a
+# report of that tool's real result: a result the model wrote itself, the
+# block described in words, or a first-person "I'll use `tool`" in the same
+# sentence with no call behind it. A listing, an offer ("would you like me to
+# open it?") and "let me know" are all ordinary after real work.
+_TOOL_STALL_AFTER_RE = re.compile(
+    r"(?i)"
+    r"\*{0,2}tool result\*{0,2}\s*:"
+    r"|\btool_call\b"
+    r"|\b(?:i(?:'ll| will| am going to| am now going to)|let me(?! know)|now i'll)\b"
+    r"[^.\n]{0,40}`(?:" + "|".join(TOOL_MAP) + r")`"
 )
 
 

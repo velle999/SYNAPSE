@@ -203,6 +203,30 @@ def _run(argv: list, timeout: int = 15) -> subprocess.CompletedProcess:
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
 
 
+def _dry(argv: list) -> bool:
+    """⛔ THE TESTS' OFF SWITCH FOR THE SCREEN. With VIBE_DESKTOP_LOG set, every
+    launch and every compositor action here is written to that file as one
+    JSON line and NOT done — the suites run on the build box, inside the
+    person's live session, and a test of "open downloads" or "control panel"
+    opened their file browser and their control panel. An environment
+    variable rather than a stub, so the child processes a suite starts (a
+    routine's run, a chat job) inherit it. Never set in a real session."""
+    log = os.environ.get("VIBE_DESKTOP_LOG")
+    if not log:
+        return False
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps([str(a) for a in argv]) + "\n")
+    return True
+
+
+def _act(argv: list, timeout: int = 15) -> subprocess.CompletedProcess:
+    """_run for a call that CHANGES the session — a panel, an action, a
+    reload, a song. Reads (bindings, user dirs, status) stay on _run."""
+    if _dry(argv):
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+    return _run(argv, timeout=timeout)
+
+
 # How long a spawned program is given to fail. A program that is going to
 # reject its arguments has done so long before this; one that is going to put a
 # window up has not finished doing it and does not need to have.
@@ -229,6 +253,8 @@ def _spawn(argv: list) -> str | None:
     whatever owns it and returns immediately — treating a fast exit as failure
     would swap this bug for its mirror image.
     """
+    if _dry(argv):
+        return None
     try:
         p = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL,
@@ -546,7 +572,7 @@ def _dispatch_panel(action: str) -> str | None:
     for argv in (["synctl", "dispatch", "show", action],
                  ["synctl", "dispatch", action]):
         try:
-            out = _run(argv).stdout.strip()
+            out = _act(argv).stdout.strip()
         except Exception as e:
             return f"Error: {' '.join(argv)} failed: {e}"
         if '"error"' not in out:
@@ -607,7 +633,7 @@ def desktop_action(action: str, arg: str | None = None) -> str:
     if not shutil.which("synctl"):
         return "Error: synctl is not installed — is this a synui session?"
     argv = ["synctl", "dispatch", a] + ([arg] if arg else [])
-    r = _run(argv)
+    r = _act(argv)
     if r.returncode != 0:
         return f"Error: {' '.join(argv)} failed: {r.stderr.strip() or r.stdout.strip()}"
     return f"Dispatched {a}{' ' + arg if arg else ''}."
@@ -655,7 +681,7 @@ def desktop_setting(key: str, value: str) -> str:
         return f"Error: cannot write {_SYNUIRC}: {e}"
 
     if shutil.which("synctl"):
-        r = _run(["synctl", "dispatch", "wallpaper_reload"])
+        r = _act(["synctl", "dispatch", "wallpaper_reload"])
         if r.returncode == 0:
             return f"{k} = {v}, and the session has reloaded."
     return f"{k} = {v} in {_SYNUIRC}. It applies at the next login."
@@ -714,7 +740,7 @@ def play_music(query: str) -> str:
     try:
         # ⚠ ONE argv ELEMENT. The words are somebody's, and syn-arcade takes
         # the search as a single operand so a quote or a `&` stays a character.
-        r = _run(["syn-arcade", "big", "music", "yt", "play", q], timeout=180)
+        r = _act(["syn-arcade", "big", "music", "yt", "play", q], timeout=180)
     except subprocess.TimeoutExpired:
         return f"Error: YouTube Music took too long to answer for “{q}”"
     except OSError as e:

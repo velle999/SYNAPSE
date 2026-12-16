@@ -315,7 +315,40 @@ pkgver=0.1.0
 #   tests/xp_test.py: 70 assertions — levels, who is credited, rating, the
 #   gate's events, the station against live and dead processes and an older
 #   ledger it must not change, the CLI, the window, the REPL and the chat app.
-pkgrel=50
+# 51: Allow lists. A routine (or `vibe run --allow`) names what it may do
+#   without asking anyone: a whole gated tool, one exact command
+#   (bash:CMD) or a command with any arguments (bash:CMD *), writes, edits
+#   or moves inside a folder (by real path, so a symlink out is out), one
+#   desktop action or setting, an MCP server or one of its tools
+#   (vibe/allow.py). A command rule never matches a line with ; & | ` $ ( )
+#   < > or a line break. Allowed calls skip the question — no `ask` event,
+#   so the station shows nobody waiting — and are logged `allowed` with the
+#   rule; members and workflow steps inherit the run's list. `vibe routine
+#   allow|disallow`, routine add --allow (repeatable, never comma-split),
+#   ☰ ▸ Routines ▸ Allow a routine…. A declined action in a routine names
+#   the verb that would allow it.
+#   Linger: `vibe routine linger on|off` (loginctl --no-ask-password,
+#   polkit's set-self-linger), state read from /var/lib/systemd/linger, a
+#   line in `vibe routine` while it is off, and ☰ ▸ Routines ▸ Run while
+#   logged out with the state drawn from an S record.
+#   Claude Code's cost note (providers.Provider.note): on a Claude plan it is
+#   plan usage, not a bill, and the limits count it at list price — under it
+#   in `vibe provider`, when it is picked (an N record in the window), in
+#   `vibe spend` and `vibe spend limit`.
+#   Fixed: Agent mode's two stall retries fired after a REAL tool call — a
+#   listing after list_dir was re-asked as an invented one (5 requests and 3
+#   retries for one list_dir), and a "Done." after write_file was retried as
+#   a demand for a program. After a tool has run in the turn only a forged
+#   "Tool result:", the block described, or "I'll use `tool`" with no call
+#   is re-asked; the code-shaped retry never fires. And that retry now takes
+#   back only its own turn: it used to wipe the whole conversation.
+#   Tests no longer open things on the screen they run on: VIBE_DESKTOP_LOG
+#   makes every launch and compositor action a logged no-op (desktop._dry),
+#   set by every suite — routines_test opened the file manager and
+#   assistant_test the control panel on the build box's live session.
+#   tests/turn_test.py 20; routines_test +36 (allow list, linger);
+#   providers_test +6.
+pkgrel=51
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

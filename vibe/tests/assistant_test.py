@@ -26,6 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 from vibe import keywords, serve
 from vibe.tools import TOOL_SCHEMAS, TOOL_MAP, execute_tool
 from vibe.llm import VibeModel
@@ -938,16 +939,27 @@ check("…and synfiles is still first", desktop._FILE_MANAGERS[0][0] == "synfile
 # milliseconds later was reported as "Opened your Downloads folder" with its
 # complaint on /dev/null. That is the whole reason the wrong argv above
 # survived: nothing in the path could contradict it.
+def _live_spawn(argv):
+    """_spawn for REAL, for the four harmless commands below (sh, a missing
+    program, sleep, true): it is the launcher's failure path under test, and
+    the dry switch would answer before it."""
+    was = os.environ.pop("VIBE_DESKTOP_LOG")
+    try:
+        return desktop._spawn(argv)
+    finally:
+        os.environ["VIBE_DESKTOP_LOG"] = was
+
+
 check("a child that exits non-zero is reported, not claimed",
-      (desktop._spawn(["sh", "-c", "exit 2"]) or "").startswith("Error:"),
-      repr(desktop._spawn(["sh", "-c", "exit 2"])))
+      (_live_spawn(["sh", "-c", "exit 2"]) or "").startswith("Error:"),
+      repr(_live_spawn(["sh", "-c", "exit 2"])))
 check("…a program that is not there is too",
-      (desktop._spawn(["definitely-not-a-program-xyz"]) or "").startswith("Error:"))
-check("…a child still running is a success", desktop._spawn(["sleep", "5"]) is None)
+      (_live_spawn(["definitely-not-a-program-xyz"]) or "").startswith("Error:"))
+check("…a child still running is a success", _live_spawn(["sleep", "5"]) is None)
 # ⚠ xdg-open HANDS OFF AND RETURNS. A fast exit 0 is the normal shape of a
 # successful launch, not a failure — treating it as one swaps this bug for its
 # mirror image.
-check("…and so is one that did its job and exited", desktop._spawn(["true"]) is None)
+check("…and so is one that did its job and exited", _live_spawn(["true"]) is None)
 
 _err = desktop._open_dir.__globals__["_spawn"]
 try:
@@ -1061,6 +1073,9 @@ class _Reply:
     def __init__(self, out): self.stdout, self.stderr, self.returncode = out, "", 0
 
 
+# ⚠ _run IS THE FAKE HERE, so the dry switch steps aside for this section
+# only — it would answer before the fake could see the call.
+_dry_was = os.environ.pop("VIBE_DESKTOP_LOG")
 try:
     desktop._run = lambda argv, **k: (_calls.append(argv), _Reply('{"ok":true}'))[1]
     check("a panel is asked to SHOW, not to toggle",
@@ -1089,6 +1104,7 @@ try:
           repr(_calls))
 finally:
     desktop._run = _real_run
+    os.environ["VIBE_DESKTOP_LOG"] = _dry_was
 
 
 # ── 14. music, by name ──────────────────────────────────────────────────────
@@ -1206,6 +1222,7 @@ def _fake_run(argv, **k):
 
 desktop._run = _fake_run
 desktop.shutil.which = lambda n: f"/usr/bin/{n}" if n == "syn-arcade" else _real_which(n)
+_dry_was = os.environ.pop("VIBE_DESKTOP_LOG")       # _run is the fake (see 13)
 try:
     _answers.update({
         "yt": _Done("queued 50 tracks\n"),
@@ -1259,6 +1276,7 @@ try:
 finally:
     desktop._run = _real_run
     desktop.shutil.which = _real_which
+    os.environ["VIBE_DESKTOP_LOG"] = _dry_was
 
 
 

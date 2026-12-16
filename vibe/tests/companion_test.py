@@ -40,6 +40,7 @@ os.environ.pop("VIBE_PERSONA", None)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 from vibe import personas, pomodoro, store          # noqa: E402
 from vibe import productivity as P                  # noqa: E402
 from vibe import companion_tools, modes             # noqa: E402

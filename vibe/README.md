@@ -212,8 +212,10 @@ The cost of a request comes from the provider where it reports one (OpenRouter,
 Claude Code), from Anthropic's published prices for `anthropic`, or from a price
 you set with `vibe spend price`. Requests to any other provider are counted in
 tokens and shown as **unpriced** until you set a price, and unpriced requests do
-not count toward the limits. Claude Code reports list price; on a Claude plan
-that comes out of the plan's usage rather than being billed.
+not count toward the limits. On a Claude plan, `claude_code` uses the plan's
+allowance and is not billed; the spending limits still count it at the list
+price Claude Code reports. `vibe provider` and `vibe spend limit` say so beside
+it.
 
 In the chat window, **☰ ▸ Backend** lists the backends, sets the model, and
 shows what today has cost; the header shows today's figure beside the model
@@ -254,17 +256,43 @@ paired (below). With no chat app, or no answer in time, it is declined and
 written to the run's log, and the answer says what it would have done. `vibe
 run` at a terminal asks you instead, unless you give it `--unattended`.
 
+A routine's **allow list** says what it may do without asking anyone. Each rule
+names a tool, and can narrow it to one command or one folder:
+
+```bash
+vibe routine add notes daily "write today's summary to ~/notes/today.md" \
+    --allow write_file:~/notes
+vibe routine allow notes "bash:git -C ~/notes pull"   # exactly this command
+vibe routine allow notes "bash:ls *"                  # this command, any arguments
+vibe routine allow notes desktop_open                 # a whole tool
+vibe routine allow notes mcp:github                   # every tool of an MCP server
+vibe routine disallow notes "bash:ls *"               # or --all
+vibe run --allow write_file:~/notes "…"               # one run
+```
+
+`write_file:`, `edit_file:` and `move_file:` (both ends) take a folder or a
+file; `desktop_action:NAME` and `desktop_setting:KEY` take one action or one
+setting; `mcp__SERVER__TOOL` names one MCP tool. An allowed action runs without
+a question — in the chat app too — and is logged as `allowed` with the rule
+that let it. A command rule never matches a line containing `;` `&` `|` `` ` ``
+`$` `(` `)` `<` `>` or a line break, and a folder rule compares real paths, so a
+symlink out of the folder is outside it. `bash:CMD *` allows any arguments,
+including ones that change what the command does; prefer the exact form.
+
 Each run is one job for the spending limits. A routine's `--budget` replaces the
 per-job limit for that routine, and the day limit applies as always. While a
 game is running, a routine on the local model is skipped, and one on a cloud
 backend runs without a notification.
 
 Routines run while you are logged in. A run missed while the computer was off
-happens once at the next login.
+happens once at the next login. `vibe routine linger on` keeps them running
+while you are logged out, and after a restart before anyone logs in; `vibe
+routine linger off` turns that off again.
 
-In the chat window, **☰ ▸ Routines** lists the routines and their recent runs.
-`/routine` and `/jobs` do what the commands do, and `/routine run <name>` starts
-a routine in the background.
+In the chat window, **☰ ▸ Routines** lists the routines and their recent runs,
+starts an allow rule (**Allow a routine…**), and turns **Run while logged out**
+on and off. `/routine` and `/jobs` do what the commands do, and `/routine run
+<name>` starts a routine in the background.
 
 **It can hand work to a crew.**
 
@@ -511,7 +539,8 @@ chat: for a task from the phone, a routine, and `vibe run --unattended`. The
 question names the tool and shows the command, or the file and the start of its
 contents, with **Allow** and **Decline**; writing `yes` or `no` answers it too.
 No answer within 10 minutes (`--wait`) is a no. With no chat app paired, or its
-listener not running, the action is declined and logged.
+listener not running, the action is declined and logged. What a routine's allow
+list names is never asked.
 
 A routine's result is sent to the chat when it ends: every result (the
 default), only the ones that did not finish (`--reports failures`), or none.

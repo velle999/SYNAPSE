@@ -88,6 +88,7 @@ os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
 
 sys.path.insert(0, str(ROOT))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 import vibe.config as cfg               # noqa: E402
 from vibe import (channel, channel_cli, channeld, chatlink, chibi_bridge,  # noqa: E402
                   discord, jobs, routines, secrets, serve, slack)

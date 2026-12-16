@@ -68,6 +68,7 @@ os.environ["VIBE_BACKEND"] = "synapd"
 
 sys.path.insert(0, str(ROOT))
 
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 import vibe.config as cfg                # noqa: E402
 from vibe import (chibi_bridge, crew, mcp_cli, mcp_host, modes,  # noqa: E402
                   secrets, serve)

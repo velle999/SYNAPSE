@@ -467,6 +467,7 @@ def run_member(parent, m: dict, task: str, *, mode: str = ""):
     child.code_retry = False
     child.extra_confirm = set(getattr(parent, "extra_confirm", ()) or ())
     child.declined_by = parent.declined_by
+    child.allowed = getattr(parent, "allowed", ()) or ()
     if parent.confirm_tool is not None:
         child.confirm_tool = _asker(parent.confirm_tool, name, job, declined)
 
