@@ -23,6 +23,10 @@ with /flow run, `handoff` for one a workflow handed on.
 A workflow run (vibe/flows.py) has `flow` set; its steps are its children,
 `<job>.<n>`, with `agent` the member who did each.
 
+`ratings` holds what the person said of a finished job — `up` (nailed it) or
+`down` (missed) — and the agents it credits. XP is worked out from it
+(vibe/xp.py); nothing keeps a running total.
+
 A crew dispatch (vibe/crew.py) is a job too: id `<parent>.<n>`, `agent` the
 member, `parent` the job or chat turn that sent it. A member given a task
 directly (`vibe run --agent`, a routine with an agent) has `agent` and no
@@ -72,6 +76,12 @@ CREATE TABLE IF NOT EXISTS job_events (
     detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_job ON job_events(job);
+CREATE TABLE IF NOT EXISTS ratings (
+    job TEXT PRIMARY KEY,
+    verdict TEXT NOT NULL,
+    agents TEXT NOT NULL,
+    at DATETIME DEFAULT (datetime('now','localtime'))
+);
 """
 
 STATUSES = ("running", "done", "stopped", "failed", "skipped")
@@ -197,6 +207,23 @@ def children(job: str) -> list:
     with _db() as con:
         return con.execute("SELECT * FROM jobs WHERE parent = ?"
                            " ORDER BY started, rowid", (job,)).fetchall()
+
+
+def under(job: str) -> list:
+    """Every job below `job` — its dispatches and workflow steps, nested ones
+    included (`<job>.<n>`, `<job>.<n>.<m>`), in order. Not a hand-off: that is
+    a run of its own, with an id of its own."""
+    with _db() as con:
+        return con.execute("SELECT * FROM jobs WHERE substr(id, 1, ?) = ?"
+                           " ORDER BY started, rowid",
+                           (len(job) + 1, job + ".")).fetchall()
+
+
+def ran_tools(job: str) -> bool:
+    """True when `job` ran at least one tool."""
+    with _db() as con:
+        return con.execute("SELECT 1 FROM job_events WHERE job = ? AND kind = 'tool'"
+                           " LIMIT 1", (job,)).fetchone() is not None
 
 
 def recent(n: int = 20, routine: str = "", agent: str = "", flow: str = "") -> list:

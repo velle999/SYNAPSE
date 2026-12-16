@@ -43,14 +43,17 @@ def _list() -> int:
         print("no crew — `vibe crew add NAME --preset researcher`, "
               "or `vibe crew presets`")
         return 0
+    from vibe import xp
+    t = xp.table()
     for m in rows:
         where = m.get("provider") or "(current)"
         if m.get("model"):
             where += f" · {m['model']}"
         role = m["role"]
-        if len(role) > 56:
-            role = role[:55] + "…"
-        print(f"  {m['name']:<14} {m.get('mode', 'agent'):<6} {where:<24} {role}")
+        if len(role) > 48:
+            role = role[:47] + "…"
+        lv = t.get(m["name"], {}).get("level", 1)
+        print(f"  {m['name']:<14} lv {lv:<3} {m.get('mode', 'agent'):<6} {where:<24} {role}")
     for name in bad:
         print(f"  {name:<14} (its file does not read)")
     return 0
@@ -67,6 +70,10 @@ def _show(name: str) -> int:
     print(f"  backend   {m.get('provider') or current}"
           + (f" · {m['model']}" if m.get("model") else ""))
     print(f"  mode      {m.get('mode', 'agent')}")
+    from vibe import xp
+    e = xp.of(m["name"])
+    print(f"  level     {e['level']} · {e['xp']} XP, {e['next'] - e['xp']} to level "
+          f"{e['level'] + 1}" + (f" · {e['up']} ▲ {e['down']} ▼" if e["up"] or e["down"] else ""))
     print(f"  tools     {', '.join(m['tools']) if m.get('tools') else '(all its mode allows)'}")
     if m.get("budget") is not None:
         print(f"  budget    {_usd(float(m['budget']))} a task")

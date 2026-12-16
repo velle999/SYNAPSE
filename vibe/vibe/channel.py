@@ -333,7 +333,19 @@ def owner_chats(c: dict | None = None) -> list:
     return [o.get("chat") or o["id"] for o in owners(c)]
 
 
-def say(text: str, chat=0, reply_to=0, mono: bool = False) -> str:
+def rate_buttons(job: str):
+    """Nailed it / Missed under a job's answer, when the job did work a rating
+    would credit someone for (vibe/xp.py); else None."""
+    from vibe import xp
+    try:
+        if not xp.participants(job):
+            return None
+    except Exception:                               # noqa: BLE001
+        return None
+    return [("▲ Nailed it", f"r+:{job}"), ("▼ Missed", f"r-:{job}")]
+
+
+def say(text: str, chat=0, reply_to=0, mono: bool = False, buttons=None) -> str:
     """Send `text` to `chat`, or to every owner. Returns "" or what went wrong.
 
     Straight to the app, from this process: sending needs only the token, so
@@ -348,7 +360,8 @@ def say(text: str, chat=0, reply_to=0, mono: bool = False) -> str:
     why = ""
     for ch in chats:
         try:
-            t.send(ch, text, reply_to=reply_to if same(ch, chat) else 0, mono=mono)
+            t.send(ch, text, buttons=buttons, reply_to=reply_to if same(ch, chat) else 0,
+                   mono=mono)
         except Exception as e:                      # noqa: BLE001
             why = str(e)
     return why

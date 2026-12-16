@@ -360,6 +360,40 @@ tool. In the chat app, `@name task` runs a workflow when no crew member has
 that name. In the chat window, **☰ ▸ Workflows** lists them, and `/flow run
 <name> <task>` runs one in the conversation, its steps showing as they happen.
 
+**You rate the work, and the crew levels up.**
+
+```bash
+vibe rate                               # the last job to rate, and who worked on it
+vibe rate up                            # nailed it
+vibe rate down 3f2a91c0                 # missed
+vibe xp                                 # every agent's level, and yours
+vibe xp show researcher                 # its rated jobs
+vibe station                            # who is working now, and on what
+```
+
+After a job that ran a tool or handed work to the crew, you can rate it:
+**▲ Nailed it** or **▼ Missed**. The buttons are under the answer in the chat
+window and under the reply in the chat app, and `vibe rate` and `/rate` do the
+same. A job that only talked is not rated.
+
+Nailed it gives 25 XP to every agent that worked on the job: the assistant or
+member that ran it, and each crew member or workflow step that finished its
+part. Each nailed-it in a row adds 5 more, up to 50 more. Missed gives no XP
+and takes none away. Rating a job again changes the verdict. XP comes only
+from ratings: what a job cost or how many tools it ran does not count.
+
+| Level | 2 | 3 | 4 | 5 | 10 |
+|---|---|---|---|---|---|
+| XP | 50 | 150 | 300 | 500 | 2,250 |
+
+A level unlocks nothing. Your own level is every agent's XP added up. `vibe
+crew` shows each member's level. The ratings are kept in `jobs.db`.
+
+`vibe station` lists who on the crew is working right now, on which tool, and
+who is waiting for your answer; chibi draws the same around her. `vibe station
+--json` prints it as JSON. In the chat window, **☰ ▸ Crew** has **Levels and
+XP** and **Working now**.
+
 **It uses the tools of MCP servers you add.**
 
 ```bash
@@ -491,6 +525,8 @@ default), only the ones that did not finish (`--reports failures`), or none.
 | `/routines`, `/run NAME` | the routines; run one now |
 | `/crew` | the crew |
 | `/flows` | the workflows |
+| `/rate up`, `/rate down` | nailed it or missed, for the last job that did work |
+| `/xp` | every agent's level |
 
 In Slack these are `/vibe status`, `/vibe jobs` and so on.
 
@@ -697,6 +733,9 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/jobs`    | The last runs, and what each one did              |
 | `/crew`    | Members the assistant can hand work to — add, set, show, rm |
 | `/flow`    | Workflows: a task carried through the crew — add, run, show, preview, rm |
+| `/rate`    | `up` or `down`: nailed it or missed, for the last job that did work |
+| `/xp`      | Every agent's level and XP, and yours                 |
+| `/station` | Who on the crew is working now, and on what           |
 | `/mcp`     | MCP servers whose tools it may use — add, import, tools, allow, rm |
 | `/skill`   | Skills it loads for a kind of task — new, add, show, on, off, rm |
 | `/channel` | The chat app — add telegram, discord or slack, pair, set, test |

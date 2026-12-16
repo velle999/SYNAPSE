@@ -30,6 +30,8 @@ quotes can contain bytes that are not valid UTF-8.
   X  name result         a tool ran, and what it said
   P  list json            the companion's own records: todos, habits, goals
   A  text                something went wrong, in a sentence
+  R  job agents          this turn did real work: the window offers ▲ / ▼ for it
+  R  "" text             what a rating did, in a sentence
   E  serial              end of turn — the window re-enables its input on this
 
 Commands:
@@ -41,6 +43,7 @@ Commands:
   wake on|off            answer to its name, hands-free
   hush                   stop talking, now
   confirm ID yes|no      allow or refuse the tool waiting under ID
+  rate JOB up|down       nailed it or missed, for the turn an R record named
   reset                  forget the conversation
   provider NAME          switch backend, for this process
   host NAME [PORT]       which synapd answers — another box, or `local`
@@ -75,7 +78,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, provider_cli, providers, routine_cli, spend
-from vibe import flow_cli, mcp_cli, skill_cli
+from vibe import flow_cli, mcp_cli, skill_cli, station, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -224,6 +227,7 @@ class Server:
         self.headless = False
         self._turn_error = ""           # the A record a turn ended on, if any
         self._last_said = ""            # what the last turn said, for its toast
+        self._rateable = None           # (job, agents): the last turn here that did work
 
     # ── state ───────────────────────────────────────────────────────────
     def emit_state(self):
@@ -452,6 +456,9 @@ class Server:
               "crew": crew_cli.verb_crew,
               "flow": flow_cli.verb_flow,
               "flows": flow_cli.verb_flow,
+              "xp": xp_cli.verb_xp,
+              "station": station.verb_station,
+              "rate": None,         # the last turn here; see _rate_slash
               "mcp": mcp_cli.verb_mcp,
               "skill": skill_cli.verb_skill,
               "skills": skill_cli.verb_skill,
@@ -498,6 +505,8 @@ class Server:
             self.set_model(dec(rest).strip() if rest.strip() else "")
             return True
         fn = self._SLASH.get(verb)
+        if verb == "rate":
+            fn = self._rate_slash
         if fn is None:
             return False
         # ⚠ A BOT TOKEN IS NOT ECHOED. `/channel add telegram <token>` is how
@@ -537,10 +546,45 @@ class Server:
         self.wire.rec("E", "", "")
         return True
 
+    def _rate_slash(self, argv: list[str]) -> None:
+        """`/rate up|down` rates the last turn here that did real work; with a
+        job, or with no such turn, it is `vibe rate`."""
+        if len(argv) == 1 and self._rateable and argv[0].lower() in xp.VERDICTS:
+            try:
+                print(xp.say(xp.rate(self._rateable[0], argv[0], agents=self._rateable[1])))
+            except xp.XPError as e:
+                print(f"vibe rate: {e}")
+            return
+        xp_cli.verb_rate(argv)
+
+    def _offer_rating(self) -> None:
+        """After a turn that did real work, an R record: the window offers
+        nailed it / missed for it. A turn of talk is not rated (vibe/xp.py)."""
+        m = self.model
+        if m is None or not m.job:
+            return
+        try:
+            agents = xp.participants(m.job, assistant=bool(getattr(m, "worked", False)))
+        except Exception:                           # noqa: BLE001
+            agents = []
+        if agents:
+            self._rateable = (m.job, agents)
+            self.wire.rec("R", m.job, " ".join(agents))
+
+    def rate(self, job: str, verdict: str) -> None:
+        agents = self._rateable[1] if self._rateable and self._rateable[0] == job else None
+        try:
+            self.wire.rec("R", "", xp.say(xp.rate(job, verdict, agents=agents)))
+        except xp.XPError as e:
+            self.wire.rec("R", "", str(e))
+        except Exception as e:                      # noqa: BLE001
+            self.wire.rec("R", "", f"The rating was not kept: {e}")
+
     def _run_turn(self, text: str):
         serial = next(self._serial)
         self._turn_error = ""
         self._last_said = ""
+        model_turn = False
         if self._flow_run(text) is None and self._slash(text):
             return
         self.wire.rec("U", text)
@@ -555,6 +599,8 @@ class Server:
                 self.wire.rec("M", modes.AGENT if self.mode not in (modes.AGENT, modes.PLAN)
                               else self.mode)
                 from vibe import flows
+                model_turn = True
+                self.model.worked = False
                 self._stream(flows.direct(self.model, *run))
                 return
             # synsh first, and only for a line it claims whole. See keywords.py.
@@ -601,6 +647,7 @@ class Server:
             # consequences had already scrolled past.
             self.wire.rec("M", active)
 
+            model_turn = True
             self._stream(self.model.chat(text))
         except Exception as e:
             self._turn_error = f"{type(e).__name__}: {e}"
@@ -631,6 +678,8 @@ class Server:
             # What the turn cost, before its end record: the window draws the
             # line where it can be seen without opening anything.
             self.emit_spend()
+            if model_turn and not self._turn_error:
+                self._offer_rating()
             self.wire.rec("E", serial)
 
     def _stream(self, pieces) -> None:
@@ -682,6 +731,10 @@ class Server:
         if verb == "confirm":
             cid, _, ans = rest.partition(" ")
             self.answer_confirm(cid.strip(), ans.strip() == "yes")
+            return True
+        if verb == "rate":
+            job, _, ans = rest.partition(" ")
+            self.rate(job.strip(), ans.strip())
             return True
         if verb == "reset":
             if self.model:

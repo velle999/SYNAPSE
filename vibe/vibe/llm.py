@@ -177,6 +177,9 @@ class VibeModel:
         # Why the last turn ended early, if a spending limit ended it — so a
         # caller that is not reading the text (an unattended run) can tell.
         self.stop_reason = ""
+        # Whether the last turn ran a tool: real work, which the person may
+        # rate (vibe/xp.py). A turn of talk is not rated.
+        self.worked = False
         # Tools that ask first HERE on top of _CONFIRM_TOOLS. An unattended run
         # adds the ones that act on the live desktop — a launcher at 3 a.m. is
         # a window nobody asked for, on a screen nobody is watching.
@@ -312,10 +315,23 @@ class VibeModel:
                 and name not in getattr(self, "extra_confirm", ())
                 and not (mcp_host.is_mcp(name) and mcp_host.needs_confirm(name))):
             return True
+        # ⚠ IN THE LEDGER WHILE IT WAITS, for a job that has a row — a run, a
+        # routine, a crew member. station.py shows the agent waiting on the
+        # person from these two lines and nothing else.
+        job = getattr(self, "fixed_job", "")
+        logged = bool(job)
+        if logged:
+            from vibe import jobs
+            jobs.event(job, "ask", name)
+        ok = False
         try:
-            return bool(self.confirm_tool(name, args))
+            ok = bool(self.confirm_tool(name, args))
         except Exception:
-            return False
+            ok = False
+        finally:
+            if logged:
+                jobs.event(job, "answered", "yes" if ok else "no")
+        return ok
 
     def _init_synapd(self):
         try:
@@ -582,6 +598,7 @@ class VibeModel:
             yield f"[{note}]\n\n"
         self.job = self.fixed_job or spend.new_job()
         self.stop_reason = ""
+        self.worked = False
 
         # The mode's instruction rides on the USER turn rather than the system
         # block, for the reason the tool reminder does: on a Mistral the system
@@ -783,6 +800,7 @@ class VibeModel:
                             },
                         })
                         yield f"\x00TOOL_START\x00write_file\x00{json.dumps({'path': path, 'content': content})}\x00"
+                        self.worked = True
                         if self._gate("write_file", {"path": path, "content": content}):
                             actual = _write_file(path, content)
                         else:
@@ -922,6 +940,7 @@ class VibeModel:
                     args = _clean_tool_args(args)
 
                 yield f"\x00TOOL_START\x00{name}\x00{json.dumps(args)}\x00"
+                self.worked = True
 
                 if name == "dispatch" and not self.member:
                     # ⚠ NOT A TOOL CALL LIKE THE OTHERS: a whole model runs

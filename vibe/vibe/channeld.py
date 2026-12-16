@@ -66,6 +66,8 @@ COMMANDS = [
     ("run", "run a routine now", "NAME"),
     ("crew", "the crew", ""),
     ("flows", "the workflows", ""),
+    ("xp", "every agent's level and XP", ""),
+    ("rate", "nailed it or missed, for the last job", "verdict"),
     ("help", "what this bot does", ""),
 ]
 
@@ -80,7 +82,8 @@ A message carries on from the last few unless you send {p}new, or six hours have
 {p}stop — stop what is running · {p}stop ID — one
 {p}new — start a fresh conversation
 {p}routines — the routines · {p}run NAME — run one now
-{p}crew — the crew · {p}flows — the workflows"""
+{p}crew — the crew · {p}flows — the workflows
+{p}rate up or {p}rate down — nailed it or missed, for the last job · {p}xp — levels"""
 
 # At most this many tasks from the chat at once.
 MAX_RUNNING = 3
@@ -295,6 +298,17 @@ class Daemon:
             log(f"a button pressed by an account that is not paired ({ev['user']})")
             return
         kind, _, cid = (ev.get("data") or "").partition(":")
+        if kind in ("r+", "r-"):
+            # Nailed it / Missed, under a job's answer (vibe/xp.py).
+            from vibe import xp
+            try:
+                ack(xp.say(xp.rate(cid, xp.UP if kind == "r+" else xp.DOWN)))
+            except xp.XPError as e:
+                ack(str(e))
+            except Exception as e:                  # noqa: BLE001
+                ack("The rating was not kept.")
+                log(f"a rating failed: {e}")
+            return
         with self.lock:
             q = self.questions.get(cid)
             if q is None or q.event.is_set() or kind not in ("y", "n"):
@@ -450,7 +464,8 @@ class Daemon:
               "status": self.cmd_status, "jobs": self.cmd_jobs,
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
               "routines": self.cmd_routines, "run": self.cmd_run,
-              "crew": self.cmd_crew, "flows": self.cmd_flows}.get(cmd)
+              "crew": self.cmd_crew, "flows": self.cmd_flows, "xp": self.cmd_xp,
+              "rate": self.cmd_rate}.get(cmd)
         if fn is None:
             self.reply(ev, f"I don't know {self.p}{cmd}. {self.p}help lists what I do.")
             return
@@ -598,6 +613,42 @@ class Daemon:
             return
         self.reply(ev, "\n".join(f"@{m['name']} — {m['role']}" for m in rows)
                    + "\n\n@name task gives one of them a task.")
+
+    def cmd_xp(self, ev, arg):
+        from vibe import crew, xp
+        t = xp.table()
+        names = [xp.ASSISTANT] + [m["name"] for m in crew.members()]
+        names += [n for n in t if n not in names]
+        zero = {"xp": 0, "level": 1}
+        y = xp.total(t)
+        lines = [f"You: level {y['level']} · {y['xp']} XP"]
+        lines += [f"{n}: level {t.get(n, zero)['level']} · {t.get(n, zero)['xp']} XP"
+                  for n in names]
+        if not t:
+            lines.append(f"\nNothing rated yet. Press ▲ Nailed it under an answer, or "
+                         f"{self.p}rate up.")
+        self.reply(ev, "\n".join(lines))
+
+    def cmd_rate(self, ev, arg):
+        from vibe import jobs, xp
+        words = arg.split()
+        if not words or words[0].lower() not in xp.VERDICTS or len(words) > 2:
+            self.reply(ev, f"{self.p}rate up — nailed it · {self.p}rate down — missed. "
+                           f"It rates the last job that did work, or {self.p}rate up ID.")
+            return
+        if len(words) == 2:
+            job = words[1]
+        else:
+            r = xp.last_rateable()
+            if r is None:
+                self.reply(ev, "Nothing to rate yet.")
+                return
+            job = r["id"]
+        try:
+            out = xp.rate(job, words[0])
+            self.reply(ev, f"{jobs.short(out['job'])}: {xp.say(out)}")
+        except xp.XPError as e:
+            self.reply(ev, str(e))
 
     def cmd_flows(self, ev, arg):
         from vibe import flows

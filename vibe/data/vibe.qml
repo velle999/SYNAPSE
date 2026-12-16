@@ -98,6 +98,12 @@ FloatingWindow {
     }
 
     Timer {
+        id: rateNoteTimer
+        interval: 6000
+        onTriggered: root.rateNote = ""
+    }
+
+    Timer {
         // ⚠ Stopped when there is no timer: a 1 Hz repaint of a window that has
         // nothing to count is a wakeup a second, forever, on a laptop.
         running: root.pomEnds > 0
@@ -450,6 +456,11 @@ FloatingWindow {
     property bool   listening: false
     property bool   waking: false
     property string pendingId: ""
+    // The rating strip (vibe/xp.py): the last turn that did real work, who did
+    // it, and — once rated — what the rating did, for a few seconds.
+    property string rateJob: ""
+    property string rateWho: ""
+    property string rateNote: ""
     property string pendingTool: ""
     property string pendingArgs: ""
 
@@ -582,6 +593,8 @@ FloatingWindow {
         } else if (tag === "U") {
             root.say("me", a)
             root.busy = true
+            root.rateJob = ""
+            root.rateNote = ""
         } else if (tag === "K") {
             // synsh answered it. Marked as its own kind, because "the desktop
             // answered this without a model" is worth being able to see.
@@ -609,6 +622,12 @@ FloatingWindow {
             else if (a === "stats")  { try { root.stats = JSON.parse(b) } catch (e) { root.stats = ({}) } }
         } else if (tag === "A") {
             root.say("bad", a)
+        } else if (tag === "R") {
+            // ("R", job, agents) offers a rating; ("R", "", text) says what
+            // one did.
+            if (a !== "") { root.rateJob = a; root.rateWho = b; root.rateNote = "" }
+            else { root.rateJob = ""; root.rateNote = b; rateNoteTimer.restart() }
+            Qt.callLater(function() { if (root.atTail()) chat.positionViewAtEnd() })
         } else if (tag === "E") {
             root.busy = false
         }
@@ -850,6 +869,14 @@ FloatingWindow {
                         SynMenuItem {
                             text: "New member…"
                             onTriggered: root.prefill("/crew add ")
+                        }
+                        SynMenuItem {
+                            text: "Levels and XP"
+                            onTriggered: root.slash("/xp")
+                        }
+                        SynMenuItem {
+                            text: "Working now"
+                            onTriggered: root.slash("/station")
                         }
                     }
                     // Workflows: a task carried through the crew, step by
@@ -1230,6 +1257,9 @@ FloatingWindow {
             anchors { top: head.bottom; left: parent.left; bottom: ask.top
                       right: root.panelOn ? panel.left : parent.right }
             anchors.margins: 10
+            // Room for the rating strip, so it never sits over the answer it
+            // is asking about.
+            anchors.bottomMargin: rateStrip.visible ? rateStrip.height + 10 : 10
             clip: true
             spacing: 8
             model: log
@@ -1684,6 +1714,58 @@ FloatingWindow {
             }
         }
 
+        // ── The rating strip ────────────────────────────────────────────────
+        //
+        // After a turn that ran a tool or handed work to the crew: nailed it
+        // gives XP to every agent that worked on it, missed gives none and
+        // takes none (vibe/xp.py). It goes when the next line is sent.
+        Rectangle {
+            id: rateStrip
+            visible: root.pendingId === "" && !hints.visible
+                     && (root.rateJob !== "" || root.rateNote !== "")
+            anchors { left: parent.left; bottom: ask.top
+                      right: root.panelOn ? panel.left : parent.right }
+            height: visible ? root.ui(34) : 0
+            color: root.cPanel
+
+            Text {
+                anchors { left: parent.left; leftMargin: 12; right: rateUp.left; rightMargin: 8
+                          verticalCenter: parent.verticalCenter }
+                text: root.rateNote !== "" ? root.rateNote
+                      : "How did " + root.rateWho.split(" ").join(", ") + " do?"
+                elide: Text.ElideRight
+                color: root.rateNote !== "" ? root.cText : root.cDim
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            Text {
+                id: rateUp
+                visible: root.rateJob !== ""
+                anchors { right: rateDown.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                text: "▲ Nailed it"
+                color: root.cAccent
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(13)
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.send("rate " + root.rateJob + " up"); root.rateJob = "" }
+                }
+            }
+            Text {
+                id: rateDown
+                visible: root.rateJob !== ""
+                anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                text: "▼ Missed"
+                color: root.cDim
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(13)
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.send("rate " + root.rateJob + " down"); root.rateJob = "" }
+                }
+            }
+        }
+
         /*
          * ── What a slash can do ─────────────────────────────────────────────
          *
@@ -1730,6 +1812,9 @@ FloatingWindow {
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
                             ["/flow",    "workflows: a task carried through the crew — add, run, show, preview, rm"],
+                            ["/rate",    "up or down: nailed it or missed, for the last job that did work"],
+                            ["/xp",      "every agent's level and XP, and yours"],
+                            ["/station", "who on the crew is working now, and on what"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]

@@ -302,6 +302,49 @@ def _verb_crew(argv) -> int:
     return crew_cli.verb_crew(argv)
 
 
+def _offer_rating(model, target: dict) -> None:
+    """After a turn that did real work, remember it for /rate and say so in
+    one dim line. A turn of talk is not rated (vibe/xp.py)."""
+    from vibe import xp
+    try:
+        agents = xp.participants(model.job, assistant=bool(getattr(model, "worked", False)))
+    except Exception:                               # noqa: BLE001
+        agents = []
+    if not agents:
+        return
+    target.clear()
+    target.update(job=model.job, agents=agents)
+    console.print("[dim]  rate it: /rate up — nailed it · /rate down — missed[/]")
+
+
+def _rate_here(argv, target: dict) -> None:
+    """`/rate up|down` rates the last turn here that did work; with a job id,
+    or with no turn to rate, it is `vibe rate`."""
+    from vibe import xp
+    if len(argv) == 1 and target and argv[0].lower() in xp.VERDICTS:
+        try:
+            print(xp.say(xp.rate(target["job"], argv[0], agents=target["agents"])))
+        except xp.XPError as e:
+            print(f"vibe rate: {e}")
+        return
+    _verb_rate(argv)
+
+
+def _verb_rate(argv) -> int:
+    from vibe import xp_cli
+    return xp_cli.verb_rate(argv)
+
+
+def _verb_xp(argv) -> int:
+    from vibe import xp_cli
+    return xp_cli.verb_xp(argv)
+
+
+def _verb_station(argv) -> int:
+    from vibe import station
+    return station.verb_station(argv)
+
+
 def _verb_flow(argv) -> int:
     # `vibe flow run` is `vibe run --flow`: the terminal's yes/no when a
     # person is there.
@@ -717,6 +760,9 @@ _VERBS = {
     "crew": _verb_crew,
     "flow": _verb_flow,
     "flows": _verb_flow,
+    "rate": _verb_rate,
+    "xp": _verb_xp,
+    "station": _verb_station,
     "mcp": _verb_mcp,
     "skill": _verb_skill,
     "skills": _verb_skill,
@@ -754,6 +800,8 @@ def main():
         sys.exit(1)
 
     model.confirm_tool = _confirm_tool
+    # The last turn here that did real work: what `/rate` rates.
+    rate_target: dict = {}
 
     print_welcome(_model_label())
 
@@ -849,6 +897,10 @@ def main():
                 except ValueError:
                     argv = rest.split()
                 _verb_crew(argv)
+            elif cmd == "/rate":
+                _rate_here(rest.split(), rate_target)
+            elif cmd in ("/xp", "/station"):
+                (_verb_xp if cmd == "/xp" else _verb_station)(rest.split())
             elif cmd in ("/flow", "/flows"):
                 try:
                     argv = shlex.split(rest)
@@ -858,8 +910,10 @@ def main():
                     # A turn of its own: the steps show as they happen and
                     # ask here, at this terminal.
                     from vibe import flows
+                    model.worked = False
                     stream_response(flows.direct(model, argv[1].lower(),
                                                  " ".join(argv[2:])))
+                    _offer_rating(model, rate_target)
                 else:
                     from vibe import flow_cli
                     flow_cli.verb_flow(argv)
@@ -939,6 +993,7 @@ def main():
 
         # ── Chat ─────────────────────────────────────────────────────
         response = stream_response(model.chat(text))
+        _offer_rating(model, rate_target)
 
         # Context warning
         used = model.token_count()

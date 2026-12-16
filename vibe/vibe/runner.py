@@ -147,7 +147,8 @@ def _report(routine: str, job: str, status: str, error: str = "") -> None:
         head = {"done": "done", "skipped": "not run", "failed": "failed",
                 "stopped": "stopped" if error == STOPPED_BY_PERSON
                            else "stopped by its spending limit"}.get(status, status)
-        why = channel.say(f"Routine {routine} — {head}\n\n" + channel.reply_for(job))
+        why = channel.say(f"Routine {routine} — {head}\n\n" + channel.reply_for(job),
+                          buttons=channel.rate_buttons(job))
     except Exception as e:                          # noqa: BLE001
         why = f"{type(e).__name__}: {e}"
     if why:

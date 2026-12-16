@@ -244,9 +244,15 @@ def _add(rest: list[str], window: bool) -> int:
         channel.state_path().unlink()
     except OSError:
         pass
-    print(f"connected @{bot} — {'tokens' if len(want) > 1 else 'token'} stored in the "
+    # ⚠ SAID FROM THE KIND, NOT FROM `want`. The two name the same files, but
+    # `want` comes from secret_names(), and CodeQL rightly reads anything
+    # derived from a call of that name as a secret on its way to a log
+    # (py/clear-text-logging-sensitive-data). This line says where the tokens
+    # went; nothing in it is taken from them.
+    files = [k, channel.SLACK_APP] if k == "slack" else [k]
+    print(f"connected @{bot} — {'tokens' if k == 'slack' else 'token'} stored in the "
           + ("keyring" if where == "keyring" else
-             " and ".join(f"file ~/.config/synui/ai/{n}.key" for n in want) + " (0600)"))
+             " and ".join(f"file ~/.config/synui/ai/{n}.key" for n in files) + " (0600)"))
     rc, msg = _systemctl("enable", SERVICE)
     if rc == 0:
         rc, msg = _systemctl("restart", SERVICE)
@@ -369,7 +375,8 @@ def run_job(job: str) -> int:
                     flow=str(d.get("flow") or ""),
                     notify=False, asker=asker, history=history, origin="chat",
                     out=io.StringIO())
-    why = channel.say(channel.reply_for(job), chat=chat, reply_to=msg)
+    why = channel.say(channel.reply_for(job), chat=chat, reply_to=msg,
+                      buttons=channel.rate_buttons(job))
     if why:
         print(f"vibe channel job: the answer was not sent: {why}", file=sys.stderr)
         jobs.event(job, "error", f"the answer was not sent to the chat app: {why}")

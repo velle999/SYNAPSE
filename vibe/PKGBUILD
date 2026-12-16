@@ -292,7 +292,30 @@ pkgver=0.1.0
 # 49: A workflow run with /flow run in the window or the REPL is now part of
 #   the conversation: the next turn has the task and the workflow's answer, so
 #   "make it shorter" has something to be about. flows_test +1.
-pkgrel=49
+# 50: XP. The person rates finished work: ▲ nailed it or ▼ missed — under the
+#   answer in the window, under the reply in the chat app (and a routine's
+#   report), or `vibe rate up|down`, `/rate`. Nailed it gives every agent that
+#   provably did part of the job 25 XP, and 5 more for each nailed-it in a row
+#   before it, at most 50 more; missed gives none and takes none. Who did part
+#   of it comes from the ledger: the job's agent when it ran a tool or handed
+#   work on, and every dispatch or workflow step under it that finished. Only
+#   work that ran a tool or reached the crew is offered for rating. Level L
+#   starts at 25·L·(L−1) XP; a level unlocks nothing; yours is everyone's
+#   added up. Kept as one verdict per job in jobs.db's new `ratings` table,
+#   with every number worked out from it (vibe/xp.py). `vibe xp`, levels in
+#   `vibe crew` and `vibe crew show`, /xp in the window and the chat app,
+#   ☰ ▸ Crew ▸ Levels and XP.
+#   The station (vibe/station.py): who on the crew is working now, on what, and
+#   who is waiting for the person's answer — read-only off the ledger, for
+#   chibi to draw and for `vibe station` (--json). The confirm gate writes
+#   `ask` and `answered` events for a job with a row while it waits.
+#   Fixed (CodeQL py/clear-text-logging-sensitive-data, alert 21): `vibe
+#   channel add` printed where the tokens went from the list secret_names()
+#   returns; the line is now built from the app's kind, and says the same.
+#   tests/xp_test.py: 70 assertions — levels, who is credited, rating, the
+#   gate's events, the station against live and dead processes and an older
+#   ledger it must not change, the CLI, the window, the REPL and the chat app.
+pkgrel=50
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
