@@ -386,7 +386,25 @@ pkgver=0.1.0
 #   says its status; a URL ending in /sse added as Streamable HTTP says
 #   --sse. The window's /mcp login shows the address at once; /mcp add
 #   --client-secret is sent to a terminal. mcp_test: 145 assertions.
-pkgrel=53
+# 54: Workflows drawn. vibe/flow_view.py lays a flow out (nodes, frames round
+#   each/parts/turns/route/loop, edges, a loop's return track) with every
+#   box's id the path the run reports, and makes the editor's changes (add,
+#   set, wrap, unwrap, branch, lane, passes, move, remove, handoff, line),
+#   each checked by parsing the line it writes. flows.conduct tells a
+#   model's `flow_watch` where the run is — start (with the layout), step
+#   working/done/failed/stopped, lane, turn, pass, approved, plan, parts,
+#   left, end — from branch threads too, live (the TOOL records of branches
+#   at once are held back until a step ends). The window's engine sends
+#   these as W records and answers the editor's `flow` requests with F
+#   records (serve.flow_edit). The window draws a run as a card in the chat
+#   (working step glowing, work moving along its arrow, ticks, lanes not
+#   taken dimmed, the loop's pass), and ☰ ▸ Workflows ▸ Edit workflows… is
+#   the editor: a canvas that scrolls both ways, a toolbar for the box
+#   chosen, member/flow/box menus, the line itself, save and run.
+#   flows_test §16 (212 in all): every path from runs of ten shapes is a box
+#   of its picture; window_test loads a watched run and the editor at 460
+#   and 1200 wide.
+pkgrel=54
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

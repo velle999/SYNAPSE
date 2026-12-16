@@ -255,10 +255,12 @@ FloatingWindow {
             (sb.policy === ScrollBar.AsNeeded && sb.size < 1.0)
         visible: sb.needed
         implicitWidth: root.ui(11)
+        implicitHeight: root.ui(11)         // the same bar, lying down
         padding: root.ui(2)
 
         contentItem: Rectangle {
             implicitWidth: root.ui(7)
+            implicitHeight: root.ui(7)
             radius: width / 2
             color: sb.pressed ? root.cAccent : sb.hovered ? root.cText : root.cDim
             opacity: sb.pressed || sb.hovered ? 1.0 : 0.5
@@ -419,6 +421,431 @@ FloatingWindow {
         }
     }
 
+
+    /*
+     * ── A workflow, drawn ──────────────────────────────────────────────────
+     *
+     * ⛔ IT DRAWS WHAT IT IS GIVEN. Where every box goes is worked out by
+     * vibe/flow_view.py (`layout`), and each box's id is the path the run
+     * reports as it goes — so lighting up the step that is working is a
+     * lookup here, never a second idea of what shape a flow is.
+     *
+     * In the chat it is a run being watched (`run`: the states and notes the
+     * W records bring); in the editor it is the flow being changed
+     * (`editing`: a box clicked is the box chosen).
+     *
+     * ⚠ `tick` IS THE ONLY THING THAT CHANGES when a step moves on: the run's
+     * states are a plain object, and QML does not see a key set inside one.
+     * Every reader goes through st() and note(), which read `tick` first, so
+     * the binding knows to look again.
+     */
+    component FlowView: Item {
+        id: fv
+        property var lay: null
+        property var run: null
+        property int tick: 0
+        property string selected: ""
+        property bool editing: false
+        property real k: root.textScale / 100
+        signal picked(string id)
+        readonly property int m: Math.round(8 * fv.k)
+
+        implicitWidth: fv.lay ? Math.ceil(fv.lay.w * fv.k) + 2 * fv.m : 0
+        implicitHeight: fv.lay ? Math.ceil(fv.lay.h * fv.k) + 2 * fv.m : 0
+
+        function px(v) { return fv.m + v * fv.k }
+        function fs(v) { return Math.max(7, Math.round(v * fv.k)) }
+        function st(id) {
+            return fv.tick >= 0 && fv.run && fv.run.states[id] ? fv.run.states[id] : ""
+        }
+        function note(id) {
+            return fv.tick >= 0 && fv.run && fv.run.notes[id] ? fv.run.notes[id] : ""
+        }
+        function node(id) {
+            if (!fv.lay) return null
+            for (var i = 0; i < fv.lay.nodes.length; i++)
+                if (fv.lay.nodes[i].id === id) return fv.lay.nodes[i]
+            return null
+        }
+        function css(c, a) {
+            return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + ","
+                   + Math.round(c.b * 255) + "," + a + ")"
+        }
+        // From the right of one box to the left of the next, as a curve.
+        function curve(e) {
+            var a = fv.node(e.from), b = fv.node(e.to)
+            if (!a || !b) return null
+            var x0 = fv.px(a.x + a.w), y0 = fv.px(a.y + a.h / 2)
+            var x3 = fv.px(b.x), y3 = fv.px(b.y + b.h / 2)
+            var d = Math.max(20 * fv.k, (x3 - x0) / 2)
+            return [x0, y0, x0 + d, y0, x3 - d, y3, x3, y3]
+        }
+        function along(c, t) {
+            var u = 1 - t
+            return { x: u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+                     y: u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7] }
+        }
+        // The dots: two on every arrow whose step before is done and whose
+        // step after is working — the work on its way in.
+        readonly property var movers: {
+            var out = []
+            if (!fv.lay || !fv.run || fv.tick < 0) return out
+            for (var i = 0; i < fv.lay.edges.length; i++) {
+                var e = fv.lay.edges[i]
+                if (e.back || fv.st(e.from) !== "done" || fv.st(e.to) !== "working") continue
+                var c = fv.curve(e)
+                if (c) { out.push({ c: c, phase: 0 }); out.push({ c: c, phase: 0.5 }) }
+            }
+            return out
+        }
+        onTickChanged: wires.requestPaint()
+        onLayChanged: wires.requestPaint()
+        onKChanged: wires.requestPaint()
+
+        // The boxes round branches: each, parts, turns, route, loop.
+        Repeater {
+            model: fv.lay ? fv.lay.frames : []
+            delegate: Rectangle {
+                id: fr
+                required property var modelData
+                readonly property bool chosen: fv.editing && fv.selected === fr.modelData.id
+                readonly property string said: fv.note(fr.modelData.id)
+                x: fv.px(fr.modelData.x)
+                y: fv.px(fr.modelData.y)
+                width: fr.modelData.w * fv.k
+                height: fr.modelData.h * fv.k
+                radius: fv.fs(8)
+                color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, fr.chosen ? 0.12 : 0.04)
+                border.width: fr.chosen ? 2 : 1
+                border.color: fr.chosen ? root.cAccent
+                                        : Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.45)
+                Text {
+                    x: fv.fs(8)
+                    y: fv.fs(4)
+                    width: fr.width - fv.fs(16)
+                    elide: Text.ElideRight
+                    text: {
+                        var t = fr.modelData.label
+                        if (fr.modelData.kind === "loop")
+                            t += " · up to " + fr.modelData.passes
+                                 + (fr.modelData.passes === 1 ? " pass" : " passes")
+                        return fr.said ? t + " — " + fr.said : t
+                    }
+                    color: fr.said ? root.cAccent : root.cDim
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: fv.fs(11)
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: fv.editing
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: fv.picked(fr.modelData.id)
+                }
+            }
+        }
+
+        // The arrows. A loop's return runs along the bottom of its box.
+        Canvas {
+            id: wires
+            anchors.fill: parent
+            // ⚠ A HIDDEN CANVAS DOES NOT PAINT, and does not catch up when it
+            // is shown: the editor receives its flow while closed, and opened
+            // with every box drawn and not one arrow between them.
+            onVisibleChanged: if (wires.visible) wires.requestPaint()
+            onWidthChanged: wires.requestPaint()
+            onHeightChanged: wires.requestPaint()
+            onPaint: {
+                var g = getContext("2d")
+                g.reset()
+                if (!fv.lay) return
+                g.lineWidth = Math.max(1, 1.5 * fv.k)
+                for (var i = 0; i < fv.lay.edges.length; i++) {
+                    var e = fv.lay.edges[i]
+                    var a = fv.st(e.from), b = fv.st(e.to)
+                    var lit = a === "done" && b !== "" && b !== "skipped"
+                    var off = a === "skipped" || b === "skipped"
+                    var col = lit ? fv.css(root.cAccent, 0.9) : fv.css(root.cDim, off ? 0.2 : 0.55)
+                    g.strokeStyle = col
+                    g.fillStyle = col
+                    var ex, ey, dir
+                    if (e.back) {
+                        var s = fv.node(e.from), t = fv.node(e.to)
+                        if (!s || !t) continue
+                        var sx = fv.px(s.x + s.w / 2), sy = fv.px(s.y + s.h)
+                        var tx = fv.px(t.x + t.w / 2), ty = fv.px(t.y + t.h)
+                        var ky = fv.px(e.track)
+                        g.beginPath()
+                        g.moveTo(sx, sy)
+                        g.lineTo(sx, ky)
+                        g.lineTo(tx, ky)
+                        g.lineTo(tx, ty + 6 * fv.k)
+                        g.stroke()
+                        ex = tx; ey = ty; dir = -Math.PI / 2
+                    } else {
+                        var c = fv.curve(e)
+                        if (!c) continue
+                        g.beginPath()
+                        g.moveTo(c[0], c[1])
+                        g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7])
+                        g.stroke()
+                        ex = c[6]; ey = c[7]; dir = 0
+                    }
+                    var h = 6 * fv.k
+                    g.beginPath()
+                    g.moveTo(ex, ey)
+                    g.lineTo(ex - h * Math.cos(dir) + 0.6 * h * Math.sin(dir),
+                             ey - h * Math.sin(dir) - 0.6 * h * Math.cos(dir))
+                    g.lineTo(ex - h * Math.cos(dir) - 0.6 * h * Math.sin(dir),
+                             ey - h * Math.sin(dir) + 0.6 * h * Math.cos(dir))
+                    g.closePath()
+                    g.fill()
+                }
+            }
+        }
+
+        Repeater {
+            model: fv.movers
+            delegate: Rectangle {
+                id: dot
+                required property var modelData
+                property real t: 0
+                readonly property real u: (dot.t + dot.modelData.phase) % 1
+                readonly property var pt: fv.along(dot.modelData.c, dot.u)
+                width: Math.max(4, Math.round(7 * fv.k))
+                height: dot.width
+                radius: dot.width / 2
+                color: root.cAccent
+                x: dot.pt.x - dot.width / 2
+                y: dot.pt.y - dot.height / 2
+                opacity: Math.sin(Math.PI * dot.u)
+                NumberAnimation on t { from: 0; to: 1; duration: 1400; loops: Animation.Infinite }
+            }
+        }
+
+        // The steps, the lanes' words, the way in and the way out.
+        Repeater {
+            model: fv.lay ? fv.lay.nodes : []
+            delegate: Item {
+                id: nd
+                required property var modelData
+                readonly property string s: fv.st(nd.modelData.id)
+                readonly property string kind: nd.modelData.kind
+                readonly property bool port: nd.kind === "in" || nd.kind === "out"
+                readonly property bool round: nd.port || nd.kind === "lane"
+                readonly property bool chosen: fv.editing && fv.selected === nd.modelData.id
+                readonly property bool bad: nd.s === "failed" || nd.modelData.missing === true
+                x: fv.px(nd.modelData.x)
+                y: fv.px(nd.modelData.y)
+                width: nd.modelData.w * fv.k
+                height: nd.modelData.h * fv.k
+                opacity: nd.s === "skipped" ? 0.35 : 1.0
+
+                Rectangle {          // the glow round the step that is working
+                    anchors { fill: parent; margins: -Math.round(4 * fv.k) }
+                    radius: nd.round ? height / 2 : fv.fs(9)
+                    color: "transparent"
+                    border.width: 2
+                    border.color: root.cAccent
+                    visible: nd.s === "working"
+                    SequentialAnimation on opacity {
+                        running: nd.s === "working"
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.15; to: 0.9; duration: 650; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 0.9; to: 0.15; duration: 650; easing.type: Easing.InOutSine }
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: nd.round ? height / 2 : fv.fs(6)
+                    color: nd.s === "working" ? root.cMine
+                         : nd.s === "done" ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b,
+                                                     nd.port ? 0.85 : 0.10)
+                         : root.cPanel
+                    border.width: nd.chosen || nd.s === "working" ? 2 : 1
+                    border.color: nd.bad ? root.cBad
+                                : nd.chosen || nd.s === "working" || nd.s === "done" ? root.cAccent
+                                : Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.6)
+                }
+                Text {
+                    visible: nd.port
+                    anchors.centerIn: parent
+                    text: nd.kind === "in" ? "▶" : "■"
+                    color: nd.s === "done" ? root.cBg : root.cDim
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: fv.fs(10)
+                }
+                Column {
+                    visible: nd.kind === "step" || nd.kind === "handoff"
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                              leftMargin: fv.fs(8); rightMargin: fv.fs(18) }
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: nd.kind === "handoff" ? "→ " + nd.modelData.label : nd.modelData.label
+                        color: nd.bad ? root.cBad : root.cText
+                        font.bold: true
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: fv.fs(12)
+                    }
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        // The level first: a role runs long, and an elided
+                        // level is a number nobody can read.
+                        text: nd.kind === "handoff" ? "hands the answer on"
+                            : nd.modelData.missing === true ? "not on the crew"
+                            : (nd.modelData.level ? "Lv " + nd.modelData.level
+                                                    + (nd.modelData.role ? " · " : "") : "")
+                              + (nd.modelData.role || "")
+                        visible: text !== ""
+                        color: nd.modelData.missing === true ? root.cBad : root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: fv.fs(10)
+                    }
+                }
+                Text {
+                    visible: nd.kind === "lane"
+                    anchors { fill: parent; leftMargin: fv.fs(8); rightMargin: fv.fs(8) }
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: nd.modelData.label
+                    font.italic: nd.modelData.other === true
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: fv.fs(11)
+                }
+                Text {               // where the step is: ✓ ✗ … –
+                    visible: !nd.round && text !== ""
+                    anchors { right: parent.right; top: parent.top
+                              rightMargin: fv.fs(5); topMargin: fv.fs(3) }
+                    text: nd.s === "done" ? "✓" : nd.s === "failed" ? "✗"
+                        : nd.s === "working" ? "…" : (nd.s === "stopped" || nd.s === "left") ? "–" : ""
+                    color: nd.s === "failed" ? root.cBad : root.cAccent
+                    font.bold: true
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: fv.fs(12)
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: fv.editing
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: fv.picked(nd.modelData.id)
+                }
+            }
+        }
+    }
+
+    // A workflow run, in the chat: who is working, what is done, which lane
+    // it took, which pass a loop is on. Fitted to the chat's width down to a
+    // little over half size; past that it scrolls sideways, and says so.
+    component FlowCard: Rectangle {
+        id: card
+        property string runId: ""
+        readonly property var run: root.flowTick >= 0 ? (root.flowRuns[card.runId] || null) : null
+        readonly property var lay: card.run ? card.run.layout : null
+        implicitHeight: cardHead.implicitHeight + (card.lay ? cardFlick.height : 0) + root.ui(18)
+        radius: 8
+        color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.05)
+        border.width: 1
+        border.color: root.cLine
+
+        Text {
+            id: cardHead
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: root.ui(8) }
+            wrapMode: Text.Wrap
+            // ⚠ READS flowTick ITSELF. `card.run` is the same object from the
+            // first record to the last, so a binding on it alone is never told
+            // the run finished — the card said "working" under a finished run.
+            text: {
+                var r = root.flowTick >= 0 ? card.run : null
+                if (!r) return ""
+                var t = "workflow " + r.flow + " — "
+                if (r.status === "running") return t + "working"
+                if (r.status === "done")
+                    return t + (r.handoff ? "done, handed to " + r.handoff : "done")
+                         + (r.partial ? " (a branch was left out)" : "")
+                return t + r.status + (r.why ? ": " + r.why : "")
+            }
+            color: root.flowTick >= 0 && card.run && card.run.status !== "running"
+                   && card.run.status !== "done" ? root.cBad : root.cDim
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(12)
+        }
+        Flickable {
+            id: cardFlick
+            anchors { left: parent.left; right: parent.right; top: cardHead.bottom
+                      leftMargin: root.ui(4); rightMargin: root.ui(4); topMargin: root.ui(4) }
+            height: cardView.implicitHeight + (cardBar.visible ? cardBar.height : 0)
+            contentWidth: cardView.implicitWidth
+            contentHeight: cardView.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+            ScrollBar.horizontal: SynScrollBar { id: cardBar }
+            FlowView {
+                id: cardView
+                lay: card.lay
+                run: card.run
+                tick: root.flowTick
+                // The view is lay.w * k plus 8k of margin a side, rounded up:
+                // fitted against all of that, or a diagram that fits shows a
+                // scrollbar for the odd pixel.
+                k: card.lay ? Math.max(0.55 * root.textScale / 100,
+                                       Math.min(root.textScale / 100,
+                                                (cardFlick.width - 3) / (card.lay.w + 16)))
+                            : 1
+            }
+        }
+    }
+
+    // The editor's own controls, in the window's colours.
+    component FeButton: Rectangle {
+        id: fb
+        property string text: ""
+        signal clicked()
+        implicitWidth: fbl.implicitWidth + root.ui(16)
+        implicitHeight: root.ui(26)
+        radius: root.ui(5)
+        color: fbm.containsMouse && fb.enabled ? root.cMine : "transparent"
+        border.width: 1
+        border.color: fb.enabled ? Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.5) : root.cLine
+        Text {
+            id: fbl
+            anchors.centerIn: parent
+            text: fb.text
+            color: fb.enabled ? root.cText : root.cDim
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(12)
+        }
+        MouseArea {
+            id: fbm
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: fb.clicked()
+        }
+    }
+
+    component FeField: TextField {
+        id: ff
+        color: root.cText
+        placeholderTextColor: root.cDim
+        selectByMouse: true
+        implicitHeight: root.ui(28)
+        leftPadding: root.ui(8)
+        rightPadding: root.ui(8)
+        font.family: root.uiFont || "sans-serif"
+        font.pixelSize: root.ui(12)
+        background: Rectangle {
+            radius: root.ui(5)
+            color: root.cBg
+            border.width: 1
+            border.color: ff.activeFocus ? root.cAccent
+                                         : Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.4)
+        }
+    }
+
     // ── Engine state ────────────────────────────────────────────────────────
     property string backend: "…"
     property string modelName: ""
@@ -549,6 +976,134 @@ FloatingWindow {
         if (tail) chat.positionViewAtEnd()
     }
 
+
+    // ── Workflows, drawn (vibe/flow_view.py) ────────────────────────────────
+    //
+    // A run being watched: its picture and where each step is, by the run's
+    // job id — the chat row holds only the id. `flowTick` moves on every W
+    // record, and the drawings look at it (see FlowView).
+    property var flowRuns: ({})
+    property int flowTick: 0
+    // The editor: the flow on the canvas (name, line, layout, description,
+    // budget, wait), the box chosen, and what the engine last said of it.
+    property bool editorOn: false
+    property var fe: ({})
+    property bool feNew: true
+    property string feSel: ""
+    property string feMsg: ""
+    property bool feBad: false
+    property var feMembers: []
+    property var feFlows: []
+    property var fePresets: []
+
+    function flowSend(req) { root.send("flow " + encodeURIComponent(JSON.stringify(req))) }
+    function feEdit(op) { op.line = root.fe.line || ""; root.flowSend(op) }
+    function openEditor() {
+        root.editorOn = true
+        root.flowSend(root.fe.line ? { op: "list" } : { op: "new" })
+    }
+
+    function onFlowReply(r) {
+        if (r.members) root.feMembers = r.members
+        if (r.flows) root.feFlows = r.flows
+        if (r.presets) root.fePresets = r.presets
+        if (r["for"] === "list") return
+        root.feBad = !!r.error
+        if (r.error) {
+            // A change refused: the line it was made to comes back unchanged.
+            root.feMsg = r.error
+            if (r["for"] !== "open" && r["for"] !== "save" && r.layout)
+                root.fe = Object.assign({}, root.fe, { line: r.line, layout: r.layout })
+            return
+        }
+        if (r["for"] === "open" || r["for"] === "new" || r["for"] === "save") {
+            root.fe = { name: r.name, line: r.line, layout: r.layout,
+                        description: r.description, budget: r.budget, wait: r.wait }
+            root.feNew = r["for"] === "new"
+            root.feSel = ""
+            root.feMsg = r["for"] === "save" ? "Saved " + r.saved + "." : ""
+            return
+        }
+        root.fe = Object.assign({}, root.fe, { line: r.line, layout: r.layout })
+        root.feSel = r.select || ""
+        root.feMsg = ""
+    }
+
+    // Every box of a run at `prefix` or inside it.
+    function runUnder(r, prefix, fn) {
+        var ns = r.layout ? r.layout.nodes : []
+        for (var i = 0; i < ns.length; i++)
+            if (ns[i].id === prefix || ns[i].id.indexOf(prefix + ".") === 0) fn(ns[i].id)
+    }
+    // The branches of the box at `at` other than `keep`, dimmed: the lanes a
+    // route did not take, the branches whose turn it was not.
+    function runSkip(r, at, keep) {
+        var ns = r.layout ? r.layout.nodes : []
+        for (var i = 0; i < ns.length; i++) {
+            var id = ns[i].id
+            if (id.indexOf(at + ".") !== 0) continue
+            var br = at + "." + id.substring(at.length + 1).split(".")[0]
+            if (br !== keep) r.states[id] = "skipped"
+        }
+    }
+
+    function onWatch(ev) {
+        var runs = root.flowRuns
+        if (ev.ev === "start") {
+            runs[ev.run] = { flow: ev.flow, layout: ev.layout, states: { "in": "done" },
+                             notes: {}, status: "running", why: "", handoff: "", partial: false }
+            root.flowTick++
+            const tail = root.atTail()
+            log.append({ kind: "flow", text: ev.run })
+            if (tail) chat.positionViewAtEnd()
+            return
+        }
+        var r = runs[ev.run]
+        if (!r) return
+        if (ev.ev === "step") {
+            r.states[ev.at] = ev.state
+        } else if (ev.ev === "lane") {
+            root.runSkip(r, ev.at, ev.to)
+            r.states[ev.to] = "done"
+        } else if (ev.ev === "turn") {
+            root.runSkip(r, ev.at, ev.to)
+            r.notes[ev.at] = "branch " + (ev.branch + 1) + "'s turn"
+        } else if (ev.ev === "pass") {
+            r.notes[ev.at] = "pass " + ev.n + " of " + ev.of
+        } else if (ev.ev === "approved") {
+            r.notes[ev.at] = "approved on pass " + ev.n
+        } else if (ev.ev === "plan") {
+            r.notes[ev.at] = ev.state === "working" ? "splitting the job…"
+                           : ev.state === "failed" ? "could not split the job" : ""
+        } else if (ev.ev === "parts") {
+            r.notes[ev.at] = ev.n + " parts"
+            for (var b = ev.branches; b < 6; b++)
+                root.runUnder(r, ev.at + "." + b, function (id) { r.states[id] = "skipped" })
+        } else if (ev.ev === "left") {
+            root.runUnder(r, ev.at, function (id) {
+                if (r.states[id] === "working" || !r.states[id]) r.states[id] = "left"
+            })
+        } else if (ev.ev === "end") {
+            r.status = ev.status
+            r.why = ev.why || ""
+            r.handoff = ev.handoff || ""
+            r.partial = !!ev.partial
+            // A step still working when the run is over did not finish.
+            for (var id in r.states)
+                if (r.states[id] === "working") r.states[id] = "stopped"
+            if (ev.status === "done") {
+                if (ev.handoff) {
+                    var ns = r.layout ? r.layout.nodes : []
+                    for (var i = 0; i < ns.length; i++)
+                        if (ns[i].kind === "handoff") r.states[ns[i].id] = "done"
+                } else {
+                    r.states["out"] = "done"
+                }
+            }
+        }
+        root.flowTick++
+    }
+
     // ── The wire ────────────────────────────────────────────────────────────
     function dec(s) {
         // ⛔ "%00" IS THE ENGINE'S EMPTY FIELD, and decodeURIComponent turns it
@@ -581,7 +1136,7 @@ FloatingWindow {
             else if (a === "spend")    root.spendLine = b
             else if (a === "spendtoday") root.spendToday = b
             else if (a === "linger")   root.lingerOn = (b === "on")
-            else if (a === "reset")    log.clear()
+            else if (a === "reset")    { log.clear(); root.flowRuns = ({}) }
             root.firstRecord = true
         } else if (tag === "V") {
             if (a === "speak")          root.canSpeak = b
@@ -634,6 +1189,12 @@ FloatingWindow {
             if (a !== "") { root.rateJob = a; root.rateWho = b; root.rateNote = "" }
             else { root.rateJob = ""; root.rateNote = b; rateNoteTimer.restart() }
             Qt.callLater(function() { if (root.atTail()) chat.positionViewAtEnd() })
+        } else if (tag === "F") {
+            // The workflow editor's answer (serve.flow_edit).
+            try { root.onFlowReply(JSON.parse(a)) } catch (e) { root.feMsg = String(e); root.feBad = true }
+        } else if (tag === "W") {
+            // A workflow run, step by step (flows.py, "watching a run").
+            try { root.onWatch(JSON.parse(a)) } catch (e) {}
         } else if (tag === "E") {
             root.busy = false
         }
@@ -922,6 +1483,10 @@ FloatingWindow {
                         SynMenuItem {
                             text: "Workflows"
                             onTriggered: root.slash("/flow")
+                        }
+                        SynMenuItem {
+                            text: "Edit workflows…"
+                            onTriggered: root.openEditor()
                         }
                         SynMenuItem {
                             text: "Presets"
@@ -1314,10 +1879,25 @@ FloatingWindow {
                 required property string kind
                 required property string text
                 width: chat.width
-                height: bubble.height
+                height: turn.kind === "flow" ? flowRow.height : bubble.height
+
+                // A workflow run: its picture, kept up to date as it goes.
+                Loader {
+                    id: flowRow
+                    active: turn.kind === "flow"
+                    width: turn.width
+                    height: flowRow.item ? flowRow.item.implicitHeight : 0
+                    sourceComponent: Component {
+                        FlowCard {
+                            width: flowRow.width
+                            runId: turn.text
+                        }
+                    }
+                }
 
                 Rectangle {
                     id: bubble
+                    visible: turn.kind !== "flow"
                     width: turn.width
                     height: body.implicitHeight + 16
                     radius: 8
@@ -1969,6 +2549,421 @@ FloatingWindow {
                             input.text = ""
                         }
                     }
+                }
+            }
+        }
+
+        /*
+         * ── The workflow editor ─────────────────────────────────────────────
+         *
+         * A flow drawn, and changed by pointing: choose a box, then what to do
+         * with it. Every change is a request to the engine (`flow` lines,
+         * serve.flow_edit) and comes back as the new line and its picture —
+         * ⛔ THIS HOLDS NO IDEA OF WHAT A FLOW IS. A change the command line
+         * would refuse is refused here in the same words, and the line under
+         * the canvas is the same line `vibe flow add` takes: typing in it and
+         * pressing Enter redraws the picture.
+         */
+        Rectangle {
+            id: flowEditor
+            visible: root.editorOn
+            z: 20
+            anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            color: root.cBg
+
+            // What is chosen, in words, and what can be done to it.
+            readonly property var chosen: {
+                var id = root.feSel, lay = root.fe.layout
+                if (!id || !lay) return null
+                for (var i = 0; i < lay.nodes.length; i++)
+                    if (lay.nodes[i].id === id) return lay.nodes[i]
+                for (var j = 0; j < lay.frames.length; j++)
+                    if (lay.frames[j].id === id) return lay.frames[j]
+                return null
+            }
+            readonly property string what: flowEditor.chosen ? flowEditor.chosen.kind : ""
+            readonly property bool isSplit: ["each", "parts", "turns"].indexOf(flowEditor.what) >= 0
+            readonly property bool isBox: flowEditor.isSplit || flowEditor.what === "route"
+                                          || flowEditor.what === "loop"
+
+            function saveIt() {
+                root.flowSend({ op: "save", name: feName.text.trim().toLowerCase(),
+                                line: root.fe.line || "", description: feDesc.text,
+                                budget: feBudget.text.trim(), wait: feWait.text.trim() })
+            }
+
+            // ⚠ A Flow, NOT A Row: on the small box a Row runs off the right
+            // edge and takes Close with it — the one way out of the editor.
+            Flow {
+                id: feTop
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: root.ui(10) }
+                spacing: root.ui(6)
+
+                FeButton {
+                    id: feOpenBtn
+                    text: "Open ▾"
+                    enabled: root.feFlows.length > 0
+                    onClicked: feOpenMenu.open()
+                    SynMenu {
+                        id: feOpenMenu
+                        y: feOpenBtn.height
+                        Instantiator {
+                            model: root.feFlows
+                            delegate: SynMenuItem {
+                                required property var modelData
+                                text: modelData.name
+                                onTriggered: root.flowSend({ op: "open", name: modelData.name })
+                            }
+                            onObjectAdded: (i, o) => feOpenMenu.insertItem(i, o)
+                            onObjectRemoved: (i, o) => feOpenMenu.removeItem(o)
+                        }
+                    }
+                }
+                FeButton {
+                    id: feNewBtn
+                    text: "New ▾"
+                    onClicked: feNewMenu.open()
+                    SynMenu {
+                        id: feNewMenu
+                        y: feNewBtn.height
+                        SynMenuItem {
+                            text: "A blank workflow"
+                            onTriggered: root.flowSend({ op: "new" })
+                        }
+                        SynMenuSeparator {}
+                        Instantiator {
+                            model: root.fePresets
+                            delegate: SynMenuItem {
+                                required property var modelData
+                                text: "From " + modelData.name
+                                onTriggered: root.flowSend({ op: "new", preset: modelData.name })
+                            }
+                            onObjectAdded: (i, o) => feNewMenu.insertItem(i + 2, o)
+                            onObjectRemoved: (i, o) => feNewMenu.removeItem(o)
+                        }
+                    }
+                }
+                FeField {
+                    id: feName
+                    width: root.ui(150)
+                    placeholderText: "its name"
+                    readOnly: !root.feNew
+                    text: root.fe.name || ""
+                }
+                FeButton {
+                    text: "Save"
+                    enabled: feName.text.trim() !== "" && !!root.fe.line
+                    onClicked: flowEditor.saveIt()
+                }
+                FeButton {
+                    text: "Run…"
+                    enabled: !root.feNew && !!root.fe.name
+                    onClicked: { root.editorOn = false; root.prefill("/flow run " + root.fe.name + " ") }
+                }
+                FeButton {
+                    id: feClose
+                    text: "Close"
+                    onClicked: root.editorOn = false
+                }
+            }
+
+            // ⚠ ON A SHORT WINDOW THE CANVAS COMES FIRST: the description and
+            // the budget give way to it, and keep what was typed in them.
+            readonly property bool roomy: root.height >= root.ui(520)
+
+            FeField {
+                id: feDesc
+                visible: flowEditor.roomy
+                anchors { left: parent.left; right: parent.right; top: feTop.bottom
+                          leftMargin: root.ui(10); rightMargin: root.ui(10); topMargin: root.ui(6) }
+                placeholderText: "What it is for (shown in the list, and to the assistant)"
+                text: root.fe.description || ""
+            }
+
+            Rectangle {
+                id: feCanvas
+                anchors { left: parent.left; right: parent.right
+                          top: flowEditor.roomy ? feDesc.bottom : feTop.bottom; bottom: feFoot.top
+                          leftMargin: root.ui(10); rightMargin: root.ui(10)
+                          topMargin: root.ui(6); bottomMargin: root.ui(6) }
+                radius: root.ui(6)
+                color: root.isLight ? Qt.darker(root.cBg, 1.03) : Qt.lighter(root.cBg, 1.3)
+                border.width: 1
+                border.color: root.cLine
+
+                Flickable {
+                    id: feFlick
+                    anchors { fill: parent; margins: 1 }
+                    clip: true
+                    contentWidth: Math.max(feView.implicitWidth, width)
+                    contentHeight: Math.max(feView.implicitHeight, height)
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: SynScrollBar {}
+                    ScrollBar.horizontal: SynScrollBar {}
+
+                    MouseArea {             // empty canvas: nothing chosen
+                        width: feFlick.contentWidth
+                        height: feFlick.contentHeight
+                        onClicked: root.feSel = ""
+                    }
+                    FlowView {
+                        id: feView
+                        lay: root.fe.layout || null
+                        editing: true
+                        selected: root.feSel
+                        onPicked: (id) => root.feSel = id
+                    }
+                }
+            }
+
+            Column {
+                id: feFoot
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                          margins: root.ui(10) }
+                spacing: root.ui(6)
+
+                Flow {
+                    width: parent.width
+                    spacing: root.ui(6)
+
+                    Text {
+                        height: root.ui(26)
+                        verticalAlignment: Text.AlignVCenter
+                        text: {
+                            var c = flowEditor.chosen
+                            if (!c) return "Choose a box to change it."
+                            if (c.kind === "step") return c.label + (c.role ? " — " + c.role : "") + ":"
+                            if (c.kind === "lane") return c.other ? "else — what the other lanes do not take"
+                                                                  : "the lane for “" + c.label + "”:"
+                            if (c.kind === "handoff") return "hands the answer to " + c.flow + ":"
+                            if (c.kind === "in" || c.kind === "out") return c.label
+                            return c.label + ":"
+                        }
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+
+                    // Nothing chosen: add to the end, or hand on.
+                    FeButton {
+                        id: feAddEnd
+                        visible: !flowEditor.chosen
+                        text: "Add a step ▾"
+                        onClicked: { feWho.purpose = "end"; feWho.parent = feAddEnd; feWho.open() }
+                    }
+                    FeButton {
+                        id: feHandBtn
+                        visible: !flowEditor.chosen || flowEditor.what === "handoff"
+                        enabled: root.feFlows.length > 0
+                        text: flowEditor.what === "handoff" ? "Hand to ▾" : "Hand the answer on to ▾"
+                        onClicked: feHandMenu.open()
+                        SynMenu {
+                            id: feHandMenu
+                            y: feHandBtn.height
+                            Instantiator {
+                                model: root.feFlows
+                                delegate: SynMenuItem {
+                                    required property var modelData
+                                    text: modelData.name
+                                    onTriggered: root.feEdit({ op: "handoff", flow: modelData.name })
+                                }
+                                onObjectAdded: (i, o) => feHandMenu.insertItem(i, o)
+                                onObjectRemoved: (i, o) => feHandMenu.removeItem(o)
+                            }
+                        }
+                    }
+
+                    // A step.
+                    FeButton {
+                        id: feWhoBtn
+                        visible: flowEditor.what === "step"
+                        text: "Who ▾"
+                        onClicked: { feWho.purpose = "set"; feWho.parent = feWhoBtn; feWho.open() }
+                    }
+                    FeButton {
+                        id: feAfterBtn
+                        visible: flowEditor.what === "step"
+                        text: "Add after ▾"
+                        onClicked: { feWho.purpose = "after"; feWho.parent = feAfterBtn; feWho.open() }
+                    }
+                    FeButton {
+                        id: feBeforeBtn
+                        visible: flowEditor.what === "step"
+                        text: "Add before ▾"
+                        onClicked: { feWho.purpose = "before"; feWho.parent = feBeforeBtn; feWho.open() }
+                    }
+                    FeButton {
+                        visible: flowEditor.what === "step" || flowEditor.isBox
+                        text: "◀"
+                        onClicked: root.feEdit({ op: "move", at: root.feSel, by: -1 })
+                    }
+                    FeButton {
+                        visible: flowEditor.what === "step" || flowEditor.isBox
+                        text: "▶"
+                        onClicked: root.feEdit({ op: "move", at: root.feSel, by: 1 })
+                    }
+                    FeButton {
+                        id: feWrapBtn
+                        visible: flowEditor.what === "step" || flowEditor.isBox
+                        text: "Put in a box ▾"
+                        onClicked: feWrapMenu.open()
+                        SynMenu {
+                            id: feWrapMenu
+                            y: feWrapBtn.height
+                            SynMenuItem {
+                                text: "Copy to each — branches work on the same thing"
+                                onTriggered: root.feEdit({ op: "wrap", at: root.feSel, how: "each" })
+                            }
+                            SynMenuItem {
+                                text: "Split the job — a part to each branch"
+                                onTriggered: root.feEdit({ op: "wrap", at: root.feSel, how: "parts" })
+                            }
+                            SynMenuItem {
+                                text: "Take turns — one branch a run"
+                                onTriggered: root.feEdit({ op: "wrap", at: root.feSel, how: "turns" })
+                            }
+                            SynMenuItem {
+                                text: "Sort by its words — one lane a run"
+                                onTriggered: root.feEdit({ op: "wrap", at: root.feSel, how: "route" })
+                            }
+                            SynMenuItem {
+                                text: "Draft and review — again until approved"
+                                onTriggered: root.feEdit({ op: "wrap", at: root.feSel, how: "loop" })
+                            }
+                        }
+                    }
+
+                    // A box round steps.
+                    FeButton {
+                        id: feBranchBtn
+                        visible: flowEditor.isSplit || flowEditor.what === "route"
+                        text: flowEditor.what === "route" ? "Add a lane ▾" : "Add a branch ▾"
+                        onClicked: { feWho.purpose = "branch"; feWho.parent = feBranchBtn; feWho.open() }
+                    }
+                    FeButton {
+                        visible: flowEditor.what === "loop"
+                        text: "− pass"
+                        enabled: flowEditor.chosen !== null && flowEditor.chosen.passes > 1
+                        onClicked: root.feEdit({ op: "passes", at: root.feSel, n: flowEditor.chosen.passes - 1 })
+                    }
+                    FeButton {
+                        visible: flowEditor.what === "loop"
+                        text: "+ pass"
+                        enabled: flowEditor.chosen !== null && flowEditor.chosen.passes < 5
+                        onClicked: root.feEdit({ op: "passes", at: root.feSel, n: flowEditor.chosen.passes + 1 })
+                    }
+                    FeButton {
+                        visible: flowEditor.isBox
+                        text: "Take out of the box"
+                        onClicked: root.feEdit({ op: "unwrap", at: root.feSel })
+                    }
+
+                    // A lane's words.
+                    FeField {
+                        id: feWords
+                        visible: flowEditor.what === "lane" && !flowEditor.chosen.other
+                        width: root.ui(180)
+                        placeholderText: "words, with commas"
+                        text: flowEditor.what === "lane" ? flowEditor.chosen.label : ""
+                        onAccepted: root.feEdit({ op: "lane", at: root.feSel, words: feWords.text })
+                    }
+                    FeButton {
+                        visible: feWords.visible
+                        text: "Set the words"
+                        onClicked: root.feEdit({ op: "lane", at: root.feSel, words: feWords.text })
+                    }
+
+                    FeButton {
+                        visible: flowEditor.chosen !== null && flowEditor.what !== "in"
+                                 && flowEditor.what !== "out"
+                                 && !(flowEditor.what === "lane" && flowEditor.chosen.other)
+                        text: "Remove"
+                        onClicked: root.feEdit(flowEditor.what === "handoff"
+                                               ? { op: "handoff", flow: "" }
+                                               : { op: "remove", at: root.feSel })
+                    }
+                }
+
+                // The same line `vibe flow add` takes. Enter redraws from it.
+                FeField {
+                    id: feLine
+                    width: parent.width
+                    text: root.fe.line || ""
+                    font.family: "monospace"
+                    onAccepted: root.flowSend({ op: "line", line: root.fe.line || "", text: feLine.text })
+                }
+
+                Row {
+                    visible: flowEditor.roomy
+                    spacing: root.ui(6)
+                    Text {
+                        height: root.ui(28)
+                        verticalAlignment: Text.AlignVCenter
+                        text: "Budget $"
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                    FeField {
+                        id: feBudget
+                        width: root.ui(70)
+                        placeholderText: "per job"
+                        text: root.fe.budget || ""
+                    }
+                    Text {
+                        height: root.ui(28)
+                        verticalAlignment: Text.AlignVCenter
+                        text: "  branches at once wait"
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                    FeField {
+                        id: feWait
+                        width: root.ui(50)
+                        text: root.fe.wait || "10"
+                    }
+                    Text {
+                        height: root.ui(28)
+                        verticalAlignment: Text.AlignVCenter
+                        text: "min"
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    visible: root.feMsg !== ""
+                    wrapMode: Text.Wrap
+                    text: root.feMsg
+                    color: root.feBad ? root.cBad : root.cAccent
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(12)
+                }
+            }
+
+            // The crew, for who does a step, or the next one, or a branch.
+            SynMenu {
+                id: feWho
+                property string purpose: ""
+                y: parent ? parent.height : 0
+                Instantiator {
+                    model: root.feMembers
+                    delegate: SynMenuItem {
+                        required property var modelData
+                        text: modelData.name + (modelData.role ? " — " + modelData.role : "")
+                        onTriggered: {
+                            var p = feWho.purpose, who = modelData.name
+                            if (p === "end") root.feEdit({ op: "add", at: "0", who: who })
+                            else if (p === "set") root.feEdit({ op: "set", at: root.feSel, who: who })
+                            else if (p === "branch") root.feEdit({ op: "branch", at: root.feSel, who: who })
+                            else root.feEdit({ op: "add", at: root.feSel, who: who, where: p })
+                        }
+                    }
+                    onObjectAdded: (i, o) => feWho.insertItem(i, o)
+                    onObjectRemoved: (i, o) => feWho.removeItem(o)
                 }
             }
         }

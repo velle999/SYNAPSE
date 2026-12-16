@@ -390,6 +390,9 @@ class Server:
             from vibe.llm import VibeModel
             self.model = VibeModel(verbose=False)
             self.model.confirm_tool = self._confirm
+            # A workflow run tells the window where it is, step by step, for
+            # the diagram in the chat (vibe/flows.py, "watching a run").
+            self.model.flow_watch = self._flow_watch
             self.model.mode = self.mode
             if self.headless:
                 self.model.declined_by = ("this was a spoken request, and "
@@ -806,8 +809,82 @@ class Server:
             what, _, ident = rest.strip().partition(" ")
             self.check(what.strip(), ident)
             return True
+        if verb == "flow":
+            self.flow_edit(dec(rest))
+            return True
         self.wire.rec("A", f"unknown command: {verb}")
         return True
+
+    # ── workflows, drawn ────────────────────────────────────────────────────
+    def _flow_watch(self, ev: dict) -> None:
+        """A workflow run's progress, as a W record. Called from branch
+        threads too — Wire.rec holds the lock."""
+        self.wire.rec("W", json.dumps(ev, ensure_ascii=False))
+
+    def flow_edit(self, text: str) -> None:
+        """The workflow editor's requests: one JSON object in, one F record
+        out. The editor holds the line; every change comes here, is made by
+        vibe/flow_view.py and checked as `vibe flow add` would check it, and
+        goes back as the new line and its picture.
+
+          {"op": "list"}                          the flows, the crew, presets
+          {"op": "open", "name"}                  one flow, to edit
+          {"op": "new", "preset"?}                a new one
+          {"op": "save", "name", "line", "description", "budget", "wait"}
+          {"op": add|set|wrap|unwrap|branch|lane|passes|move|remove|handoff|line,
+           "line", …}                             one change (flow_view.edit)
+        """
+        from vibe import flow_view, flows
+        try:
+            req = json.loads(text)
+            if not isinstance(req, dict):
+                raise ValueError
+        except ValueError:
+            self.wire.rec("F", json.dumps({"for": "?", "error": "not a request"}))
+            return
+        op = str(req.get("op") or "")
+        members = flow_view._members()
+        out: dict = {"for": op}
+
+        def lists():
+            out["members"] = [{"name": n, **v} for n, v in sorted(members.items())]
+            out["flows"] = [{"name": f["name"], "steps": f["steps"],
+                             "description": f["description"]} for f in flows.all_flows()]
+            out["presets"] = [{"name": n, **v} for n, v in flows.PRESETS.items()]
+
+        def view(name, line, f=None):
+            tree = flows.parse(line)
+            out.update({"name": name, "line": flows.render(tree),
+                        "layout": flow_view.layout(tree, members), "error": "",
+                        "description": (f or {}).get("description", ""),
+                        "budget": "" if not f or f.get("budget") is None else str(f["budget"]),
+                        "wait": str((f or {}).get("wait") or flows.WAIT_DEFAULT)})
+        try:
+            if op == "list":
+                lists()
+            elif op == "open":
+                f = flows.load(str(req.get("name") or ""))
+                if f is None:
+                    raise flows.FlowError(f"there is no flow called {req.get('name')!r}")
+                lists()
+                view(f["name"], f["steps"], f)
+            elif op == "new":
+                pre = flows.PRESETS.get(str(req.get("preset") or ""))
+                lists()
+                view("", pre["steps"] if pre else flows.ASSISTANT,
+                     {"description": pre["description"]} if pre else None)
+            elif op == "save":
+                f = flows.save({"name": req.get("name"), "steps": req.get("line"),
+                                "description": req.get("description"),
+                                "budget": req.get("budget"), "wait": req.get("wait")})
+                lists()
+                view(f["name"], f["steps"], f)
+                out["saved"] = f["name"]
+            else:
+                out.update(flow_view.edit(str(req.get("line") or ""), req, members))
+        except flows.FlowError as e:
+            out["error"] = str(e)
+        self.wire.rec("F", json.dumps(out, ensure_ascii=False))
 
     def _run_direct(self, hit):
         """Carry out a desktop request the words plainly named. No model.

@@ -384,7 +384,9 @@ d.poll_timeout = 1
 dthread = threading.Thread(target=d.run, daemon=True)
 dthread.start()
 end = time.monotonic() + 10
-while channel.ping() is None and time.monotonic() < end:
+# It answers on its socket before it has asked the bot API who it is (a ping
+# then says bot ""), so wait for the name, not for the first answer.
+while not (channel.ping() or {}).get("bot") and time.monotonic() < end:
     time.sleep(0.05)
 p = channel.ping()
 check("it listens, and says as whom", p is not None and p.get("bot") == "test_vibe_bot", p)

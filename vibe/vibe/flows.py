@@ -42,6 +42,13 @@ A hand-off starts the other flow as a separate run with its own budget, only
 when this one finished cleanly; a chain is at most MAX_HANDOFFS long and never
 comes back to a flow already in it.
 
+WATCHING A RUN. A model with a `flow_watch` callable (the window's) is told
+as the run goes: {"ev": "start", layout…}, then "step" with the step's path
+and working / done / failed / stopped, "lane", "turn", "pass", "approved",
+"parts", "left", and "end". The path is the id flow_view.layout gives the
+same box. ⚠ It is called from branch threads too, and must not raise into
+the run: a picture that cannot be drawn is no reason to stop the work.
+
 SynapseOS Project
 SPDX-License-Identifier: GPL-2.0-or-later
 """
@@ -627,6 +634,17 @@ class _Ctx:
     turn_cap: float | None = None
     declined: list = field(default_factory=list)
     stop: threading.Event = field(default_factory=threading.Event)
+    watch: object = None
+
+
+def _w(ctx: _Ctx, ev: str, **kw) -> None:
+    """Tell the watcher, if there is one. Never raises into the run."""
+    if ctx.watch is None:
+        return
+    try:
+        ctx.watch({"ev": ev, "run": ctx.conductor.job, "flow": ctx.flow, **kw})
+    except Exception:                               # noqa: BLE001
+        pass
 
 
 def _start(name: str, args: dict) -> str:
@@ -664,14 +682,17 @@ def _over(ctx: _Ctx) -> str:
     return why
 
 
-def _step(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, note: str = ""):
+def _step(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, note: str = "",
+          path: str = ""):
     from vibe import crew, jobs
     who = st["who"]
     if ctx.stop.is_set():
+        _w(ctx, "step", at=path, who=who, state="stopped")
         return Out("", "stopped", "left out: the branch ran past its wait", who)
     why = _over(ctx)
     if why:
         jobs.event(ctx.conductor.job, "stopped", f"before {who}: {why}")
+        _w(ctx, "step", at=path, who=who, state="stopped", why=why)
         return Out("", "stopped", f"stopped before {who}: {why}", who)
     if who == ASSISTANT:
         m = {"name": ASSISTANT, "role": "the desktop assistant, doing one step of the "
@@ -679,16 +700,21 @@ def _step(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, note: str = ""):
     else:
         m = crew.load(who)
         if m is None:
+            _w(ctx, "step", at=path, who=who, state="failed")
             return Out("", "failed", f"nobody on the crew is called {who} any more", who)
     task = _brief(ctx, inp, frm, how, note)
     jobs.event(ctx.conductor.job, "step", who)
     yield _start(f"{ctx.flow} › {who}", {"step": who})
+    _w(ctx, "step", at=path, who=who, state="working")
     r = yield from crew.run_member(ctx.conductor, m, task)
     if r["declined"]:
         ctx.declined.extend(f"{who}: {d}" for d in r["declined"])
     if r["status"] == "done":
+        _w(ctx, "step", at=path, who=who, state="done", chars=len(r["text"]))
         yield _end(f"{who} handed on {len(r['text']):,} characters")
         return Out(r["text"], by=who)
+    _w(ctx, "step", at=path, who=who,
+       state="stopped" if r["status"] == "stopped" else "failed")
     yield _end(f"Error: {who} {r['status']}: {r['error']}")
     return Out(r["text"], r["status"], f"{who} {r['status']}: {r['error']}", who)
 
@@ -715,7 +741,7 @@ def _stage(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
     from vibe import jobs
     k = st["kind"]
     if k == "step":
-        return (yield from _step(st, inp, frm, how, ctx))
+        return (yield from _step(st, inp, frm, how, ctx, path=path))
     if k == "seq":
         return (yield from _seq(st, inp, frm, how, ctx, path))
     if k == "route":
@@ -723,6 +749,7 @@ def _stage(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
         ln = st["lanes"][i]
         key = ln.get("lane") or ", ".join(ln["words"])
         jobs.event(ctx.conductor.job, "route", f"{key} → {render(ln['then'])}")
+        _w(ctx, "lane", at=path, lane=i, to=f"{path}.{i}")
         return (yield from _seq(ln["then"], inp, frm, how, ctx, f"{path}.{i}"))
     if k == "loop":
         return (yield from _loop(st, inp, frm, how, ctx, path))
@@ -738,6 +765,7 @@ def _loop(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
     if len(body) == 1:
         cur, by, h = inp, frm, how
         for p in range(passes):
+            _w(ctx, "pass", at=path, n=p + 1, of=passes)
             out = yield from _stage(body[0], cur, by, h, ctx, f"{path}.0")
             if out.status != "done":
                 return out if p == 0 else Out(cur, out.status, out.why, by)
@@ -754,17 +782,20 @@ def _loop(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
     cur, by, h = inp, frm, how
     draft = None
     for p in range(passes):
+        _w(ctx, "pass", at=path, n=p + 1, of=passes)
         d = yield from _seq(draft_seq, cur, by, h, ctx, path)
         if d.status != "done":
             if draft is None:
                 return d
             return Out(draft.text, d.status, d.why, draft.by)
         draft = d
-        r = yield from _step(critic, d.text, d.by, "handed", ctx, note)
+        r = yield from _step(critic, d.text, d.by, "handed", ctx, note,
+                             path=f"{path}.{len(body) - 1}")
         if r.status != "done":
             return Out(d.text, r.status, r.why, d.by)
         if approved(r.text):
             jobs.event(ctx.conductor.job, "loop", f"approved on pass {p + 1}")
+            _w(ctx, "approved", at=path, n=p + 1)
             return Out(d.text, by=d.by)
         if p + 1 < passes:
             cur = (f"— your last version —\n{d.text}\n— {critic['who']} said —\n"
@@ -822,6 +853,7 @@ def _split(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
     if k == "turns":
         i = _next_turn(ctx.flow, path, n)
         jobs.event(ctx.conductor.job, "turns", f"branch {i + 1} of {n}: {render(branches[i])}")
+        _w(ctx, "turn", at=path, branch=i, to=f"{path}.{i}")
         return (yield from _seq(branches[i], inp, frm, how, ctx, f"{path}.{i}"))
 
     if k == "each":
@@ -830,13 +862,16 @@ def _split(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
     else:
         parts = numbered(inp) if how != "job" else []
         if len(parts) < 2:
+            _w(ctx, "plan", at=path, state="working")
             plan = yield from _plan(inp, n, ctx)
+            _w(ctx, "plan", at=path, state="done" if plan.status == "done" else "failed")
             if plan.status != "done":
                 return plan
             parts = numbered(plan.text)
         if len(parts) < 2:
             parts = [inp]
         jobs.event(ctx.conductor.job, "parts", f"{len(parts)} parts to {n} branches")
+        _w(ctx, "parts", at=path, n=len(parts), branches=min(n, len(parts)))
         groups: list[list[tuple[int, str]]] = [[] for _ in branches]
         for j, part in enumerate(parts):
             groups[j % n].append((j + 1, part))
@@ -880,6 +915,7 @@ def _split(st: dict, inp: str, frm: str, how: str, ctx: _Ctx, path: str):
             if left:
                 stop.set()
         for i in left:
+            _w(ctx, "left", at=f"{path}.{i}")
             results[i] = Out("", "stopped", f"left out: still working after {ctx.wait} min")
             jobs.event(ctx.conductor.job, "partial",
                        f"{heads[i]} was still working after {ctx.wait} min")
@@ -952,7 +988,15 @@ def conduct(model, name: str, task: str, *, mode: str, job: str = "",
                     mode=mode, parent=turn_job, origin=origin, flow=name)
     cap = budget if budget is not None else f["budget"]
     ctx = _Ctx(flow=name, task=task, conductor=Conductor(model, job, cap, mode),
-               wait=f["wait"], turn_job=turn_job, turn_cap=turn_cap)
+               wait=f["wait"], turn_job=turn_job, turn_cap=turn_cap,
+               watch=getattr(model, "flow_watch", None))
+    if ctx.watch is not None:
+        from vibe import flow_view
+        try:
+            lay = flow_view.layout(f["tree"])
+        except Exception:                       # noqa: BLE001
+            lay = None
+        _w(ctx, "start", line=f["steps"], layout=lay, chain=list(chain))
     out = Out("", "failed", "it did not start")
     try:
         why = _over(ctx)
@@ -963,12 +1007,15 @@ def conduct(model, name: str, task: str, *, mode: str, job: str = "",
     except GeneratorExit:
         ctx.stop.set()
         jobs.finish(job, "stopped", error="the turn was stopped")
+        _w(ctx, "end", status="stopped", why="the turn was stopped")
         raise
     except Exception as e:                      # noqa: BLE001
         out = Out("", "failed", f"{type(e).__name__}: {e}")
     if out.partial:
         jobs.event(job, "partial", "a branch was left out")
     jobs.finish(job, out.status, result=out.text, error=out.why)
+    _w(ctx, "end", status=out.status, why=out.why, partial=out.partial,
+       handoff=handoff_of(f["tree"]) if out.status == "done" else "")
     out.by = out.by or name
     if ctx.declined:
         out.why = (out.why + "; " if out.why else "") + \

@@ -425,7 +425,36 @@ each step, and a run that reaches it stops and gives back what had finished.
 In Agent and Plan mode the assistant can run a workflow with its `run_flow`
 tool. In the chat app, `@name task` runs a workflow when no crew member has
 that name. In the chat window, **☰ ▸ Workflows** lists them, and `/flow run
-<name> <task>` runs one in the conversation, its steps showing as they happen.
+<name> <task>` runs one in the conversation.
+
+**You can watch a workflow run, and draw one.** In the chat window, a workflow
+run shows as a diagram of its steps. The step that is working glows, with the
+work moving along the arrow into it. A finished step is ticked, and a failed
+one is marked in red. A route shows the lane it took, with the others dimmed.
+A loop shows which pass it is on, and the pass it was approved on. Branches
+that run at once work side by side. A hand-off starts a new diagram for the
+next workflow.
+
+**☰ ▸ Workflows ▸ Edit workflows…** opens the editor. Open a workflow, or
+start a new one blank or from a preset. Click a step or a box to choose it,
+then use the buttons under the diagram:
+
+| Chosen | What you can do |
+|---|---|
+| a step | change who does it, add a step after or before it, move it left or right, put it in a box, remove it |
+| a box | add a branch or a lane, change a loop's passes, take its steps out of the box, remove it |
+| a route's lane | change its words |
+| nothing | add a step at the end, or hand the answer on to another workflow |
+
+The boxes are **copy to each**, **split the job**, **take turns**, **sort by
+its words** and **draft and review**: `each`, `parts`, `turns`, `route` and
+`loop`. The line under the diagram is the same line `vibe flow add` takes; edit
+it and press Enter to redraw. A change that `vibe flow` would refuse is refused
+here, with the same reason. **Save** keeps the workflow, with its
+description, budget and wait; **Run…** puts `/flow run <name>` in the input,
+ready for a task. Each step shows the member's role and level, and a name
+nobody on the crew has is marked in red. On a small window the description and
+budget are hidden to leave room for the diagram; **Full size** brings them back.
 
 **You rate the work, and the crew levels up.**
 

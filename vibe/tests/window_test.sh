@@ -195,5 +195,84 @@ else
     check "the header still fits at 1200 wide" "yes" "no (x=$left)"
 fi
 
+# ── workflows: a run watched in the chat, and the editor ────────────────────
+#
+# The records are the engine's own: the layout comes from vibe/flow_view.py,
+# so a box the window cannot place is a box the engine sent.
+python3 - "$HERE" > "$T/flowdata.js" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from vibe import flows, flow_view as fv
+crew = {"researcher": {"role": "finds things out", "level": 3},
+        "coder": {"role": "writes code", "level": 2}, "writer": {"role": "writes", "level": 1},
+        "reviewer": {"role": "checks", "level": 1}, "assistant": {"role": "the assistant", "level": 1}}
+line = 'researcher > route(code: coder, "invoice, receipt": writer, else: assistant) > loop(writer > reviewer, 3)'
+lay = fv.layout(flows.parse(line), crew)
+reply = {"for": "open", "name": "notes", "line": line, "layout": lay, "description": "d",
+         "budget": "", "wait": "10", "error": "",
+         "members": [{"name": n, **v} for n, v in crew.items()], "flows": [], "presets": []}
+evs = [{"ev": "start", "run": "j1", "flow": "notes", "line": line, "layout": lay},
+       {"ev": "step", "run": "j1", "at": "0.0", "who": "researcher", "state": "done"},
+       {"ev": "lane", "run": "j1", "at": "0.1", "lane": 0, "to": "0.1.0"},
+       {"ev": "step", "run": "j1", "at": "0.1.0.0", "who": "coder", "state": "done"},
+       {"ev": "pass", "run": "j1", "at": "0.2", "n": 2, "of": 3},
+       {"ev": "step", "run": "j1", "at": "0.2.0", "who": "writer", "state": "working"},
+       {"ev": "start", "run": "j2", "flow": "short", "line": "researcher",
+        "layout": fv.layout(flows.parse("researcher"), crew)},
+       {"ev": "step", "run": "j2", "at": "0.0", "who": "researcher", "state": "done"},
+       {"ev": "end", "run": "j2", "status": "done", "why": "", "partial": False, "handoff": ""}]
+print("var REPLY = %s; var EVS = %s;" % (json.dumps(reply), json.dumps(evs)))
+PY
+
+flowprobe() {  # flowprobe <width> <height>
+    python3 - "$QML" "$T/flowdata.js" "$1" "$2" > "$T/flowprobe.qml" <<'PY'
+import sys
+src, data, w, h = open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3], sys.argv[4]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function probeData() { %s return [REPLY, EVS] }
+    Timer { running: true; interval: 1200; onTriggered: {
+        var d = root.probeData()
+        root.onFlowReply(d[0]); root.editorOn = true; root.feSel = "0.2"
+        for (var i = 0; i < d[1].length; i++) root.onWatch(d[1][i])
+        probe2.start() } }
+    Timer { id: probe2; interval: 800; onTriggered: {
+        var r1 = root.flowRuns["j1"], r2 = root.flowRuns["j2"], skipped = 0
+        for (var k in r1.states) if (r1.states[k] === "skipped") skipped++
+        console.log("FLOWROWS=" + log.count)
+        console.log("RUN2=" + r2.status + "," + r2.states["out"])
+        console.log("SKIPPED=" + skipped + "," + r1.states["0.1.0"] + "," + r1.notes["0.2"].replace(/ /g, "_"))
+        console.log("CLOSE=" + Math.round(feClose.x + feClose.width) + "/" + Math.round(flowEditor.width))
+        console.log("CHOSEN=" + flowEditor.what + "," + feView.selected)
+        Qt.quit() } }
+""" % (w, h, data) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/flowprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    fl=$(flowprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$fl")
+    check "a watched run and the editor load with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$fl" | head -5
+    check "two runs are two rows in the chat at $w wide" "2" "$(field FLOWROWS "$fl")"
+    close=$(field CLOSE "$fl")
+    if [ -n "$close" ] && [ "${close%/*}" -le "${close#*/}" ] 2>/dev/null; then
+        check "the editor's Close is inside the window at $w wide" "yes" "yes"
+    else
+        check "the editor's Close is inside the window at $w wide" "yes" "no ($close)"
+    fi
+done
+check "a finished run says so, and its answer is out" "done,done" "$(field RUN2 "$fl")"
+# The lane taken is lit; the two not taken, and their steps, are dimmed.
+check "a route's lanes not taken are dimmed, the one taken lit, the loop's pass noted" \
+      "4,done,pass_2_of_3" "$(field SKIPPED "$fl")"
+check "a box chosen in the editor is the box its toolbar acts on" "loop,0.2" "$(field CHOSEN "$fl")"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

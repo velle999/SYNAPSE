@@ -23,7 +23,13 @@
      or to a member; the run is the turn's child job.
  14. vibe run --flow, a routine with a flow, the chat app's @flow and /flows.
  15. The CLI, as separate processes; the window's /flow and /flow run.
- 16. jobs.db from vibe 47 gains `flow`.
+ 16. Watching a run, and the editor: every path a run of every shape reports
+     is a box in the picture it was sent; branches at once show working
+     together; a lane taken, a turn, each pass, a plan, a branch left out, a
+     hand-off; a watcher that fails stops nothing; no box on another; the
+     window's W records; every editor change through the engine, and its
+     refusals in flows' own words; save.
+ 17. jobs.db from vibe 47 gains `flow`.
 
 Scratch everything, as crew_test.py does.
 
@@ -795,7 +801,299 @@ check("/flow on its own lists them", any(r[0] == "X" and "researcher > writer" i
                                          for r in recs if len(r) > 2), recs)
 
 # ─────────────────────────────────────────────────────────────────────────────
-print("16. jobs.db from vibe 47")
+print("16. watching a run, and the editor")
+from vibe import flow_view  # noqa: E402
+
+
+def watched(name, task, model=None):
+    """conduct() with a watcher: (Out, events)."""
+    evs = []
+    m = model or overseer()
+    m.flow_watch = evs.append
+    out, _, _ = run(name, task, model=m)
+    return out, evs
+
+
+def node_of(lay, nid):
+    return next((n for n in lay["nodes"] if n["id"] == nid), None)
+
+
+def paths_ok(evs):
+    """Every path a run reported is a box (or a frame) of the picture it was
+    sent at the start: the property the window's drawing rests on."""
+    lays, bad = {}, []
+    for e in evs:
+        if e["ev"] == "start":
+            lays[e["run"]] = e["layout"]
+            continue
+        lay = lays.get(e["run"])
+        if lay is None:
+            bad.append(("no start", e))
+            continue
+        ids = {n["id"] for n in lay["nodes"]} | {f["id"] for f in lay["frames"]}
+        if "at" in e and e["at"] not in ids:
+            bad.append(("at", e))
+        # `to` is a lane's label, or a branch: the boxes under it.
+        if "to" in e and e["to"] not in ids and not any(i.startswith(e["to"] + ".") for i in ids):
+            bad.append(("to", e))
+        if e["ev"] == "step" and e.get("who"):
+            n = node_of(lay, e["at"])
+            if n is None or n["kind"] != "step" or n["who"] != e["who"]:
+                bad.append(("who", e))
+    return bad
+
+
+def steps_of(evs, state=None):
+    return [(e["at"], e.get("who")) for e in evs
+            if e["ev"] == "step" and (state is None or e["state"] == state)]
+
+
+shapes = {
+    "w-line": "researcher > writer > reviewer",
+    "w-route": "route(code: coder, \"invoice, receipt\": writer, else: researcher) > reviewer",
+    "w-each": "each(researcher | coder > reviewer) > writer",
+    "w-parts": "researcher > parts(coder | coder2) > reviewer",
+    "w-plan": "parts(coder | coder2)",
+    "w-turns": "turns(researcher | writer > reviewer)",
+    "w-loop": "loop(writer > reviewer, 3)",
+    "w-solo": "loop(writer, 2)",
+    "w-deep": "loop(each(researcher | coder), 2) > route(code: coder, else: writer)",
+    "w-hand": "researcher > @w-line",
+}
+for n, line in shapes.items():
+    flows.save({"name": n, "steps": line})
+
+for n in shapes:
+    reset()
+    script["researcher"] = ["1. the first half\n2. the second half"]
+    script["reviewer"] = ["change the ending", "APPROVED"]
+    script["planner"] = ["1. one part\n2. another part"]
+    out, evs = watched(n, "fix the bug in the code")
+    bad = paths_ok(evs)
+    check(f"{n}: every path the run reported is a box in its picture",
+          not bad and out.status == "done", bad or out)
+    check(f"{n}: it starts with the picture and ends with how it went",
+          evs and evs[0]["ev"] == "start" and evs[0]["layout"]["nodes"]
+          and evs[-1]["ev"] == "end" and evs[-1]["status"] == "done", [e["ev"] for e in evs])
+    worked = steps_of(evs, "working")
+    done = steps_of(evs, "done")
+    check(f"{n}: each step is working before it is done, and every one finishes",
+          sorted(worked) == sorted(done)
+          and all(evs.index(next(e for e in evs if e["ev"] == "step" and e["state"] == "working"
+                                 and (e["at"], e["who"]) == w)) <
+                  evs.index(next(e for e in evs if e["ev"] == "step" and e["state"] == "done"
+                                 and (e["at"], e["who"]) == w)) for w in set(worked)),
+          (worked, done))
+
+reset()
+out, evs = watched("w-route", "please fix the bug in this code")
+lane = next(e for e in evs if e["ev"] == "lane")
+check("route: the lane it took, by the id of its label", lane["to"] == "0.0.0"
+      and node_of(evs[0]["layout"], "0.0.0")["kind"] == "lane"
+      and ("0.0.0.0", "coder") in steps_of(evs, "done")
+      and not any(a.startswith(("0.0.1.", "0.0.2.")) for a, _ in steps_of(evs)), evs)
+reset()
+script["reviewer"] = ["change the ending", "APPROVED"]
+out, evs = watched("w-loop", "write it")
+check("loop: each pass, and the pass it was approved on",
+      [(e["n"], e["of"]) for e in evs if e["ev"] == "pass"] == [(1, 3), (2, 3)]
+      and [e["n"] for e in evs if e["ev"] == "approved"] == [2]
+      and steps_of(evs, "working") == [("0.0.0", "writer"), ("0.0.1", "reviewer")] * 2, evs)
+reset()
+script["planner"] = ["1. one part\n2. another part"]
+out, evs = watched("w-plan", "two things")
+check("parts with nothing numbered: the planner, then the parts",
+      [e.get("state") for e in evs if e["ev"] == "plan"] == ["working", "done"]
+      and any(e["ev"] == "parts" and e["n"] == 2 and e["branches"] == 2 for e in evs), evs)
+reset()
+_, e1 = watched("w-turns", "one")
+_, e2 = watched("w-turns", "two")
+t1 = next(e for e in e1 if e["ev"] == "turn")
+t2 = next(e for e in e2 if e["ev"] == "turn")
+check("turns: whose turn it is, a different branch the next run",
+      t1["to"] != t2["to"] and {t1["to"], t2["to"]} == {"0.0.0", "0.0.1"}, (t1, t2))
+reset()
+out, evs = watched("w-hand", "pass it on")
+starts_ = [e for e in evs if e["ev"] == "start"]
+check("a hand-off: the next flow starts as a run of its own, with its own picture",
+      [s["flow"] for s in starts_] == ["w-hand", "w-line"] and starts_[1]["chain"] == ["w-hand"]
+      and starts_[0]["run"] != starts_[1]["run"]
+      and next(e for e in evs if e["ev"] == "end" and e["run"] == starts_[0]["run"])["handoff"]
+      == "w-line" and not paths_ok(evs), [(e["ev"], e.get("flow")) for e in evs])
+
+# ⛔ The reason this is not read off the TOOL_START records: branches at once
+# hold theirs back until a whole step is done, so the picture would show both
+# finished and never either working.
+reset()
+script["researcher"] = [(1.0, "found A")]
+script["reviewer"] = [(1.0, "found B")]
+flows.save({"name": "w-both", "steps": "each(researcher | reviewer) > writer"})
+out, evs = watched("w-both", "look")
+first_done = next(i for i, e in enumerate(evs) if e["ev"] == "step" and e["state"] == "done")
+working_before = {e["at"] for e in evs[:first_done] if e["ev"] == "step" and e["state"] == "working"}
+check("branches at once are each shown working while the other is",
+      working_before == {"0.0.0.0", "0.0.1.0"} and active["max"] >= 2, (working_before, evs))
+flows.save({"name": "w-slow", "steps": "each(researcher | reviewer)", "wait": 1})
+flows._MINUTE = 1.0
+reset()
+script["reviewer"] = [(4, "too late")]
+out, evs = watched("w-slow", "look")
+check("a branch past the wait is shown left out",
+      any(e["ev"] == "left" and e["at"] == "0.0.1" for e in evs) and evs[-1]["partial"], evs)
+flows._MINUTE = 60
+time.sleep(3.5)
+
+
+def broken_watch(ev):
+    raise RuntimeError("the window went away")
+
+
+reset()
+m = overseer()
+m.flow_watch = broken_watch
+out, _, _ = run("w-line", "keep going", model=m)
+check("a watcher that fails does not stop the run",
+      out.status == "done" and out.text == "reviewer(writer(researcher(keep going)))", out)
+
+# The picture itself.
+def overlap(a, b):
+    return not (a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"]
+                or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"])
+
+
+for n, line in shapes.items():
+    lay = flow_view.layout(flows.parse(line), {})
+    ns = lay["nodes"]
+    clash = [(a["id"], b["id"]) for i, a in enumerate(ns) for b in ns[i + 1:] if overlap(a, b)]
+    out_of = [x["id"] for x in ns + lay["frames"]
+              if x["x"] < 0 or x["y"] < 0 or x["x"] + x["w"] > lay["w"] or x["y"] + x["h"] > lay["h"]]
+    ids = {x["id"] for x in ns}
+    loose = [e for e in lay["edges"] if e["from"] not in ids or e["to"] not in ids]
+    outside = [(f["id"], x["id"]) for f in lay["frames"] for x in ns
+               if x["id"].startswith(f["id"] + ".")
+               and not (f["x"] <= x["x"] and x["x"] + x["w"] <= f["x"] + f["w"]
+                        and f["y"] <= x["y"] and x["y"] + x["h"] <= f["y"] + f["h"])]
+    check(f"{n}: no box on another, all inside the picture and their frames, every arrow joined",
+          not clash and not out_of and not loose and not outside, (clash, out_of, loose, outside))
+lay = flow_view.layout(flows.parse("researcher > ghost"))
+check("a name nobody on the crew has is marked, with the others' roles and levels",
+      node_of(lay, "0.1")["missing"] and not node_of(lay, "0.0")["missing"]
+      and node_of(lay, "0.0")["role"] and node_of(lay, "0.0")["level"] >= 1, lay["nodes"])
+
+# The window: W records as the run goes, and the editor's requests.
+wire_out = io.StringIO()
+eng = serve.Server(serve.Wire(wire_out))
+eng.mode = modes.AGENT
+reset()
+eng._run_turn("/flow run w-line what is here?")
+recs = [ln.split("\t") for ln in wire_out.getvalue().splitlines()]
+ws = [json.loads(serve.dec(r[1])) for r in recs if r[0] == "W"]
+check("in the window a run sends W records: its picture, its steps, how it went",
+      ws and ws[0]["ev"] == "start" and ws[-1]["ev"] == "end" and not paths_ok(ws)
+      and steps_of(ws, "done") == [("0.0", "researcher"), ("0.1", "writer"), ("0.2", "reviewer")]
+      and recs[-1][0] == "E", [r[0] for r in recs])
+
+
+def ed(req):
+    wire_out.seek(0)
+    wire_out.truncate()
+    eng.command("flow " + urllib.parse.quote(json.dumps(req)))
+    recs_ = [ln.split("\t") for ln in wire_out.getvalue().splitlines()]
+    fs = [json.loads(serve.dec(r[1])) for r in recs_ if r[0] == "F"]
+    return fs[-1] if fs else {}
+
+
+import urllib.parse  # noqa: E402
+r = ed({"op": "list"})
+check("the editor's list: the crew with the assistant, the flows, the presets",
+      {"researcher", "writer", "assistant"} <= {m["name"] for m in r["members"]}
+      and "w-line" in {f["name"] for f in r["flows"]}
+      and "draft-and-review" in {p["name"] for p in r["presets"]}, r)
+r = ed({"op": "open", "name": "w-loop"})
+check("open: the line, its picture, its settings",
+      r["line"] == "loop(writer > reviewer, 3)" and r["layout"]["frames"][0]["kind"] == "loop"
+      and r["wait"] == "10" and not r["error"], r)
+r = ed({"op": "new", "preset": "second-opinion"})
+check("new from a preset", r["line"] == "each(researcher | reviewer) > writer" and r["name"] == "", r)
+L = "researcher > writer"
+steps = [
+    ({"op": "add", "at": "0.0", "who": "coder"}, "researcher > coder > writer", "0.1"),
+    ({"op": "wrap", "at": "0.1", "how": "each"}, "researcher > each(coder | coder) > writer", "0.1"),
+    ({"op": "set", "at": "0.1.1.0", "who": "coder2"}, "researcher > each(coder | coder2) > writer", "0.1.1.0"),
+    ({"op": "branch", "at": "0.1", "who": "reviewer"},
+     "researcher > each(coder | coder2 | reviewer) > writer", "0.1.2.0"),
+    ({"op": "remove", "at": "0.1.0"}, "researcher > each(coder2 | reviewer) > writer", ""),
+    ({"op": "remove", "at": "0.1.0.0"}, "researcher > reviewer > writer", ""),
+    ({"op": "move", "at": "0.1", "by": 1}, "researcher > writer > reviewer", "0.2"),
+    ({"op": "wrap", "at": "0.1", "how": "loop"}, "researcher > loop(writer, 3) > reviewer", "0.1"),
+    ({"op": "add", "at": "0.1.0", "who": "reviewer"},
+     "researcher > loop(writer > reviewer, 3) > reviewer", "0.1.1"),
+    ({"op": "passes", "at": "0.1", "n": 2}, "researcher > loop(writer > reviewer, 2) > reviewer", "0.1"),
+    ({"op": "unwrap", "at": "0.1"}, "researcher > writer > reviewer > reviewer", "0.1"),
+    ({"op": "wrap", "at": "0.0", "how": "route"},
+     "route(code: researcher, else: researcher) > writer > reviewer > reviewer", "0.0"),
+    ({"op": "branch", "at": "0.0", "who": "coder"},
+     "route(code: researcher, research: coder, else: researcher) > writer > reviewer > reviewer", "0.0.1"),
+    ({"op": "lane", "at": "0.0.1", "words": "invoice, receipt"},
+     'route(code: researcher, "invoice, receipt": coder, else: researcher) > writer > reviewer > reviewer',
+     "0.0.1"),
+    ({"op": "handoff", "flow": "w-line"},
+     'route(code: researcher, "invoice, receipt": coder, else: researcher) > writer > reviewer > reviewer'
+     " > @w-line", "0.4"),
+    ({"op": "handoff", "flow": ""},
+     'route(code: researcher, "invoice, receipt": coder, else: researcher) > writer > reviewer > reviewer',
+     ""),
+    ({"op": "remove", "at": "0.0.0"},
+     'route("invoice, receipt": coder, else: researcher) > writer > reviewer > reviewer', ""),
+    ({"op": "remove", "at": "0.0.0"}, "researcher > writer > reviewer > reviewer", ""),
+]
+ok, got = True, []
+for op, want, sel in steps:
+    r = ed({**op, "line": L})
+    got.append((op["op"], r.get("line"), r.get("select"), r.get("error")))
+    if r.get("line") != want or r.get("select") != sel or r.get("error"):
+        ok = False
+        break
+    L = r["line"]
+check("every change the editor makes, through the engine, in the window's own words",
+      ok, got[-1] if got else got)
+refusals = [
+    ({"op": "passes", "at": "0", "n": 9, "line": "loop(writer, 3)"}, "choose a step"),
+    ({"op": "passes", "at": "0.0", "n": 9, "line": "loop(writer, 3)"}, "1 to 5"),
+    ({"op": "remove", "at": "0.0", "line": "writer"}, "at least one step"),
+    ({"op": "remove", "at": "0.0.1", "line": "route(code: a, else: b)"}, "keeps its else"),
+    ({"op": "lane", "at": "0.0.0", "words": "else", "line": "route(code: a, else: b)"}, "else is the lane"),
+    ({"op": "add", "at": "0.1", "who": "x", "line": "a > @w-line"}, "hand-off"),
+    ({"op": "line", "text": "a > (b", "line": "a"}, "expected"),
+    ({"op": "add", "at": "0.0", "who": "Not A Name", "line": "a"}, "a-z"),
+    ({"op": "wrap", "at": "0.0", "how": "spiral", "line": "a"}, "wrap it in"),
+]
+bad = []
+for req, why in refusals:
+    r = ed(req)
+    if why.lower() not in r.get("error", "").lower() or r.get("line") != flows.render(flows.parse(req["line"])):
+        bad.append((req, r.get("error"), r.get("line")))
+check("a change that cannot be made is refused with flows' own reason, the line kept", not bad, bad)
+r = ed({"op": "save", "name": "w-made", "line": "researcher > ghost"})
+check("save checks the crew, as `vibe flow add` does", "ghost" in r["error"]
+      and flows.load("w-made") is None, r)
+r = ed({"op": "save", "name": "w-made", "line": "loop(writer > reviewer, 2)",
+        "description": "drafted in the editor", "budget": "0.5", "wait": "15"})
+f = flows.load("w-made")
+check("save writes the flow, and opens it",
+      r.get("saved") == "w-made" and f and f["steps"] == "loop(writer > reviewer, 2)"
+      and f["description"] == "drafted in the editor" and f["budget"] == 0.5 and f["wait"] == 15
+      and "w-made" in {x["name"] for x in r["flows"]}, (r.get("error"), f))
+r = ed({"op": "save", "name": "Bad Name", "line": "writer"})
+check("…and refuses a name the CLI would", "name" in r["error"], r)
+wire_out.seek(0)
+wire_out.truncate()
+eng.command("flow %7Bnot json")
+check("a request that is not JSON is answered, not fatal",
+      '"error"' in serve.dec(wire_out.getvalue().split("\t", 1)[1]), wire_out.getvalue())
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("17. jobs.db from vibe 47")
 old_db = SCRATCH / "jobs47.db"
 con = sqlite3.connect(old_db)
 con.executescript("""CREATE TABLE jobs (id TEXT PRIMARY KEY, routine TEXT, task TEXT NOT NULL,
