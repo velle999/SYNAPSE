@@ -1072,6 +1072,11 @@ def direct(model, name: str, task: str):
     if out.status == "failed" and not out.text:
         yield f"The {name} workflow failed: {out.why}"
         return
+    # The conversation carries the run, so "make it shorter" next turn has
+    # something to be about.
+    model._messages.append({"role": "user", "content":
+                            f"(The {name} workflow was run on this:)\n{task}"})
+    model._messages.append({"role": "assistant", "content": out.text or "(nothing)"})
     yield out.text or "(nothing)"
     tail = []
     if out.status != "done":

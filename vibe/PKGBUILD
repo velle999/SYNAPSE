@@ -289,7 +289,10 @@ pkgver=0.1.0
 #   jobs.db gains `flow`; `vibe jobs` names a flow run and lists its steps.
 #   tests/flows_test.py: 152 assertions against a threaded fake provider, the
 #   CLI and the window's server included. Every suite green.
-pkgrel=48
+# 49: A workflow run with /flow run in the window or the REPL is now part of
+#   the conversation: the next turn has the task and the workflow's answer, so
+#   "make it shorter" has something to be about. flows_test +1.
+pkgrel=49
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

@@ -775,6 +775,17 @@ xs = [serve.dec(r[1]) for r in recs if r[0] == "X" and len(r) > 1 and r[1]]
 check("in the window it is a turn: its steps show, then its answer",
       "line › researcher" in xs and said.startswith("writer(researcher(what is here?))")
       and recs[-1][0] == "E", (xs, said))
+reset()
+script["overseer"] = ["Here it is, shorter: the researcher found it and the writer wrote it."]
+wire_out.seek(0)
+wire_out.truncate()
+eng._run_turn("make that shorter")
+last_req = asked("overseer")[0]["messages"]       # the turn's first request
+check("the next turn has the run and its answer in the conversation",
+      any(m.get("role") == "assistant" and m.get("content") == "writer(researcher(what is here?))"
+          for m in last_req)
+      and any("The line workflow was run on this" in (m.get("content") or "") for m in last_req),
+      [(m.get("role"), str(m.get("content"))[:60]) for m in last_req])
 wire_out.seek(0)
 wire_out.truncate()
 eng._run_turn("/flow")
