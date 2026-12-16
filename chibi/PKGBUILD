@@ -101,7 +101,15 @@ pkgver=0.1.0
 #   wrote "Chibi" as "Gibi", "GV" or "G.B." on the desktop's USB mic. "gibi" is
 #   now a soundalike, and the two initials count as her name when they open
 #   the line (chibi-llm 389b77e, tools/check-voice.py).
-pkgrel=40
+# 41: THE CREW AT WORK. vibe's agents at work — crew members, workflow steps,
+#   routines, tasks from the chat app — stand beside her as orbs with their
+#   name, level and tool, amber with a "?" while one waits on the person; a
+#   job's result and the XP a rating gave float up beside her, and a level
+#   reached goes in her bubble. In buddy mode the orbs go with her. Read from
+#   vibe 50's station (vibe/station.py) through assistant_bridge; nothing is
+#   drawn without it. "Crew at work" in the gear turns it off (chibi-llm
+#   b36913c, tools/check-station.py).
+pkgrel=41
 pkgdesc="Chibi — voice-interactive AI companion, with a sentinel aspect over synguard's security feed"
 arch=('x86_64')   # binary wheels (ctranslate2, onnxruntime, opencv) are arch-specific
 url="https://github.com/velle999/chibi-llm"
@@ -115,7 +123,7 @@ url="https://github.com/velle999/chibi-llm"
 license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0')
 
 # Pinned upstream commit — bump alongside pkgrel when rolling the app.
-_commit=389b77e791607c7f5e292956577cfefeb1719cef
+_commit=b36913cc0eaab52396707df9637dd12737823229
 
 # Runtime deps.
 #
