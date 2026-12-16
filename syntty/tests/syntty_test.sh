@@ -1980,6 +1980,44 @@ r=$(kbd '\033[5;10r\033[?6h\033[3;3H\033c\033[6n')
 echo "$r" | seen 'reply *ESC\[1;1R$'
 check "...and a full reset (ESC c) from inside a region lands on 1;1" $?
 
+# ⚠ AN INVALID REGION IS IGNORED, NOT RESET — xterm's `if (bot > top)`, and
+# foot 1.28 measured the same. Until 43 syntty reset to the whole screen and
+# homed the cursor, so one bad sequence undid a program's pane layout.
+r=$(kbd '\033[3;3H\033[10;5r\033[6n')
+echo "$r" | seen 'reply *ESC\[3;3R$'
+check "an invalid region (bottom above top) leaves the cursor where it was" $?
+
+r=$(kbd '\033[3;3H\033[5;5r\033[6n')
+echo "$r" | seen 'reply *ESC\[3;3R$'
+check "...and so does a one-line region, which is invalid too" $?
+
+# The region it had is KEPT: a newline on row 10, the bottom of 5-10, scrolls
+# the region and stays on row 10. A reset region would let it walk to 11.
+r=$(kbd '\033[5;10r\033[10;5r\033[10;1H\n\033[6n')
+echo "$r" | seen 'reply *ESC\[10;1R$'
+check "...and the region already set is kept" $?
+
+# On the SCREEN: region 2-3, an invalid request, a newline at row 3. Kept, it
+# scrolls and the x lands on row 3; reset, the x walked to row 4.
+scr=$(printf 'top\033[2;3r\033[3;2r\033[3;1H\nx' | "$ST" dump - --cols=10 --rows=4)
+[ "$(printf '%s\n' "$scr" | sed -n '1p')" = "top" ] && \
+[ "$(printf '%s\n' "$scr" | sed -n '3p')" = "x" ] \
+    && ok "...and on the SCREEN the next newline scrolls inside it" \
+    || bad "...and on the SCREEN the next newline scrolls inside it (got: $(printf '%s' "$scr" | tr '\n' '|'))"
+
+echo "$(kbd '\033[10;5r')" | seen '^unhandled *1 CSI'
+check "...and it is counted" $?
+
+# What is VALID did not get stricter: a missing bottom is the last row, an
+# oversized bottom is clamped to it, and `CSI r` alone is the whole screen.
+# All three set a region, so all three home the cursor.
+for seq in '\033[5r' '\033[5;999r' '\033[r'; do
+    r=$(kbd "\033[8;3H${seq}\033[6n")
+    echo "$r" | seen 'reply *ESC\[1;1R$' \
+        && ok "a valid region ($(printf '%s' "$seq" | sed 's/\\033/ESC/')) still homes the cursor" \
+        || bad "a valid region ($(printf '%s' "$seq" | sed 's/\\033/ESC/')) still homes the cursor"
+done
+
 # ── the font lookup, and the cache that exists to skip it ───────────────────
 #
 # ⚠ THE ONE PART OF THIS FILE THAT NEEDS SOMETHING INSTALLED. The rule at the

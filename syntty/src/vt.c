@@ -652,9 +652,29 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	case 'l': set_mode(vt, false); break;
 	case 'm': sgr(vt); break;
 	case 'n': dsr(vt); break;
-	case 'r':
-		st_set_region(g, param(vt, 0, 1) - 1, param(vt, 1, g->rows) - 1);
+	/* DECSTBM. A missing or zero bottom is the last row, and a bottom past the
+	 * screen is clamped to it — both xterm's reading.
+	 *
+	 * ⚠ AN INVALID REGION IS IGNORED, NOT RESET. A bottom that is not below
+	 * the top (`CSI 10;5 r`, a one-line `CSI 5;5 r`, a top past the screen)
+	 * leaves the region AND the cursor exactly as they were — xterm's
+	 * `if (bot > top)` (charproc.c, CASE_DECSTBM), and foot 1.28 measured the
+	 * same. Until 0.1.0-43 syntty reset the region to the whole screen and
+	 * homed the cursor, so one bad sequence undid a program's pane layout.
+	 * The check lives HERE, not in st_set_region(): RIS calls that too, and a
+	 * reset must always land on the full screen. Counted, like any sequence
+	 * that asked for nothing we do. */
+	case 'r': {
+		int top = param(vt, 0, 1) - 1;
+		int bot = param(vt, 1, g->rows) - 1;
+		if (bot > g->rows - 1)
+			bot = g->rows - 1;
+		if (bot > top)
+			st_set_region(g, top, bot);
+		else
+			vt->unhandled_csi++;
 		break;
+	}
 	case 's':
 		vt->saved_cx = g->cx; vt->saved_cy = g->cy;
 		vt->saved_style = vt->style;

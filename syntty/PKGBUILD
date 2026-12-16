@@ -366,6 +366,20 @@
 # Test: 5 new assertions, 2 of which fail on 41 (one reads the SCREEN); the
 # origin-on and RIS cases guard what did not change. 42: 319 ok, meson test
 # 2/2, ASan build 2/2.
+#
+# ── 0.1.0-43: an invalid scroll region is ignored ───────────────────────────
+#
+# DECSTBM with a bottom not below the top (`CSI 10;5 r`, `CSI 5;5 r`, a top
+# past the screen) now leaves the region and the cursor as they were, and is
+# counted. syntty reset the region to the whole screen and homed the cursor,
+# so one bad sequence undid a program's pane layout. Checked against xterm's
+# source (charproc.c 1.2157, CASE_DECSTBM: `if (bot > top)`) and measured on
+# foot 1.28 in a headless cage: both ignore it. The check is in vt.c, not
+# st_set_region(), because RIS must still always reset to the full screen.
+#
+# Test: 8 new assertions, 5 of which fail on 42 (one reads the SCREEN); three
+# guard the valid forms (`CSI 5 r`, `CSI 5;999 r`, `CSI r`). 43: 327 ok, meson
+# test 2/2, ASan build 2/2.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -373,7 +387,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=42
+pkgrel=43
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
