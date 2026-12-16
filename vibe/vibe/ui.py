@@ -81,6 +81,8 @@ def print_help():
         "  [cyan]/routine [add|run|on|off|rm][/] — tasks carried out on a schedule\n"
         "  [cyan]/jobs [show ID][/]         — the last runs, and what each one did\n"
         "  [cyan]/crew [add|set|show|rm][/] — members the assistant can hand work to\n"
+        "  [cyan]/mcp [add|import|tools|allow|rm][/] — MCP servers whose tools it may use\n"
+        "  [cyan]/skill [new|add|show|on|off|rm][/] — skills: instructions it loads for a kind of task\n"
         "  [cyan]/channel [add|pair|set|test][/] — the chat app: tasks and questions from your phone\n"
         "  [cyan]/host [name|local][/]     — which synapd answers: this box, or another over the LAN\n\n"
         "[bold]System Info[/]\n"

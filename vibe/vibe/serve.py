@@ -75,6 +75,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, provider_cli, providers, routine_cli, spend
+from vibe import mcp_cli, skill_cli
 from vibe import productivity as P
 
 
@@ -127,6 +128,35 @@ def dec(v: str) -> str:
         i += 1
     return out.decode("utf-8", "replace")
 
+
+
+def _hide_mcp_values(rest: str) -> str:
+    """`add NAME --header "Authorization: Bearer x" --env KEY=y -- cmd`, with
+    the values after `:` and `=` hidden. Words, not a pattern: a value may be
+    quoted, and may hold spaces."""
+    try:
+        words = shlex.split(rest)
+    except ValueError:
+        return "add " + (rest.split()[1:2] or [""])[0] + " ••••••"
+    out, hide = [], False
+    for w in words:
+        if w == "--":
+            out += words[len(out):]
+            break
+        key, eq, val = w.partition("=") if w.startswith("--") else ("", "", "")
+        if hide or (key in ("--header", "--env") and eq):
+            v = val if eq and not hide else w
+            sep = ":" if (key == "--header" or (hide == "--header")) else "="
+            name = v.partition(sep)[0].strip()
+            masked = f"{name}{sep} ••••••" if sep == ":" else f"{name}=••••••"
+            out.append((f"{key}=" if eq and not hide else "") + masked)
+            hide = False
+            continue
+        out.append(w)
+        if w in ("--header", "--env"):
+            hide = w
+    return " ".join(shlex.quote(w) if (" " in w and "•" not in w) else
+                    (f'"{w}"' if " " in w else w) for w in out)
 
 class Wire:
     """Records out, one line each, flushed.
@@ -420,12 +450,15 @@ class Server:
               "routines": routine_cli.verb_routine_window,
               "jobs": routine_cli.verb_jobs,
               "crew": crew_cli.verb_crew,
+              "mcp": mcp_cli.verb_mcp,
+              "skill": skill_cli.verb_skill,
+              "skills": skill_cli.verb_skill,
               "channel": channel_cli.verb_channel_window,
               "persona": None}      # persona goes through set_persona, below
     # ⚠ QUOTES MEAN SOMETHING ONLY HERE. `/routine add NAME "Mon 08:00" "…"`
     # needs its quoted words kept together; `/todo add Bob's party` must keep
     # its apostrophe — so only these split like a shell.
-    _SHELL_SPLIT = {"routine", "routines", "crew", "channel"}
+    _SHELL_SPLIT = {"routine", "routines", "crew", "channel", "mcp", "skill", "skills"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -469,6 +502,10 @@ class Server:
         shown = text
         if verb == "channel" and rest.split()[:1] == ["add"] and len(rest.split()) > 2:
             shown = "/channel add " + rest.split()[1] + " ••••••"
+        # Nor a server's key: `/mcp add NAME --header "Authorization: Bearer …"`
+        # or `--env API_KEY=…` shows the name and hides the value.
+        if verb == "mcp" and rest.split()[:1] == ["add"]:
+            shown = "/mcp " + _hide_mcp_values(rest)
         self.wire.rec("U", shown)
         buf = io.StringIO()
         try:

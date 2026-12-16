@@ -857,6 +857,53 @@ rows = jobs.recent(5)
 check("a vibe 44 jobs.db gains `origin`, and its rows still read",
       len(rows) == 1 and rows[0]["task"] == "from before" and rows[0]["origin"] is None)
 
+# ─────────────────────────────────────────────────────────────────────────────
+print("12. an answer that arrives while its question is still being sent")
+
+
+class Racing:
+    """A transport whose person answers before send() has returned: a "yes"
+    typed in the first chat while the question to the second is in flight."""
+    name, title, prefix = "telegram", "Telegram", "/"
+
+    def __init__(self, how):
+        self.how, self.d, self.sent, self.edits = how, None, [], []
+
+    def send(self, chat, text, buttons=None, reply_to=0, mono=False):
+        self.sent.append(chat)
+        if buttons and len(self.sent) == 1:
+            if self.how == "text":
+                self.d.handle({"type": "message", "private": True, "chat": chat,
+                               "user": chat, "name": "p", "text": "yes"})
+            else:
+                self.d.handle({"type": "button", "user": chat, "name": "p", "query": "q",
+                               "chat": chat, "data": buttons[0][1]})
+        return 100 + len(self.sent)
+
+    def edit(self, chat, mid, text, **kw):
+        self.edits.append(text)
+
+    def answer_button(self, *a, **kw):
+        pass
+
+
+for how in ("text", "button"):
+    rt = Racing(how)
+    rd = channeld.Daemon(rt, spawn=fake_spawn)
+    rt.d = rd
+    two = {"owners": [{"id": OWNER, "chat": OWNER, "name": "p"},
+                      {"id": OWNER + 1, "chat": OWNER + 1, "name": "q"}]}
+    real_load = channel.load
+    channel.load = lambda: dict(real_load(), **two)
+    try:
+        got = rd.ask({"label": "race", "tool": "bash", "args": {"command": "true"}, "wait": 5})
+    finally:
+        channel.load = real_load
+    check(f"a {how} answer in the gap is taken, not told nothing is waiting",
+          got == {"ok": True, "answer": "yes"}, got)
+    check(f"…the second chat is not asked a question already answered",
+          rt.sent == [OWNER], rt.sent)
+
 tg.shutdown()
 llm.shutdown()
 print(f"\n  {npass} passed, {nfail} failed")

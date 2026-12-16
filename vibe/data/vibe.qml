@@ -852,6 +852,39 @@ FloatingWindow {
                             onTriggered: root.prefill("/crew add ")
                         }
                     }
+                    // What the person adds to the assistant: MCP servers'
+                    // tools, and skills it loads for a kind of task.
+                    // vibe/mcp_host.py, vibe/skills.py.
+                    SynMenu {
+                        title: "MCP servers"
+                        SynMenuItem {
+                            text: "MCP servers"
+                            onTriggered: root.slash("/mcp")
+                        }
+                        SynMenuItem {
+                            text: "Add a server…"
+                            onTriggered: root.prefill("/mcp add ")
+                        }
+                        SynMenuItem {
+                            text: "Import a config…"
+                            onTriggered: root.prefill("/mcp import ")
+                        }
+                    }
+                    SynMenu {
+                        title: "Skills"
+                        SynMenuItem {
+                            text: "Skills"
+                            onTriggered: root.slash("/skill")
+                        }
+                        SynMenuItem {
+                            text: "New skill…"
+                            onTriggered: root.prefill("/skill new ")
+                        }
+                        SynMenuItem {
+                            text: "Add a skill folder…"
+                            onTriggered: root.prefill("/skill add ")
+                        }
+                    }
                     // The phone: tasks sent from Telegram, Discord or Slack,
                     // and the questions an unattended run asks there.
                     // vibe/channel.py.
@@ -1674,6 +1707,8 @@ FloatingWindow {
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
+                            ["/mcp",     "MCP servers whose tools it may use — add, import, tools, allow, rm"],
+                            ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]
 
                     Rectangle {

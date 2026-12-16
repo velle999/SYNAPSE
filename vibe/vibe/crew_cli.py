@@ -151,8 +151,15 @@ def _tools() -> int:
     from vibe.modes import READ_ONLY_TOOLS
     from vibe.llm import VibeModel
     for t in sorted(crew.tool_names()):
-        modes_ = "agent, plan" if t in READ_ONLY_TOOLS else "agent"
-        asks = "asks you first" if t in VibeModel._CONFIRM_TOOLS else ""
+        if t == "use_skill":
+            modes_, asks = "agent, plan", "loads a skill"
+        elif t == "mcp" or t.startswith("mcp:"):
+            modes_ = "agent, plan"
+            asks = ("every MCP server's tools" if t == "mcp"
+                    else f"{t[4:]}'s tools") + "; plan: read-only ones"
+        else:
+            modes_ = "agent, plan" if t in READ_ONLY_TOOLS else "agent"
+            asks = "asks you first" if t in VibeModel._CONFIRM_TOOLS else ""
         print(f"  {t:<16} {modes_:<12} {asks}")
     print("\nThe modes each tool is offered in; ask mode has none. --tools "
           "narrows a member to some of them.")

@@ -302,6 +302,16 @@ def _verb_crew(argv) -> int:
     return crew_cli.verb_crew(argv)
 
 
+def _verb_mcp(argv) -> int:
+    from vibe import mcp_cli
+    return mcp_cli.verb_mcp(argv)
+
+
+def _verb_skill(argv) -> int:
+    from vibe import skill_cli
+    return skill_cli.verb_skill(argv)
+
+
 def _verb_channel(argv) -> int:
     from vibe import channel_cli
     return channel_cli.verb_channel(argv)
@@ -698,6 +708,9 @@ _VERBS = {
     "routines": _verb_routine,
     "jobs": _verb_jobs,
     "crew": _verb_crew,
+    "mcp": _verb_mcp,
+    "skill": _verb_skill,
+    "skills": _verb_skill,
     "channel": _verb_channel,
     "host": _verb_host,
     "key": _verb_key,
@@ -827,6 +840,12 @@ def main():
                 except ValueError:
                     argv = rest.split()
                 _verb_crew(argv)
+            elif cmd in ("/mcp", "/skill", "/skills"):
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                (_verb_mcp if cmd == "/mcp" else _verb_skill)(argv)
             elif cmd == "/channel":
                 # The window's variant: `serve` and `job` are processes of
                 # their own, never this conversation's.

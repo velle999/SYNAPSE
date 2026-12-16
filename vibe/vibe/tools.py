@@ -543,6 +543,11 @@ def _confine_argv(command: str, allow_net: bool) -> list:
     do not cover UDP, so this is --isolate-net rather than a bare TCP deny when
     the network is meant to be shut."""
     argv = [_SYN_CONFINE, "--rw", os.getcwd(), "--rw", "/tmp"]
+    # The skill folders, read and run only: a skill's instructions name its
+    # scripts by absolute path, and the rest of $HOME stays out of reach.
+    from vibe import skills
+    for d in skills.sandbox_dirs():
+        argv += ["--rx", d]
     argv += ["--net"] if allow_net else ["--isolate-net"]
     # bash, not sh -c through a shell of syn-confine's choosing: the command
     # was written for bash and the confinement does not care which shell runs
@@ -796,6 +801,14 @@ TOOL_MAP = {
 
 
 def execute_tool(name: str, args: dict) -> str:
+    # The tools that are not vibe's: a skill's instructions, and an MCP
+    # server's tools. Resolved here so this stays the one place a name is.
+    if name == "use_skill":
+        from vibe import skills
+        return skills.activate((args or {}).get("name", ""))
+    if name.startswith("mcp__"):
+        from vibe import mcp_host
+        return mcp_host.call(name, args or {})
     fn = TOOL_MAP.get(name)
     if fn is None:
         return f"Error: unknown tool '{name}'. Available: {', '.join(TOOL_MAP)}"

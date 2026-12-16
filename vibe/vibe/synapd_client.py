@@ -161,6 +161,12 @@ def tool_protocol_text(tool_schemas: list[dict]) -> str:
             for p, spec in params.items()
         )
         lines.append(f"- {name}({args}) — {desc1}")
+        # ⚠ use_skill's skills are the lines under its first one, and they are
+        # what the tool is FOR: without them the model is offered a loader and
+        # nothing to load. Only that tool's — an MCP server's long description
+        # would spend the context this prompt is short of.
+        if name == "use_skill":
+            lines += [f"    {d.strip()}" for d in desc[1:] if d.strip().startswith("- ")]
     lines.append("")
     lines.append("(* = required argument)")
     return "\n".join(lines)

@@ -235,7 +235,36 @@ pkgver=0.1.0
 #   its own process on each; exits 77 without python-websockets. All twelve
 #   suites green. Not run against Discord or Slack themselves: no bot on the
 #   build box.
-pkgrel=46
+# 47: MCP SERVERS AND SKILLS. vibe is an MCP client (vibe/mcp_host.py, on the
+#   official SDK, python-mcp — an optdepend): ~/.config/synui/ai/mcp.json, in
+#   the format Claude Desktop and Claude Code write, holds servers that run
+#   here (stdio) or at a URL (Streamable HTTP, with headers). Their tools are
+#   offered as mcp__<server>__<tool> in agent mode, and the ones the server
+#   marks read-only in plan mode; EVERY one asks first until `vibe mcp allow`.
+#   A server gets HOME, PATH and its own env — never vibe's API keys — and its
+#   stderr goes to ~/.local/share/vibe/mcp/<name>.log. Connections are held
+#   open on one background loop; a turn waits at most 20 s for a first
+#   connect, a failed server is retried after a minute, and mcp.json changes
+#   are picked up the next turn. On the local model the added tools may take a
+#   quarter of its context, and the answer says when some were left out.
+#   Skills (vibe/skills.py): Agent Skills folders (SKILL.md, name and
+#   description in front matter) from ~/.config/synui/ai/skills and
+#   ~/.agents/skills. The catalog rides in one tool, use_skill, which loads a
+#   skill's instructions, folder and file list; read-only and never gated.
+#   bash's sandbox may read and run the skill folders, nothing else of $HOME.
+#   Not from a project's own folder: those are instructions nobody here chose.
+#   `vibe mcp` and `vibe skill` (and /mcp, /skill, ☰ ▸ MCP servers, ☰ ▸
+#   Skills); a crew member's --tools takes use_skill, mcp and mcp:<server>.
+#   The window hides header and env values typed into /mcp add.
+#   Fixed: a chat-app question was recorded as open only after every send had
+#   returned, so a "yes" in that gap was told "Nothing is waiting" and the
+#   question then timed out as a no; it is open before the first send now,
+#   and the chats it is asked in stop being asked once it is answered.
+#   tests/mcp_test.py: 105 assertions against stdio and HTTP servers built on
+#   the SDK and a fake provider (exits 77 without python-mcp);
+#   tests/skills_test.py: 70, the sandbox included; channel_test +4 for the
+#   race, which fail against the old daemon.
+pkgrel=47
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -279,6 +308,10 @@ optdepends=(
     # Discord and Slack push messages only over a websocket; Telegram, and
     # SENDING to all three, need nothing but urllib.
     'python-websockets: the chat app on Discord or Slack (vibe channel add discord|slack)'
+    # The official MCP SDK. Its dependency tree (pydantic, starlette, uvicorn,
+    # httpx) is larger than all of vibe, so only the person who adds a server
+    # pays for it.
+    'python-mcp: tools from MCP servers (vibe mcp add)'
 )
 
 # Built from the local working tree (the synapd backend is not upstream yet) via

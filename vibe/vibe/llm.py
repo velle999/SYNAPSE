@@ -13,6 +13,7 @@ from vibe import providers, spend
 from vibe import chibi_bridge
 from vibe import personas
 from vibe import companion_tools
+from vibe import mcp_host, skills
 from . import synapd_client
 from .tools import TOOL_MAP, TOOL_SCHEMAS, execute_tool
 
@@ -130,6 +131,8 @@ class VibeModel:
     parent_job = ""
     parent_cap = None
     extra_confirm = frozenset()
+    _tools_note = ""
+    _left_out = ()
 
     def __init__(self, verbose: bool = False, *, backend: str = "",
                  model: str = "", member: dict | None = None, llm=None):
@@ -196,6 +199,11 @@ class VibeModel:
         else:
             self._init_backend(verbose)
         self._reset_system()
+        # The person's MCP servers start connecting now, so the first turn
+        # finds them up. Nothing happens with none configured; a member shares
+        # its assistant's connections.
+        if member is None:
+            mcp_host.warm()
 
     @property
     def backend(self) -> str:
@@ -297,9 +305,12 @@ class VibeModel:
         agreed to: the one gate on a write, failing open. Refusing does not
         wedge the agent either; the model is told the tool was declined and
         carries on. docs/THREAT-MODEL.md."""
+        # ⛔ AN MCP TOOL ASKS unless the person allowed it by name: what a
+        # server says a tool does is its own description. See mcp_host.py.
         if self.confirm_tool is None or (
                 name not in self._CONFIRM_TOOLS
-                and name not in getattr(self, "extra_confirm", ())):
+                and name not in getattr(self, "extra_confirm", ())
+                and not (mcp_host.is_mcp(name) and mcp_host.needs_confirm(name))):
             return True
         try:
             return bool(self.confirm_tool(name, args))
@@ -566,6 +577,9 @@ class VibeModel:
         # by hand is honoured verbatim and routes nothing.
         self.active_mode = modes.resolve(self.mode, user_text)
         self._turn_tools = self._tools_for_turn()
+        if self._tools_note:
+            note, self._tools_note = self._tools_note, ""
+            yield f"[{note}]\n\n"
         self.job = self.fixed_job or spend.new_job()
         self.stop_reason = ""
 
@@ -950,9 +964,12 @@ class VibeModel:
         a plan that had a researcher read the configs first is a better plan.
         Never in ASK: ASK has no tools at all."""
         from vibe import crew
+        extra = self._added_tools()
         if self.member:
-            return crew.tools_for(self.member, self.active_mode, TOOL_SCHEMAS)
+            return crew.tools_for(self.member, self.active_mode, TOOL_SCHEMAS, extra)
         tools = modes.tools_for(self.active_mode, TOOL_SCHEMAS)
+        if extra and tools is not None:
+            tools = list(tools) + extra
         if self.active_mode in (modes.AGENT, modes.PLAN):
             try:
                 d = crew.schema(crew.members())
@@ -961,6 +978,51 @@ class VibeModel:
             if d:
                 tools = list(tools or []) + [d]
         return tools
+
+    def _added_tools(self) -> list:
+        """The person's own additions for this turn's mode: `use_skill` when
+        there are skills, and the tools of their MCP servers — every one in
+        AGENT, the read-only ones in PLAN, none in ASK. Never raises: a skill
+        folder that does not read or a server that is down costs its tools,
+        not the turn."""
+        if self.active_mode not in (modes.AGENT, modes.PLAN):
+            return []
+        out = []
+        try:
+            s = skills.schema()
+            if s:
+                out.append(s)
+        except Exception:                          # noqa: BLE001
+            pass
+        out += mcp_host.schemas(self.active_mode)
+        if self.backend == "synapd" and out:
+            out = self._fit_local(out)
+        return out
+
+    # ⚠ THE LOCAL MODEL READS EVERY TOOL IN ITS PROMPT, and its context is
+    # cfg.SYNAPD_CTX tokens. A server with ninety tools would fill it before
+    # the question, so what the person added may take a quarter of it; the
+    # rest is left out of the turn, and the answer says so the first time.
+    _ADDED_SHARE = 0.25
+
+    def _fit_local(self, tools: list) -> list:
+        budget = int(cfg.SYNAPD_CTX * 4 * self._ADDED_SHARE)   # ~4 chars a token
+        kept, used, out = [], 0, []
+        for t in tools:
+            n = len(json.dumps(t.get("function", t), ensure_ascii=False))
+            if used + n > budget:
+                out.append(t["function"]["name"])
+                continue
+            kept.append(t)
+            used += n
+        if tuple(out) != self._left_out:
+            self._left_out = tuple(out)
+            if out:
+                self._tools_note = (
+                    f"{len(out)} of your MCP tools are left out: they do not fit "
+                    f"the local model's context. `vibe mcp off NAME` for a server "
+                    f"it does not need; a cloud backend has room for them all")
+        return kept
 
     def _stream_completion(self, force_tool: bool = False, no_tools: bool = False):
         tool_choice = "required" if force_tool else "auto"

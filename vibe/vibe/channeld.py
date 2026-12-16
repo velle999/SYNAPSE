@@ -182,9 +182,10 @@ def _save_offset(offset: int) -> None:
 
 
 class _Question:
-    def __init__(self, cid: str, sent: list, text: str):
+    def __init__(self, cid: str, sent: list, text: str, chats: list = ()):
         self.cid = cid
         self.sent = sent            # [(chat, message id)]
+        self.chats = list(chats)    # where it is being asked, known before any send
         self.text = text
         self.event = threading.Event()
         self.answer = ""            # yes | no
@@ -235,21 +236,31 @@ class Daemon:
         cid = os.urandom(4).hex()
         text = channel.question_text(req)
         text = text[:1].upper() + text[1:]
-        sent = []
+        # ⚠ OPEN BEFORE IT IS SENT. A question recorded only after every send
+        # had returned could be answered in that gap — "yes" typed the moment
+        # it showed, or in the first chat while the second send was still in
+        # flight — and the answer was told "Nothing is waiting" while the
+        # question went on to time out as a no.
+        sent: list = []
+        q = _Question(cid, sent, text, chats)
+        with self.lock:
+            self.questions[cid] = q
         for ch in chats:
+            if q.event.is_set():
+                break
             try:
                 mid = self.t.send(
                     ch, f"{text}\n\nNo answer in {max(1, wait // 60)} min is a no.",
                     buttons=[("Allow", f"y:{cid}"), ("Decline", f"n:{cid}")],
                     reply_to=req.get("reply_to") or 0 if channel.same(ch, chat) else 0)
-                sent.append((ch, mid))
+                with self.lock:
+                    sent.append((ch, mid))
             except Exception as e:                  # noqa: BLE001
                 log(f"could not send a question: {e}")
         if not sent:
+            with self.lock:
+                self.questions.pop(cid, None)
             return {"ok": False, "answer": "unsent"}
-        q = _Question(cid, sent, text)
-        with self.lock:
-            self.questions[cid] = q
         end = time.monotonic() + wait
         gone = False
         while not q.event.wait(0.5):
@@ -302,7 +313,7 @@ class Daemon:
         "" when it answered a question (whose edit says so)."""
         with self.lock:
             open_ = [q for q in self.questions.values() if not q.event.is_set()
-                     and any(channel.same(ch, ev["chat"]) for ch, _ in q.sent)]
+                     and any(channel.same(ch, ev["chat"]) for ch in q.chats)]
             if ev.get("reply_to"):
                 q = next((q for q in open_
                           if any(channel.same(m, ev["reply_to"]) for _, m in q.sent)), None)

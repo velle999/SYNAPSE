@@ -124,9 +124,12 @@ def check_name(name: str) -> str:
 
 
 def tool_names() -> set:
-    """Every tool a member may be given. `dispatch` is not one of them."""
+    """Every tool a member may be given. `dispatch` is not one of them;
+    `use_skill`, `mcp` and `mcp:<server>` are (see tools_for)."""
     from vibe.tools import TOOL_MAP
-    return set(TOOL_MAP)
+    from vibe import mcp_host
+    return (set(TOOL_MAP) | {"use_skill", "mcp"}
+            | {f"mcp:{n}" for n in mcp_host.servers()})
 
 
 def load(name: str) -> dict | None:
@@ -274,18 +277,32 @@ def schema(crew: list) -> dict | None:
     }
 
 
-def tools_for(member: dict, mode: str, all_schemas: list) -> list | None:
-    """A member's tools: its mode's, narrowed to its own list if it has one."""
+def tools_for(member: dict, mode: str, all_schemas: list,
+              extra: list = ()) -> list | None:
+    """A member's tools: its mode's, narrowed to its own list if it has one.
+
+    `extra` is the person's own — use_skill and the MCP servers' tools, already
+    cut to the mode (VibeModel._added_tools). A member with no list gets them
+    all; a list names them as `use_skill`, `mcp` (every server) or
+    `mcp:<server>`, so a preset's short list gains no server's tools."""
     from vibe import modes
     base = modes.tools_for(mode, all_schemas)
     if not base:
         return None
+    base = list(base) + list(extra or ())
     allow = member.get("tools")
     if not allow:
         return base
     allowed = set(allow)
-    return [s for s in base
-            if s.get("function", {}).get("name") in allowed] or None
+
+    def ok(name: str) -> bool:
+        if name in allowed:
+            return True
+        if name.startswith("mcp__"):
+            from vibe import mcp_host
+            return "mcp" in allowed or f"mcp:{mcp_host.server_of(name)}" in allowed
+        return False
+    return [s for s in base if ok(s.get("function", {}).get("name", ""))] or None
 
 
 # What a member whose OWN mode is plan is told on its task, in place of PLAN's
