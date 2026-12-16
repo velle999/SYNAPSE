@@ -500,6 +500,54 @@ static void set_mode(st_vt_t *vt, bool on)
 	}
 }
 
+/* ── DSR: "are you there?" and "where is the cursor?" ──────────────────────
+ *
+ *     CSI 5 n     → CSI 0 n                 status: the terminal is working
+ *     CSI 6 n     → CSI row ; col R         CPR, 1-based
+ *     CSI ? 6 n   → CSI ? row ; col ; 1 R   DECXCPR — xterm's form, page 1
+ *
+ * ⚠ AN UNANSWERED CPR IS A STALL, NOT A MISSING NICETY. prompt_toolkit — and
+ * so IPython, ptpython, pgcli and everything else built on it — asks where the
+ * cursor is before it draws, to know how much room is below the prompt. With
+ * no answer it waits out its timeout, prints "your terminal doesn't support
+ * cursor position requests (CPR)" into the session, and lays out its
+ * completion menu on a guess. syntty answered nothing for 39 releases. Rust's
+ * crossterm asks the same question in `cursor::position()`, so every TUI built
+ * on it that wants to know where it starts waits out a timeout of its own.
+ *
+ * ⚠ THE ROW IS REGION-RELATIVE UNDER DECOM. With origin mode on, `CSI 1;1H`
+ * means the top of the scroll region, and the answer has to be in the same
+ * coordinates the program will address with: an absolute row would send a
+ * program that saves a CPR and moves back to it `top` rows too low.
+ *
+ * The column is the cell the cursor is ON. A line that exactly fills the width
+ * leaves the cursor on the last column with the wrap still pending, and that
+ * last column is the answer — xterm's, and the one programs measure with; a
+ * column past the edge would claim a cell that does not exist.
+ *
+ * Any other status number, or any other private form, is not a question this
+ * terminal knows the answer to and is counted rather than guessed at. */
+static void dsr(st_vt_t *vt)
+{
+	const st_grid_t *g = vt->g;
+	int what = param_raw(vt, 0);
+	int row = g->cy + 1 - (g->origin ? g->top : 0);
+	int col = g->cx + 1;
+	if (row < 1)
+		row = 1;
+
+	if (vt->priv == '?' && what == 6)
+		vt_reply(vt, "\033[?%d;%d;1R", row, col);
+	else if (vt->priv)
+		vt->unhandled_csi++;
+	else if (what == 5)
+		vt_reply(vt, "\033[0n");
+	else if (what == 6)
+		vt_reply(vt, "\033[%d;%dR", row, col);
+	else
+		vt->unhandled_csi++;
+}
+
 /* ── CSI dispatch ───────────────────────────────────────────────────────── */
 
 static void csi_dispatch(st_vt_t *vt, uint8_t final)
@@ -510,8 +558,9 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	 * decoration. `ESC[>4;2m` is XTMODKEYS and has nothing to do with SGR —
 	 * falling through to the colour handler applied "4" as underline and "2"
 	 * as dim to everything the program printed afterwards. Only the mode
-	 * setters have a private form this stage understands. */
-	if (vt->priv && final != 'h' && final != 'l' && final != 'u') {
+	 * setters, the keyboard protocol and DECXCPR (`CSI ? 6 n`) have a private
+	 * form this stage understands — and each tests the prefix itself. */
+	if (vt->priv && final != 'h' && final != 'l' && final != 'u' && final != 'n') {
 		vt->unhandled_csi++;
 		return;
 	}
@@ -599,6 +648,7 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	case 'h': set_mode(vt, true); break;
 	case 'l': set_mode(vt, false); break;
 	case 'm': sgr(vt); break;
+	case 'n': dsr(vt); break;
 	case 'r':
 		st_set_region(g, param(vt, 0, 1) - 1, param(vt, 1, g->rows) - 1);
 		break;

@@ -316,6 +316,24 @@
 # Test: the --hold section types Space through wtype's virtual keyboard while
 # the window is SIGSTOPped, so press and release arrive in one read, in a
 # headless cage. 38: status 139, 283 ok / 1 FAIL. 39: 284 ok, meson test 2/2.
+#
+# ── 0.1.0-40: it answers "where is the cursor?" ─────────────────────────────
+#
+# DSR was never implemented, so `CSI 6 n` went unanswered. prompt_toolkit
+# (IPython, ptpython, pgcli) sends it before every prompt, waits out its
+# timeout, then prints "your terminal doesn't support cursor position requests
+# (CPR)" into the session and lays its menus out on a guess. crossterm's
+# cursor::position() waits the same way.
+#
+# Now answered (vt.c, dsr()): `CSI 5 n` → `CSI 0 n`, `CSI 6 n` → `CSI r;c R`,
+# and DECXCPR `CSI ? 6 n` → `CSI ? r;c;1 R`. The row is region-relative under
+# DECOM, and a full line with its wrap pending answers the last column. Other
+# status numbers and private forms stay unanswered and are counted.
+#
+# Test: 11 new assertions, 8 of which fail on 39, including a windowed round
+# trip through a headless cage. 40: 295 ok, meson test 2/2, ASan build 2/2.
+# A real prompt_toolkit 3.0.53 session in a headless cage reports
+# CPR_Support.SUPPORTED on 40 and NOT_SUPPORTED on 39.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -323,7 +341,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=39
+pkgrel=40
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

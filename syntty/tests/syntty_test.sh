@@ -1791,6 +1791,59 @@ check "...and the ones that ARE questions are counted, not just answered" $?
     && ok "...and no part of the answer is drawn" \
     || bad "...and no part of the answer is drawn"
 
+# ── "where is the cursor?" — DSR and CPR ────────────────────────────────────
+#
+# ⚠ SILENCE HERE IS A STALL. prompt_toolkit asks before every prompt it draws,
+# waits out a timeout, then prints "your terminal doesn't support cursor
+# position requests (CPR)" into the session. syntty did exactly that for 39
+# releases.
+r=$(kbd '\033[3;5H\033[6n')
+echo "$r" | seen 'reply *ESC\[3;5R$'
+check "a cursor position request is answered with row;col" $?
+
+r=$(kbd '\033[6n')
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "...1-based: the home position is 1;1, not 0;0" $?
+
+r=$(kbd 'abc\033[6n')
+echo "$r" | seen 'reply *ESC\[1;4R$'
+check "...and it is where the cursor IS when asked, after the text" $?
+
+# ⚠ A LINE THAT EXACTLY FILLS THE WIDTH leaves the wrap PENDING: the cursor is
+# on the last column, not off the edge and not on the next row. 1;5 would name
+# a cell that does not exist; 2;1 would be a wrap that has not happened.
+r=$(printf 'abcd\033[6n' | "$ST" dump - --cols=4 --rows=2 --stats 2>&1)
+echo "$r" | seen 'reply *ESC\[1;4R$'
+check "...a full line answers the last column, with the wrap still pending" $?
+
+# ⚠ UNDER DECOM THE ROW IS REGION-RELATIVE. The region is rows 5-10, so the
+# cursor's absolute row is 6 — and the program addressed it as 2, which is the
+# coordinate it has to get back.
+r=$(kbd '\033[5;10r\033[?6h\033[2;3H\033[6n')
+echo "$r" | seen 'reply *ESC\[2;3R$'
+check "...in origin mode, counted from the top of the scroll region" $?
+
+r=$(kbd '\033[?6n')
+echo "$r" | seen 'reply *ESC\[?1;1;1R$'
+check "DECXCPR (CSI ? 6 n) is answered in its own form, page 1" $?
+
+r=$(kbd '\033[5n')
+echo "$r" | seen 'reply *ESC\[0n$'
+check "a status request (CSI 5 n) is answered OK" $?
+
+# A status number nobody asked us to know, and a private form that is not
+# DECXCPR, are counted and left unanswered — a made-up answer arrives in
+# whatever the program is reading at the time.
+r=$(kbd '\033[15n\033[>6n')
+echo "$r" | seen 'reply' && bad "an unknown status request is not answered" \
+                          || ok  "an unknown status request is not answered"
+echo "$r" | seen '^unhandled *2 CSI'
+check "...and both are counted" $?
+
+[ -z "$(printf '\033[6n\033[5n' | "$ST" dump - | tr -d ' \n')" ] \
+    && ok "...and no part of a position answer is drawn" \
+    || bad "...and no part of a position answer is drawn"
+
 # ── the font lookup, and the cache that exists to skip it ───────────────────
 #
 # ⚠ THE ONE PART OF THIS FILE THAT NEEDS SOMETHING INSTALLED. The rule at the
@@ -2274,6 +2327,15 @@ else
         >/dev/null 2>&1
     grep -q 'rgb:c0c0/c0c0/c0c0' "$T/osc11" 2>/dev/null
     check "a child that asks the background gets the answer back" $?
+
+    # The same round trip for the cursor, which is the question prompt_toolkit
+    # waits on: the answer is the position at the moment of ASKING, so it has
+    # to be formatted when the query is parsed, not when the reply is written.
+    caged 30 --no-config win -- /bin/sh -c \
+        "stty raw -echo; printf '\033[3;5H\033[6n'; dd bs=1 count=6 2>/dev/null > $T/cpr" \
+        >/dev/null 2>&1
+    grep -q '\[3;5R' "$T/cpr" 2>/dev/null
+    check "a child that asks where the cursor is gets the answer back" $?
 
     # ⚠ THE BAR TAKES A ROW, AND THE CHILD HAS TO BE TOLD. Asked of `stty`
     # rather than of our own statistics, because what matters is the size the
