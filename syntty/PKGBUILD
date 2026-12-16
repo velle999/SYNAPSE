@@ -380,6 +380,32 @@
 # Test: 8 new assertions, 5 of which fail on 42 (one reads the SCREEN); three
 # guard the valid forms (`CSI 5 r`, `CSI 5;999 r`, `CSI r`). 43: 327 ok, meson
 # test 2/2, ASan build 2/2.
+#
+# ── 0.1.0-44: DA2 and XTVERSION are answered ────────────────────────────────
+#
+# `CSI > c` / `CSI > 0 c` → `CSI > 1 ; 100 ; 0 c` (VT220, version, 0) and
+# `CSI > q` / `CSI > 0 q` → `DCS > | syntty(0.1.0) ST`. Other parameters, DA3
+# and anything with an intermediate byte stay counted — `CSI 5 SP q` (DECSCUSR,
+# the cursor shape) ends in the same 'q' and must not get a version string.
+#
+# ⚠ The DA2 version is syntty's own, major*10000 + minor*100 + patch (foot's
+# numbering), NOT a borrowed xterm patch level, because vim and emacs switch
+# features on it: vim assumes SGR 58 below 95 (syntty misparses 58), sends
+# XTGETTCAP from 141 (unanswered), SGR mouse from 277; emacs reads Pp 1 above
+# 2000 as gnome-terminal. 100 gets vim's mouse dragging and nothing syntty
+# lacks. A test pins it inside 95..140.
+#
+# The version now comes from meson's project() through config.h, for
+# `--version`, DA2 and XTVERSION alike; main.c's own copy is gone.
+#
+# Checked against xterm's source (CASE_DA2, CASE_REPORT_VERSION: answered only
+# for a parameter <= 0), vim's term.c, emacs's xterm.el and tmux's tty-keys.c,
+# and measured beside foot 1.28 in headless windows: foot `>1;012800;0c` and
+# `foot(1.28.0)`, syntty `>1;100;0c` and `syntty(0.1.0)`.
+#
+# Test: 10 new assertions and one updated (DA2 left the "not answered" list),
+# 5 of which fail on 43, including a windowed round trip for the DCS reply.
+# 44: 337 ok, meson test 2/2, ASan build 2/2, and a fresh meson setup.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -387,7 +413,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=43
+pkgrel=44
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

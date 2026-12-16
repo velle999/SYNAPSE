@@ -30,7 +30,9 @@
  * encoder itself takes a plain number, so that it stays testable. */
 #include <xkbcommon/xkbcommon.h>
 
-#define SYNTTY_VERSION "0.1.0"
+/* SYNTTY_VERSION comes from meson's project() — the same string XTVERSION and
+ * DA2 report, so the three cannot disagree. */
+#include "config.h"
 
 /* ⚠ TWO STRINGS, AND NOT FOR TIDINESS. A C99 compiler is only required to
  * support a 4095-byte string literal, and this one had reached 4093 — so the

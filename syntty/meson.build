@@ -138,6 +138,16 @@ syntty_sources = files(
 conf = configuration_data()
 conf.set_quoted('SYNTTY_LOCALEDIR',
                 get_option('prefix') / get_option('datadir') / 'locale')
+
+# The version, from project() above and nowhere else. `--version`, XTVERSION
+# (`CSI > q`) and DA2 (`CSI > c`) all report it, and until 0.1.0-44 main.c
+# carried its own copy of the string. DA2 takes it as ONE NUMBER,
+# major*10000 + minor*100 + patch — foot's encoding — so the parts are
+# exported as integers too. See vt.c, case 'q' and the DA2 branch.
+ver = meson.project_version().split('.')
+conf.set_quoted('SYNTTY_VERSION', meson.project_version())
+conf.set('SYNTTY_VERSION_NUM',
+         ver[0].to_int() * 10000 + ver[1].to_int() * 100 + ver[2].to_int())
 configure_file(output : 'config.h', configuration : conf)
 
 syntty = executable('syntty',

@@ -27,6 +27,7 @@
  */
 #define _GNU_SOURCE
 #include "syntty.h"
+#include "config.h"   /* SYNTTY_VERSION, for DA2 and XTVERSION */
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -548,6 +549,68 @@ static void dsr(st_vt_t *vt)
 		vt->unhandled_csi++;
 }
 
+/* ── "what are you?" — DA1, DA2 and XTVERSION ──────────────────────────────
+ *
+ *     CSI c     CSI 0 c    → CSI ? 62 ; 22 c          DA1: VT220-class, colour
+ *     CSI > c   CSI > 0 c  → CSI > 1 ; 100 ; 0 c      DA2: VT220, version, 0
+ *     CSI > q   CSI > 0 q  → DCS > | syntty(0.1.0) ST XTVERSION
+ *
+ * Any other parameter, any other private prefix (DA3 is `CSI = c`), and any
+ * INTERMEDIATE byte is not one of these questions and is counted. ⚠ The
+ * intermediate check is not decoration: csi_dispatch() is reached with it
+ * set and does not look, and `CSI 5 SP q` — DECSCUSR, the cursor shape vim
+ * and every vi-mode shell send on each mode change — ends in the same 'q'.
+ *
+ * ── DA1 ──
+ *
+ * ⚠ AN UNANSWERED DA1 TURNS EVERY OTHER PROBE INTO A TIMEOUT. Every terminal
+ * since the VT100 answers it, so programs send it as a SENTINEL after a query
+ * that might go unanswered — crossterm's keyboard probe is `CSI ? u` then
+ * `CSI c` — and read "DA1 arrived first" as "the other query is unsupported".
+ *
+ * ⚠ NO 4. Attribute 4 is SIXEL, and syntty speaks the kitty graphics protocol,
+ * not sixel — DCS is swallowed whole. Claiming it would have chafa, lsix and
+ * every sixel-aware program send images that vanish.
+ *
+ * ── DA2 ──
+ *
+ * Pp 1 is VT220, which is what DA1's 62 already says. Pc is 0, as xterm sends.
+ *
+ * ⚠ THE VERSION IS A FEATURE SWITCH IN OTHER PEOPLE'S CODE, so it is syntty's
+ * own (major*10000 + minor*100 + patch: 0.1.0 is 100 — foot's numbering, which
+ * foot 1.28.0 sends zero-padded as 012800) and not a borrowed xterm patch level. vim (term.c, handle_version_response) reads it
+ * as one: below 95 it assumes the underline colour SGR 58 works — which syntty
+ * does not parse, and `58;2;r;g;b` would come out as dim, bold and italic;
+ * from 95 it turns on mouse dragging; from 141 it starts XTGETTCAP queries,
+ * a DCS syntty swallows unanswered; from 277 SGR mouse. emacs (xterm.el)
+ * uses OSC 52 from 203, modifyOtherKeys from 216 and reads a Pp of 1 above
+ * 2000 as gnome-terminal. 100 is past the first trap and short of the rest.
+ *
+ * ── XTVERSION ──
+ *
+ * `name(version)` in a DCS, the form xterm (`XTerm(390)`), foot and kitty
+ * use. tmux matches the name against terminals it knows (tty-keys.c) and keeps
+ * any other as the client's terminal type, so an unknown name is safe there. */
+static void device_attributes(st_vt_t *vt)
+{
+	if (vt->intermediate || param_raw(vt, 0) != 0)
+		vt->unhandled_csi++;
+	else if (vt->priv == 0)
+		vt_reply(vt, "\033[?62;22c");
+	else if (vt->priv == '>')
+		vt_reply(vt, "\033[>1;%d;0c", SYNTTY_VERSION_NUM);
+	else
+		vt->unhandled_csi++;
+}
+
+static void xtversion(st_vt_t *vt)
+{
+	if (vt->priv == '>' && !vt->intermediate && param_raw(vt, 0) == 0)
+		vt_reply(vt, "\033P>|syntty(%s)\033\\", SYNTTY_VERSION);
+	else
+		vt->unhandled_csi++;
+}
+
 /* ── CSI dispatch ───────────────────────────────────────────────────────── */
 
 static void csi_dispatch(st_vt_t *vt, uint8_t final)
@@ -558,9 +621,11 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	 * decoration. `ESC[>4;2m` is XTMODKEYS and has nothing to do with SGR —
 	 * falling through to the colour handler applied "4" as underline and "2"
 	 * as dim to everything the program printed afterwards. Only the mode
-	 * setters, the keyboard protocol and DECXCPR (`CSI ? 6 n`) have a private
-	 * form this stage understands — and each tests the prefix itself. */
-	if (vt->priv && final != 'h' && final != 'l' && final != 'u' && final != 'n') {
+	 * setters, the keyboard protocol, DECXCPR (`CSI ? 6 n`), DA2 (`CSI > c`)
+	 * and XTVERSION (`CSI > q`) have a private form this stage understands —
+	 * and each tests the prefix itself. */
+	if (vt->priv && final != 'h' && final != 'l' && final != 'u' && final != 'n'
+	    && final != 'c' && final != 'q') {
 		vt->unhandled_csi++;
 		return;
 	}
@@ -684,29 +749,8 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 		g->cur_style = st_style_intern(g, &vt->style);
 		st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
 		break;
-	/* DA1 — "what are you?" — answered `CSI ? 62 ; 22 c`: VT220-class (62),
-	 * with ANSI colour (22).
-	 *
-	 * ⚠ AN UNANSWERED DA1 TURNS EVERY OTHER PROBE INTO A TIMEOUT. Every
-	 * terminal since the VT100 answers it, so programs send it as a SENTINEL
-	 * after a query that might go unanswered — crossterm's keyboard probe is
-	 * `CSI ? u` then `CSI c` — and read "DA1 arrived first" as "the other
-	 * query is unsupported". Without it, a probe for anything syntty lacks
-	 * costs the program its whole timeout instead of one round trip.
-	 *
-	 * ⚠ NO 4. Attribute 4 is SIXEL, and syntty speaks the kitty graphics
-	 * protocol, not sixel — DCS is swallowed whole. Claiming it would have
-	 * chafa, lsix and every sixel-aware program send images that vanish.
-	 *
-	 * Only `CSI c` and `CSI 0 c` are the question. A non-zero parameter is
-	 * not answered, and DA2/DA3 (`CSI > c`, `CSI = c`) never reach here: the
-	 * private-prefix gate at the top of this function counts them. */
-	case 'c':
-		if (param_raw(vt, 0) == 0)
-			vt_reply(vt, "\033[?62;22c");
-		else
-			vt->unhandled_csi++;
-		break;
+	case 'c': device_attributes(vt); break;
+	case 'q': xtversion(vt); break;
 	default:
 		/* COUNTED, not silently dropped. A stage with no renderer cannot
 		 * tell "drew nothing" from "was never asked", so the parser keeps

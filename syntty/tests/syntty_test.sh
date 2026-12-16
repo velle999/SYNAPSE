@@ -1869,18 +1869,74 @@ r=$(kbd '\033[?u\033[c')
 echo "$r" | seen 'reply *ESC\[?0uESC\[?62;22c$'
 check "...after a probe, the probe's answer comes first and DA1 second" $?
 
-# ⚠ THE PREFIX IS THE SEQUENCE. DA2 (CSI > c) and DA3 (CSI = c) are other
-# questions; answering them with DA1 hands a program a version string in the
-# wrong shape.
-r=$(kbd '\033[>c\033[=c\033[1c')
-echo "$r" | seen 'reply' && bad "DA2, DA3 and a non-zero DA1 are not answered as DA1" \
-                          || ok  "DA2, DA3 and a non-zero DA1 are not answered as DA1"
-echo "$r" | seen '^unhandled *3 CSI'
-check "...and all three are counted" $?
+# ⚠ THE PREFIX IS THE SEQUENCE. DA3 (CSI = c) is another question, and a
+# non-zero DA1 is not the question at all; answering either with DA1 hands a
+# program a reply in the wrong shape. (DA2, CSI > c, has its own answer —
+# below — and until 44 was in this list.)
+r=$(kbd '\033[=c\033[1c')
+echo "$r" | seen 'reply' && bad "DA3 and a non-zero DA1 are not answered" \
+                          || ok  "DA3 and a non-zero DA1 are not answered"
+echo "$r" | seen '^unhandled *2 CSI'
+check "...and both are counted" $?
 
 [ -z "$(printf '\033[c' | "$ST" dump - | tr -d ' \n')" ] \
     && ok "...and no part of the DA1 answer is drawn" \
     || bad "...and no part of the DA1 answer is drawn"
+
+# ── "which terminal, which version?" — DA2 and XTVERSION ────────────────────
+#
+# Both carry the version `--version` prints, from meson's project(). DA2 takes
+# it as ONE number, major*10000 + minor*100 + patch, and that number is a
+# feature switch in vim and emacs — see device_attributes() in vt.c for why it
+# must stay below 141 while syntty cannot answer XTGETTCAP.
+V=$("$ST" --version | awk '{print $2}')
+IFS=. read -r vmaj vmin vpat <<EOF
+$V
+EOF
+VNUM=$((vmaj * 10000 + vmin * 100 + vpat))
+
+r=$(kbd '\033[>c')
+echo "$r" | seen "reply *ESC\[>1;${VNUM};0c\$"
+check "DA2 (CSI > c) is answered VT220, version $VNUM, 0" $?
+
+r=$(kbd '\033[>0c')
+echo "$r" | seen "reply *ESC\[>1;${VNUM};0c\$"
+check "...and so is the explicit form, CSI > 0 c" $?
+
+# ⚠ THE NUMBER IS A SWITCH IN OTHER PEOPLE'S CODE. vim sends XTGETTCAP from
+# 141 (a DCS syntty swallows unanswered) and assumes SGR 58 below 95 (which
+# syntty does not parse); emacs reads Pp 1 above 2000 as gnome-terminal.
+[ "$VNUM" -ge 95 ] && [ "$VNUM" -lt 141 ] \
+    && ok "...and its version ($VNUM) sits where vim and emacs enable nothing syntty lacks" \
+    || bad "...and its version ($VNUM) sits where vim and emacs enable nothing syntty lacks"
+
+echo "$r" | seen 'ESC\[?62' \
+    && bad "...and DA2 is not answered in DA1's shape" \
+    || ok  "...and DA2 is not answered in DA1's shape"
+
+r=$(kbd '\033[>q')
+echo "$r" | seen "reply *ESCP>|syntty(${V})ESC\\\\\$"
+check "XTVERSION (CSI > q) is answered syntty($V), in a DCS" $?
+
+r=$(kbd '\033[>0q')
+echo "$r" | seen "reply *ESCP>|syntty(${V})ESC\\\\\$"
+check "...and so is the explicit form, CSI > 0 q" $?
+
+# ⚠ 'q' IS A CROWDED FINAL BYTE. `CSI 5 SP q` is DECSCUSR — the cursor shape,
+# sent by vim and every vi-mode shell on each mode change — and it reaches
+# the same dispatch with only the SPACE to tell it apart. Answering it with a
+# version string would land in the program's input on every keystroke that
+# switches mode.
+r=$(kbd '\033[5 q\033[>1q\033[>1c')
+echo "$r" | seen 'reply' \
+    && bad "a cursor shape (CSI 5 SP q) and non-zero DA2/XTVERSION are not answered" \
+    || ok  "a cursor shape (CSI 5 SP q) and non-zero DA2/XTVERSION are not answered"
+echo "$r" | seen '^unhandled *3 CSI'
+check "...and all three are counted" $?
+
+[ -z "$(printf '\033[>c\033[>q' | "$ST" dump - | tr -d ' \n')" ] \
+    && ok "...and no part of either answer is drawn" \
+    || bad "...and no part of either answer is drawn"
 
 # ── origin mode (DECOM): moves that start from where the cursor IS ──────────
 #
@@ -2510,6 +2566,15 @@ else
         >/dev/null 2>&1
     grep -q '\[3;5R' "$T/cpr" 2>/dev/null
     check "a child that asks where the cursor is gets the answer back" $?
+
+    # And the first answer that travels back as a DCS, not a CSI or an OSC:
+    # XTVERSION. ESC P > | syntty( V ) ESC \ is 14 bytes plus the version.
+    xv=$("$ST" --version | awk '{print $2}')
+    caged 30 --no-config win -- /bin/sh -c \
+        "stty raw -echo; printf '\033[>q'; dd bs=1 count=$((14 + ${#xv})) 2>/dev/null > $T/xtv" \
+        >/dev/null 2>&1
+    grep -qF "P>|syntty($xv)" "$T/xtv" 2>/dev/null
+    check "a child that asks which terminal this is gets syntty($xv) back" $?
 
     # ⚠ THE BAR TAKES A ROW, AND THE CHILD HAS TO BE TOLD. Asked of `stty`
     # rather than of our own statistics, because what matters is the size the
