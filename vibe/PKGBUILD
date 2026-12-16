@@ -404,7 +404,8 @@ pkgver=0.1.0
 #   flows_test §16 (212 in all): every path from runs of ten shapes is a box
 #   of its picture; window_test loads a watched run and the editor at 460
 #   and 1200 wide.
-pkgrel=54
+# 55: README — a chosen box in the workflow editor also moves and goes in a box.
+pkgrel=55
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

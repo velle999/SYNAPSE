@@ -442,7 +442,7 @@ then use the buttons under the diagram:
 | Chosen | What you can do |
 |---|---|
 | a step | change who does it, add a step after or before it, move it left or right, put it in a box, remove it |
-| a box | add a branch or a lane, change a loop's passes, take its steps out of the box, remove it |
+| a box | move it left or right, put it in another box, add a branch or a lane, change a loop's passes, take its steps out of the box, remove it |
 | a route's lane | change its words |
 | nothing | add a step at the end, or hand the answer on to another workflow |
 
