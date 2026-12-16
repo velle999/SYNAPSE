@@ -334,6 +334,26 @@
 # trip through a headless cage. 40: 295 ok, meson test 2/2, ASan build 2/2.
 # A real prompt_toolkit 3.0.53 session in a headless cage reports
 # CPR_Support.SUPPORTED on 40 and NOT_SUPPORTED on 39.
+#
+# ── 0.1.0-41: DA1 is answered, and origin mode stops counting twice ─────────
+#
+# DA1 (`CSI c`, `CSI 0 c`) is answered `CSI ? 62 ; 22 c` — VT220-class with
+# ANSI colour, and no 4, because syntty does not draw sixel. Programs send DA1
+# as the sentinel after a probe that might go unanswered, so with no DA1 every
+# probe for something syntty lacks cost the program its whole timeout. DA2,
+# DA3 and a non-zero DA1 are still counted, not answered.
+#
+# Under DECOM, CHA/HPA (`CSI G`, `` CSI ` ``), CNL/CPL (`CSI E`, `CSI F`) and
+# both restores (`CSI u`, `ESC 8`) passed the cursor's SCREEN row to
+# st_move_to(), which treats its row as region-relative and added the region
+# top again. With region 5;10, origin on, cursor at 2;3, `CSI 7 G` landed on
+# the region bottom; `CSI 20 F` left the region altogether. They now go
+# through st_move_to_abs() (grid.c), which keeps the cursor in the region and
+# is st_move_to() exactly with origin mode off. Found by 40's CPR.
+#
+# Test: 19 new assertions, 11 of which fail on 40 (two read the SCREEN,
+# because CPR cannot report a row above the region). 41: 314 ok, meson test
+# 2/2, ASan build 2/2.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -341,7 +361,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=40
+pkgrel=41
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

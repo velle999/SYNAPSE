@@ -627,10 +627,13 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	case 'B': st_move_by(g, 0,  param(vt, 0, 1)); break;
 	case 'C': st_move_by(g,  param(vt, 0, 1), 0); break;
 	case 'D': st_move_by(g, -param(vt, 0, 1), 0); break;
-	case 'E': st_move_to(g, 0, g->cy + param(vt, 0, 1)); break;
-	case 'F': st_move_to(g, 0, g->cy - param(vt, 0, 1)); break;
+	/* ⚠ _abs, NOT st_move_to: these rows come from g->cy, which is already a
+	 * screen row. st_move_to would add the region top again under DECOM —
+	 * see st_move_to_abs. The two restores below are the same case. */
+	case 'E': st_move_to_abs(g, 0, g->cy + param(vt, 0, 1)); break;
+	case 'F': st_move_to_abs(g, 0, g->cy - param(vt, 0, 1)); break;
 	case 'G':
-	case '`': st_move_to(g, param(vt, 0, 1) - 1, g->cy); break;
+	case '`': st_move_to_abs(g, param(vt, 0, 1) - 1, g->cy); break;
 	case 'H':
 	case 'f': st_move_to(g, param(vt, 1, 1) - 1, param(vt, 0, 1) - 1); break;
 	case 'I': st_tab(g, param(vt, 0, 1)); break;
@@ -659,7 +662,30 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 	case 'u':
 		vt->style = vt->saved_style;
 		g->cur_style = st_style_intern(g, &vt->style);
-		st_move_to(g, vt->saved_cx, vt->saved_cy);
+		st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
+		break;
+	/* DA1 — "what are you?" — answered `CSI ? 62 ; 22 c`: VT220-class (62),
+	 * with ANSI colour (22).
+	 *
+	 * ⚠ AN UNANSWERED DA1 TURNS EVERY OTHER PROBE INTO A TIMEOUT. Every
+	 * terminal since the VT100 answers it, so programs send it as a SENTINEL
+	 * after a query that might go unanswered — crossterm's keyboard probe is
+	 * `CSI ? u` then `CSI c` — and read "DA1 arrived first" as "the other
+	 * query is unsupported". Without it, a probe for anything syntty lacks
+	 * costs the program its whole timeout instead of one round trip.
+	 *
+	 * ⚠ NO 4. Attribute 4 is SIXEL, and syntty speaks the kitty graphics
+	 * protocol, not sixel — DCS is swallowed whole. Claiming it would have
+	 * chafa, lsix and every sixel-aware program send images that vanish.
+	 *
+	 * Only `CSI c` and `CSI 0 c` are the question. A non-zero parameter is
+	 * not answered, and DA2/DA3 (`CSI > c`, `CSI = c`) never reach here: the
+	 * private-prefix gate at the top of this function counts them. */
+	case 'c':
+		if (param_raw(vt, 0) == 0)
+			vt_reply(vt, "\033[?62;22c");
+		else
+			vt->unhandled_csi++;
 		break;
 	default:
 		/* COUNTED, not silently dropped. A stage with no renderer cannot
@@ -681,7 +707,7 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 	case '8':
 		vt->style = vt->saved_style;
 		g->cur_style = st_style_intern(g, &vt->style);
-		st_move_to(g, vt->saved_cx, vt->saved_cy);
+		st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
 		break;
 	case 'D': st_newline(g); break;
 	case 'E': st_carriage_return(g); st_newline(g); break;

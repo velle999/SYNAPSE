@@ -1844,6 +1844,112 @@ check "...and both are counted" $?
     && ok "...and no part of a position answer is drawn" \
     || bad "...and no part of a position answer is drawn"
 
+# ── "what are you?" — DA1 ───────────────────────────────────────────────────
+#
+# ⚠ DA1 IS THE SENTINEL. Programs send it after a query that might go
+# unanswered and read "DA1 came first" as "unsupported"; with no DA1 at all,
+# every such probe costs its whole timeout. syntty answered nothing until 41.
+r=$(kbd '\033[c')
+echo "$r" | seen 'reply *ESC\[?62;22c$'
+check "a device attributes request (CSI c) is answered VT220 + colour" $?
+
+r=$(kbd '\033[0c')
+echo "$r" | seen 'reply *ESC\[?62;22c$'
+check "...and so is the explicit form, CSI 0 c" $?
+
+# ⚠ NO SIXEL (4) IN THE LIST. syntty swallows DCS; a program told it has
+# sixel sends images that vanish.
+echo "$r" | seen 'ESC\[?[0-9;]*\b4\b[0-9;]*c' \
+    && bad "...and it does not claim sixel, which it does not draw" \
+    || ok  "...and it does not claim sixel, which it does not draw"
+
+# The sentinel pattern itself: probe, then DA1. The probe's answer has to come
+# FIRST, or the program reads the probe as unsupported.
+r=$(kbd '\033[?u\033[c')
+echo "$r" | seen 'reply *ESC\[?0uESC\[?62;22c$'
+check "...after a probe, the probe's answer comes first and DA1 second" $?
+
+# ⚠ THE PREFIX IS THE SEQUENCE. DA2 (CSI > c) and DA3 (CSI = c) are other
+# questions; answering them with DA1 hands a program a version string in the
+# wrong shape.
+r=$(kbd '\033[>c\033[=c\033[1c')
+echo "$r" | seen 'reply' && bad "DA2, DA3 and a non-zero DA1 are not answered as DA1" \
+                          || ok  "DA2, DA3 and a non-zero DA1 are not answered as DA1"
+echo "$r" | seen '^unhandled *3 CSI'
+check "...and all three are counted" $?
+
+[ -z "$(printf '\033[c' | "$ST" dump - | tr -d ' \n')" ] \
+    && ok "...and no part of the DA1 answer is drawn" \
+    || bad "...and no part of the DA1 answer is drawn"
+
+# ── origin mode (DECOM): moves that start from where the cursor IS ──────────
+#
+# ⚠ THE REGION TOP WAS COUNTED TWICE. CHA, CNL, CPL and both restores took the
+# cursor's SCREEN row and handed it to a move that treats its row as
+# region-relative under DECOM, so the region top was added again. Region 5-10,
+# origin on, cursor at region row 2: CHA left it at region row 6 — the region
+# bottom, clamped — where every other terminal leaves the row alone.
+dec='\033[5;10r\033[?6h\033[2;3H'
+
+r=$(kbd "${dec}\033[7G\033[6n")
+echo "$r" | seen 'reply *ESC\[2;7R$'
+check "in origin mode, CHA (CSI G) changes the column and not the row" $?
+
+r=$(kbd "${dec}\033[7\`\033[6n")
+echo "$r" | seen 'reply *ESC\[2;7R$'
+check "...and so does HPA (CSI \`)" $?
+
+r=$(kbd "${dec}\033[E\033[6n")
+echo "$r" | seen 'reply *ESC\[3;1R$'
+check "...CNL (CSI E) moves one row down, not to the region bottom" $?
+
+r=$(kbd "${dec}\033[F\033[6n")
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "...CPL (CSI F) moves one row up" $?
+
+# Past either edge, the cursor stays inside the region — origin mode's promise.
+r=$(kbd "${dec}\033[20E\033[6n")
+echo "$r" | seen 'reply *ESC\[6;1R$'
+check "...CNL past the region stops on its last row" $?
+
+r=$(kbd "${dec}\033[20F\033[6n")
+echo "$r" | seen 'reply *ESC\[1;1R$'
+check "...CPL past the region stops on its first row" $?
+
+# ⚠ THE ANSWER ALONE CANNOT SEE THIS ONE. The double count put the cursor on
+# screen row 1, ABOVE the region, and CPR — which cannot report a row above
+# the origin — still said 1;1. Only the screen shows it: the X belongs on
+# absolute row 5, the region's first.
+row=$(printf "${dec}\033[20FX" | "$ST" dump - --cols=10 --rows=12 | sed -n '5p')
+[ "$row" = "X" ] \
+    && ok "...and on the SCREEN it is the region's first row, not the screen's" \
+    || bad "...and on the SCREEN it is the region's first row, not the screen's (row 5 is '$row')"
+
+r=$(kbd "${dec}\033[s\033[5;9H\033[u\033[6n")
+echo "$r" | seen 'reply *ESC\[2;3R$'
+check "...CSI s / CSI u restores the cursor where it was saved" $?
+
+# \x1b, not \033: printf may read `\0337` as the one octal byte 0337.
+r=$(kbd "${dec}\x1b7\033[5;9H\x1b8\033[6n")
+echo "$r" | seen 'reply *ESC\[2;3R$'
+check "...and so does DECSC / DECRC (ESC 7 / ESC 8)" $?
+
+# On the SCREEN, not only in the answer: the X is drawn on absolute row 6
+# (region row 2), column 7. The double count put it on row 10.
+row=$(printf "${dec}\033[7GX" | "$ST" dump - --cols=10 --rows=12 | sed -n '6p')
+[ "$row" = "      X" ] \
+    && ok "...and the text lands there: CHA under DECOM draws on the right row" \
+    || bad "...and the text lands there: CHA under DECOM draws on the right row (row 6 is '$row')"
+
+# With origin mode OFF nothing moved: the same sequences, absolute rows.
+r=$(kbd '\033[5;10r\033[8;3H\033[7G\033[6n')
+echo "$r" | seen 'reply *ESC\[8;7R$'
+check "with origin mode off, CHA inside a region is unchanged" $?
+
+r=$(kbd '\033[3;3H\033[2E\033[6n')
+echo "$r" | seen 'reply *ESC\[5;1R$'
+check "...and so is CNL" $?
+
 # ── the font lookup, and the cache that exists to skip it ───────────────────
 #
 # ⚠ THE ONE PART OF THIS FILE THAT NEEDS SOMETHING INSTALLED. The rule at the

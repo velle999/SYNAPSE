@@ -329,7 +329,8 @@ void st_newline(st_grid_t *g);          /* LF, honouring the scroll region */
 void st_carriage_return(st_grid_t *g);
 void st_backspace(st_grid_t *g);
 void st_tab(st_grid_t *g, int n);
-void st_move_to(st_grid_t *g, int col, int row);
+void st_move_to(st_grid_t *g, int col, int row);     /* row: DECOM-relative */
+void st_move_to_abs(st_grid_t *g, int col, int row); /* row: a screen row */
 void st_move_by(st_grid_t *g, int dcol, int drow);
 void st_scroll_up(st_grid_t *g, int n);   /* feeds the scrollback */
 void st_scroll_down(st_grid_t *g, int n);

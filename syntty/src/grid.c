@@ -952,6 +952,30 @@ void st_move_to(st_grid_t *g, int col, int row)
 	g->wrap_next = false;
 }
 
+/* The same move, for a row that is already a SCREEN row — one computed from
+ * g->cy, or a saved cursor.
+ *
+ * ⚠ st_move_to() TAKES A PROGRAM'S COORDINATE, which under DECOM is counted
+ * from the top of the scroll region, and adds g->top to it. Handing it g->cy —
+ * which is absolute — counted the region top twice: with the region at rows
+ * 5-10 and origin mode on, CHA (`CSI 7 G`) at region row 2 left the row alone
+ * on every terminal but this one, where it landed on absolute row 9, clamped
+ * to the region bottom. CNL, CPL and both cursor restores did the same. It
+ * went unseen until 0.1.0-40 could answer CPR and the suite could ask.
+ *
+ * Under DECOM the row is still CONFINED to the region, as xterm confines a
+ * restore: converted to region-relative, clamped to it, and passed on. With
+ * origin mode off this is st_move_to() exactly. */
+void st_move_to_abs(st_grid_t *g, int col, int row)
+{
+	if (g->origin) {
+		if (row < g->top) row = g->top;
+		if (row > g->bot) row = g->bot;
+		row -= g->top;
+	}
+	st_move_to(g, col, row);
+}
+
 void st_move_by(st_grid_t *g, int dcol, int drow)
 {
 	int col = g->cx + dcol;
