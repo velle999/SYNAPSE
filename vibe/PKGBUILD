@@ -197,7 +197,45 @@ pkgver=0.1.0
 #   fake Telegram and a fake provider, one task end to end in its own process.
 #   All eleven suites green. Not yet run against Telegram itself: the build
 #   box has no bot.
-pkgrel=45
+# 46: DISCORD AND SLACK, BESIDE TELEGRAM. `vibe channel add discord` takes a
+#   bot token and prints the link that adds the bot to a server (Discord lets
+#   you DM a bot only when you share one); `vibe channel add slack` takes the
+#   bot token (xoxb-) and an app-level token (xapp-, connections:write), and
+#   `vibe channel manifest slack` prints the app to paste into Slack. Both
+#   push messages only over a websocket, so receiving needs python-websockets
+#   (a new optdepend; sending is urllib as before): vibe/chatlink.py holds the
+#   socket in a thread and hands channeld the same poll() Telegram has, with
+#   reconnects of its own and only a refusal surfacing as fatal.
+#   Discord (vibe/discord.py): the Gateway with the DIRECT_MESSAGES intent
+#   alone (DM content needs no privileged intent), heartbeat, resume on a
+#   drop and on op 7, identify afresh after 4007/4009, 4004 and 4010–4014 end
+#   the listener. The commands are REGISTERED (global, BOT_DM context), /pair
+#   included — Discord's docs do not say what its client does with "/status"
+#   typed when no such command exists. A command is acknowledged at once and
+#   the reply fills in its "thinking…". Markdown escaped (a command shown for
+#   approval keeps its * and _), links left as links, allowed_mentions none.
+#   Slack (vibe/slack.py): Socket Mode, every envelope acknowledged first;
+#   Slack takes every "/…" message as its own command, so the manifest
+#   registers one, /vibe, and `/vibe status` arrives as /status. Chats are
+#   keyed by the owner's user id; message ids are "<channel>:<ts>" so an edit
+#   finds its DM. mrkdwn off, & < > escaped; a question is a plain_text
+#   section, and its edit names the blocks it keeps, which drops the buttons.
+#   Ids are text now (channel.is_owner / same): Slack's are letters, and
+#   Telegram's ints compare equal to their text. Connecting another app
+#   replaces the one before and forgets its owners and tokens; another bot of
+#   the same app forgets the owners too (channel.json keeps `bot_id`), since a
+#   Discord DM channel belongs to one bot and a Slack id to one workspace. The
+#   window's ☰ ▸ Chat app connects either, and hides both Slack tokens.
+#   Fixed: a new bot token kept the OLD bot's Telegram update offset, and the
+#   first poll from it would mark the new bot's first messages received —
+#   `add` now forgets the offset. The Telegram command menu is set once the
+#   bot has answered, not once at start whatever the network was doing.
+#   tests/chatapps_test.py: 98 assertions against a fake Discord (REST and
+#   Gateway) and a fake Slack (Web API and Socket Mode), a task end to end in
+#   its own process on each; exits 77 without python-websockets. All twelve
+#   suites green. Not run against Discord or Slack themselves: no bot on the
+#   build box.
+pkgrel=46
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -238,6 +276,9 @@ optdepends=(
     # not reachable through an OpenAI-compatible shim without losing adaptive
     # thinking, the tool-use blocks and the refusal stop reason.
     'python-anthropic: the Claude cloud backend (vibe provider anthropic)'
+    # Discord and Slack push messages only over a websocket; Telegram, and
+    # SENDING to all three, need nothing but urllib.
+    'python-websockets: the chat app on Discord or Slack (vibe channel add discord|slack)'
 )
 
 # Built from the local working tree (the synapd backend is not upstream yet) via

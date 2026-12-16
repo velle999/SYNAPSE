@@ -852,8 +852,9 @@ FloatingWindow {
                             onTriggered: root.prefill("/crew add ")
                         }
                     }
-                    // The phone: tasks sent from Telegram, and the questions
-                    // an unattended run asks there. vibe/channel.py.
+                    // The phone: tasks sent from Telegram, Discord or Slack,
+                    // and the questions an unattended run asks there.
+                    // vibe/channel.py.
                     SynMenu {
                         title: "Chat app"
                         SynMenuItem {
@@ -863,6 +864,18 @@ FloatingWindow {
                         SynMenuItem {
                             text: "Connect Telegram…"
                             onTriggered: root.prefill("/channel add telegram ")
+                        }
+                        SynMenuItem {
+                            text: "Connect Discord…"
+                            onTriggered: root.prefill("/channel add discord ")
+                        }
+                        SynMenuItem {
+                            text: "Connect Slack…"
+                            onTriggered: root.prefill("/channel add slack ")
+                        }
+                        SynMenuItem {
+                            text: "Slack app manifest"
+                            onTriggered: root.slash("/channel manifest slack")
                         }
                         SynMenuItem {
                             text: "Pairing code"
@@ -1661,7 +1674,7 @@ FloatingWindow {
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
-                            ["/channel", "the chat app — add telegram <token>, pair, set, test"]]
+                            ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]
 
                     Rectangle {
                         id: hrowItem

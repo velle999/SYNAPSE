@@ -1,15 +1,22 @@
 """channel.py — the chat app: a phone that gives vibe work and says yes or no.
 
-One chat app per desktop — Telegram — paired to its owner's account. From the
-phone the owner sends a task and gets the answer back; a routine's result is
-sent there when it ends; and an unattended run that wants a tool behind the
-confirm gate (a write, a command, a launcher) ASKS THERE and waits for Allow or
-Decline, instead of declining at once.
+One chat app per desktop — Telegram, Discord or Slack — paired to its owner's
+account. From the phone the owner sends a task and gets the answer back; a
+routine's result is sent there when it ends; and an unattended run that wants
+a tool behind the confirm gate (a write, a command, a launcher) ASKS THERE and
+waits for Allow or Decline, instead of declining at once.
+
+The three differ only in their client (telegram.py, discord.py, slack.py),
+which turns what the app sends into the same plain events and sends the same
+plain text back. Telegram is long-polled over HTTPS; Discord and Slack deliver
+messages and button presses only over a websocket — the Gateway, Socket Mode —
+so RECEIVING from them needs python-websockets (an optdepend). Sending needs
+nothing but urllib, for all three.
 
 Three processes take part:
 
   vibe channel serve   (vibe-channel.service) the only one that RECEIVES. It
-                       long-polls Telegram, runs the chat commands, starts a
+                       listens to the app, runs the chat commands, starts a
                        job for each task, and holds the questions open on a
                        socket until their answer comes in. channeld.py.
   a job                `vibe channel job <id>` for a task from the chat (a
@@ -17,19 +24,27 @@ Three processes take part:
                        routine. Its gate asks through the socket; its answer
                        it SENDS ITSELF.
   anything that sends  sending needs only the token: say() posts straight to
-                       Telegram from whichever process has something to say.
+                       the app from whichever process has something to say.
 
 ⛔ ONLY THE OWNER. Nothing a stranger sends is acted on — not a task, not a
 button. An account becomes an owner by sending the one-time code `vibe channel
-pair` prints (10 minutes, 5 tries, kept here only as a hash). Group chats are
-ignored entirely: the bot works in a private chat with its owner.
+pair` prints (10 minutes, 5 tries, kept here only as a hash). Group chats and
+server channels are ignored entirely: the bot works in a private chat with its
+owner.
 
-⛔ WHAT CROSSES TO TELEGRAM. The task, the answer, and for each question the
-command or the file and the start of its contents. Telegram's servers carry
+⛔ IDS ARE TEXT. Telegram's are numbers, Discord's are numbers too big to be
+anything but strings in JSON, Slack's are letters (U0123ABC). An owner's id
+is compared as str() on both sides, and a chat or message id goes back to the
+client that made it exactly as it came.
+
+⛔ WHAT CROSSES TO THE APP. The task, the answer, and for each question the
+command or the file and the start of its contents. The app's servers carry
 all of it; a desktop whose work must not leave it does not pair a chat app.
 
   ~/.config/synui/ai/channel.json   which app, its owners, the settings (0600)
-  the keyring (or telegram.key)     the bot token — secrets.py, like an API key
+  the keyring (or <app>.key)        the bot token — secrets.py, like an API key
+                                    (Slack has two: slack, and slack-app for
+                                    its Socket Mode connection)
   $XDG_RUNTIME_DIR/vibe/            channel.sock, and chat-jobs/ (one task
                                     each, read once by the job it starts)
 
@@ -47,7 +62,12 @@ import socket
 import time
 from pathlib import Path
 
-KINDS = ("telegram",)
+KINDS = ("telegram", "discord", "slack")
+TITLES = {"telegram": "Telegram", "discord": "Discord", "slack": "Slack"}
+# What a command is typed as. Slack takes every message that starts with "/"
+# as a command of its own and sends unknown ones nowhere, so its commands are
+# words after the one slash command the app registers.
+PREFIX = {"slack": "/vibe "}
 REPORTS = ("all", "failures", "none")
 WAIT_DEFAULT = 10           # minutes a question waits for its answer
 WAIT_MAX = 120
@@ -60,6 +80,29 @@ STALE_SECONDS = 600
 
 class ChannelError(Exception):
     """Something the person has to fix, said in words they can act on."""
+
+
+class TransportError(Exception):
+    """What the app (or the network) said. Every client raises this or a
+    subclass of it, and none of them puts a token in one — Telegram's is in
+    every URL, Discord's and Slack's in every header.
+
+    `code` is the app's own number where it has one (HTTP status, Gateway
+    close code), 0 when the app was never reached. `fatal` means listening
+    again cannot help — a token the app refuses, an intent it will not grant —
+    and the listener stops rather than retrying for ever. `conflict` is
+    Telegram's 409: something else is reading this bot's messages."""
+
+    fatal = False
+    conflict = False
+
+    def __init__(self, message: str, code: int = 0, retry_after: float = 0,
+                 fatal: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.retry_after = retry_after
+        if fatal:
+            self.fatal = True
 
 
 # ── where things are ────────────────────────────────────────────────────────
@@ -138,8 +181,27 @@ def owners(c: dict | None = None) -> list[dict]:
     return [o for o in c.get("owners", []) if isinstance(o, dict) and o.get("id")]
 
 
-def owner_ids(c: dict | None = None) -> set[int]:
-    return {int(o["id"]) for o in owners(c)}
+def owner_ids(c: dict | None = None) -> set[str]:
+    return {str(o["id"]) for o in owners(c)}
+
+
+def is_owner(user, c: dict | None = None) -> bool:
+    return bool(user) and str(user) in owner_ids(c)
+
+
+def same(a, b) -> bool:
+    """Two chat or message ids are the same one. Telegram's are ints, a spool
+    file or channel.json may hand one back as either — compare them as text."""
+    return bool(a) and bool(b) and str(a) == str(b)
+
+
+def title(k: str = "") -> str:
+    return TITLES.get(k or kind(), "the chat app")
+
+
+def prefix(k: str = "") -> str:
+    """"/" — or "/vibe " in Slack: what goes before `status`."""
+    return PREFIX.get(k or kind(), "/")
 
 
 def reports(c: dict | None = None) -> str:
@@ -162,20 +224,49 @@ def token(k: str = "") -> str:
     return secrets.get(k or kind() or "telegram")
 
 
+# Slack's second token: the app-level one (xapp-…) that opens Socket Mode.
+SLACK_APP = "slack-app"
+
+
+def secret_names(k: str) -> list[str]:
+    """Every name a kind keeps in secrets.py."""
+    return [k, SLACK_APP] if k == "slack" else [k]
+
+
 def configured(c: dict | None = None) -> bool:
     """A chat app with a token and at least one owner: somebody to ask."""
     c = load() if c is None else c
-    return bool(kind(c) and owners(c) and token(kind(c)))
+    k = kind(c)
+    return bool(k and owners(c) and all(token(n) for n in secret_names(k)))
 
 
-def transport(k: str = "", tok: str = ""):
+def transport(k: str = "", tok: str = "", app_tok: str = ""):
     """The client for the configured app, or None."""
     k = k or kind()
     tok = tok or (token(k) if k else "")
-    if k == "telegram" and tok:
+    if not tok:
+        return None
+    if k == "telegram":
         from vibe.telegram import Telegram
         return Telegram(tok)
+    if k == "discord":
+        from vibe.discord import Discord
+        return Discord(tok)
+    if k == "slack":
+        from vibe.slack import Slack
+        return Slack(tok, app_tok or token(SLACK_APP))
     return None
+
+
+def websockets_missing() -> str:
+    """"" when this desktop can LISTEN to Discord and Slack, else what to do.
+    Sending to them needs nothing; hearing from them needs a websocket."""
+    try:
+        import websockets.sync.client  # noqa: F401
+    except ImportError:
+        return ("listening to Discord or Slack needs python-websockets — "
+                "`sudo pacman -S python-websockets`")
+    return ""
 
 
 # ── pairing ─────────────────────────────────────────────────────────────────
@@ -206,7 +297,7 @@ def try_code(code: str, user: int, chat: int, name: str) -> str:
     c = load()
     p = c.get("pairing") or {}
     if not p:
-        return "already" if user in owner_ids(c) else "none"
+        return "already" if is_owner(user, c) else "none"
     if time.time() > float(p.get("expires", 0)):
         c.pop("pairing", None)
         save(c)
@@ -220,11 +311,10 @@ def try_code(code: str, user: int, chat: int, name: str) -> str:
         save(c)
         return "wrong"
     c.pop("pairing", None)
-    if user in owner_ids(c):
+    if is_owner(user, c):
         save(c)
         return "already"
-    c.setdefault("owners", []).append({"id": int(user), "chat": int(chat),
-                                       "name": name})
+    c.setdefault("owners", []).append({"id": user, "chat": chat, "name": name})
     save(c)
     return "paired"
 
@@ -238,22 +328,27 @@ def pairing_left(c: dict | None = None) -> int:
 
 # ── sending ─────────────────────────────────────────────────────────────────
 
-def say(text: str, chat: int = 0, reply_to: int = 0, mono: bool = False) -> str:
+def owner_chats(c: dict | None = None) -> list:
+    """Where to reach each owner: the private chat with the bot."""
+    return [o.get("chat") or o["id"] for o in owners(c)]
+
+
+def say(text: str, chat=0, reply_to=0, mono: bool = False) -> str:
     """Send `text` to `chat`, or to every owner. Returns "" or what went wrong.
 
-    Straight to Telegram, from this process: sending needs only the token, so
+    Straight to the app, from this process: sending needs only the token, so
     a job or a routine sends its own answer and the daemon need not be up."""
     c = load()
     t = transport(kind(c))
     if t is None:
         return "no chat app is set up"
-    chats = [chat] if chat else [int(o.get("chat") or o["id"]) for o in owners(c)]
+    chats = [chat] if chat else owner_chats(c)
     if not chats:
         return "nobody is paired"
     why = ""
     for ch in chats:
         try:
-            t.send(ch, text, reply_to=reply_to if ch == chat else 0, mono=mono)
+            t.send(ch, text, reply_to=reply_to if same(ch, chat) else 0, mono=mono)
         except Exception as e:                      # noqa: BLE001
             why = str(e)
     return why
@@ -316,7 +411,7 @@ class Asker:
     ⛔ NEVER RAISES, NEVER YES BY DEFAULT: no daemon, a timeout, a dropped
     connection — each is a no with its reason."""
 
-    def __init__(self, job: str, label: str, chat: int = 0, reply_to: int = 0):
+    def __init__(self, job: str, label: str, chat=0, reply_to=0):
         self.job = job
         self.label = label
         self.chat = chat
@@ -425,5 +520,5 @@ def reply_for(job: str) -> str:
     if cost >= 0.005:
         tail.append(f"${cost:.2f}")
     if tail:
-        out += "\n\n— " + " · ".join(tail) + f" · /job {jobs.short(j['id'])}"
+        out += "\n\n— " + " · ".join(tail) + f" · {prefix()}job {jobs.short(j['id'])}"
     return out

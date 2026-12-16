@@ -2,7 +2,7 @@
 # The chat app: tasks from the owner's phone, routine results sent to it, and
 # the Allow/Decline questions of every run that has nobody at the desk.
 #
-# ⛔ NOT ENABLED BY ANYTHING BUT A PERSON. `vibe channel add telegram` enables
+# ⛔ NOT ENABLED BY ANYTHING BUT A PERSON. `vibe channel add <app>` enables
 # and starts it once a bot token is stored; `vibe channel rm` disables it. An
 # update never starts it — 74-vibe-wake-restart.hook only try-restarts it.
 Description=SynapseOS assistant — the chat app

@@ -350,7 +350,10 @@ check("an expired code says so", channel.try_code(code, OWNER, OWNER, "o") == "e
       and not channel.owners())
 code = channel.new_code()
 check("the right code pairs", channel.try_code(code, OWNER, OWNER, "@owner") == "paired"
-      and channel.owner_ids() == {OWNER} and "pairing" not in channel.load())
+      and channel.owner_ids() == {str(OWNER)} and "pairing" not in channel.load())
+check("…an owner is the same id as a number or as text (Discord's and Slack's are text)",
+      channel.is_owner(OWNER) and channel.is_owner(str(OWNER)) and not channel.is_owner(STRANGER)
+      and not channel.is_owner("") and channel.same(OWNER, str(OWNER)) and not channel.same(0, "0"))
 check("…once: no code is waiting afterwards", channel.try_code(code, STRANGER, STRANGER, "x") == "none")
 check("now it is configured", channel.configured())
 
@@ -408,7 +411,7 @@ since = mark()
 say_to_bot(f"/start {code}", user=STRANGER2)
 check("/start CODE pairs (the link the CLI prints sends that)",
       wait_for(is_send("Paired", STRANGER2), since) is not None
-      and STRANGER2 in channel.owner_ids())
+      and channel.is_owner(STRANGER2))
 c = channel.load()
 c["owners"] = [o for o in c["owners"] if o["id"] != STRANGER2]
 channel.save(c)

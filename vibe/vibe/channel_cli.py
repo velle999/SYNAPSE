@@ -21,20 +21,52 @@ from vibe.routines import RoutineError
 
 SERVICE = "vibe-channel.service"
 
-USAGE = """usage: vibe channel                         the chat app: the bot, who is paired, the listener
-       vibe channel add telegram [TOKEN|-]  connect a Telegram bot (prompts for its token)
-       vibe channel pair                    a new one-time code that pairs an account
+USAGE = """usage: vibe channel                          the chat app: the bot, who is paired, the listener
+       vibe channel add telegram [TOKEN|-]   connect a Telegram bot (prompts for its token)
+       vibe channel add discord [TOKEN|-]    connect a Discord bot (prompts for its token)
+       vibe channel add slack [BOT APP|-]    connect a Slack app (prompts for its two tokens)
+       vibe channel manifest slack           the Slack app's manifest, to paste into Slack
+       vibe channel pair                     a new one-time code that pairs an account
        vibe channel set [--reports all|failures|none] [--wait MINUTES]
-       vibe channel test                    send a message to every paired account
-       vibe channel unpair                  forget every paired account
-       vibe channel rm                      disconnect: forget the bot, its token and owners
+       vibe channel test                     send a message to every paired account
+       vibe channel unpair                   forget every paired account
+       vibe channel rm                       disconnect: forget the bot, its tokens and owners
 
-Make the bot with @BotFather in Telegram (/newbot); it gives you the token.
+One chat app at a time: adding another replaces the one before, and its
+paired accounts with it. Discord and Slack need python-websockets.
 --reports: which routine results are sent to the chat (all). --wait: how long
 a question waits for Allow or Decline before it is a no (10 minutes)."""
 
-# A Telegram token is <bot id>:<35 characters>.
-_TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
+# Where each app's bot comes from — printed when `add` has no token.
+HOW = {
+    "telegram": ["make a bot with @BotFather in Telegram (/newbot); it gives you the token"],
+    "discord": [
+        "make a bot at https://discord.com/developers/applications:",
+        "  New Application, then Bot ▸ Reset Token, and copy the token.",
+        "  No privileged intents are needed: vibe reads only its own direct messages."],
+    "slack": [
+        "make the app at https://api.slack.com/apps:",
+        "  Create New App ▸ From a manifest, pick the workspace, and paste what",
+        "  `vibe channel manifest slack` prints. Then:",
+        "  Install App ▸ Install to Workspace, and copy the Bot User OAuth Token (xoxb-…);",
+        "  Basic Information ▸ App-Level Tokens ▸ Generate Token and Scopes, add the",
+        "  scope connections:write, and copy that token (xapp-…)."],
+}
+
+# A Telegram token is <bot id>:<35 characters>; Discord's is three dotted
+# base64 runs; Slack's start with what they are.
+_TOKEN_RE = {
+    "telegram": re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$"),
+    "discord": re.compile(r"^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$"),
+    "slack": re.compile(r"^xoxb-[A-Za-z0-9-]{20,}$"),
+    channel.SLACK_APP: re.compile(r"^xapp-[A-Za-z0-9-]{20,}$"),
+}
+_SHAPE = {
+    "telegram": "digits, a colon, then about 35 letters, digits, - and _",
+    "discord": "three runs of letters and digits joined by dots",
+    "slack": "xoxb- and then letters, digits and dashes",
+    channel.SLACK_APP: "xapp- and then letters, digits and dashes",
+}
 
 
 def _systemctl(*args) -> tuple[int, str]:
@@ -42,10 +74,24 @@ def _systemctl(*args) -> tuple[int, str]:
     return routines._systemctl(*args)
 
 
-def _pair_lines(bot: str, code: str) -> list[str]:
-    bot = bot.lstrip("@")
+def _pair_lines(c: dict, code: str) -> list[str]:
+    k = channel.kind(c)
+    bot = str(c.get("bot", "")).lstrip("@")
+    mins = channel.PAIR_SECONDS // 60
+    if k == "discord":
+        out = []
+        if c.get("invite"):
+            out += ["Discord opens a direct message with a bot only when you share a",
+                    "server with it — add it to one you are in (a server of your own will do):",
+                    f"    {c['invite']}"]
+        return out + [f"to pair your account, send @{bot} this in a direct message "
+                      f"within {mins} minutes:", f"    /pair {code}"]
+    if k == "slack":
+        return [f"to pair your account, type this in Slack within {mins} minutes "
+                f"(in @{bot}'s Messages tab, or any message box):",
+                f"    /vibe pair {code}"]
     return [f"to pair your account, send this to @{bot} in Telegram within "
-            f"{channel.PAIR_SECONDS // 60} minutes:",
+            f"{mins} minutes:",
             f"    /pair {code}",
             f"or open https://t.me/{bot}?start={code} on the phone"]
 
@@ -54,12 +100,18 @@ def _status() -> int:
     c = channel.load()
     k = channel.kind(c)
     if not k:
-        print("no chat app — `vibe channel add telegram` connects a Telegram bot "
-              "(make one with @BotFather)")
+        print("no chat app — `vibe channel add telegram`, `… discord` or `… slack` "
+              "connects one")
         return 0
     from vibe import secrets
     where = secrets.where(k)
-    print(f"{k:<10}@{str(c.get('bot', '?')).lstrip('@')}   token: {where}")
+    tokens = f"token: {where}"
+    if k == "slack":
+        app_where = secrets.where(channel.SLACK_APP)
+        tokens = f"bot token: {where}, app token: {app_where}"
+        if app_where == "not set":
+            where = "not set"
+    print(f"{k:<10}@{str(c.get('bot', '?')).lstrip('@')}   {tokens}")
     own = channel.owners(c)
     if own:
         for o in own:
@@ -84,23 +136,40 @@ def _status() -> int:
     print(f"questions wait {channel.wait_minutes(c)} min; routine results sent: "
           f"{channel.reports(c)}")
     if where == "not set":
-        print("⚠ the token is gone — `vibe channel add telegram` again")
+        print(f"⚠ the token is gone — `vibe channel add {k}` again")
+    if k in ("discord", "slack") and channel.websockets_missing():
+        print(f"⚠ {channel.websockets_missing()}")
     return 0
 
 
-def _read_token(arg: str, window: bool) -> str:
-    if arg == "-":
-        return sys.stdin.readline().strip()
-    if arg:
+_ARGS = {"telegram": "<token>", "discord": "<token>", "slack": "<bot-token> <app-token>"}
+_PROMPT = {"telegram": "Telegram bot token from @BotFather",
+           "discord": "Discord bot token (Bot ▸ Reset Token)",
+           "slack": "Slack Bot User OAuth Token (xoxb-…)",
+           channel.SLACK_APP: "Slack app-level token (xapp-…)"}
+
+
+def _read_tokens(k: str, args: list[str], window: bool) -> list[str]:
+    """The tokens `k` takes — one, or Slack's two — from the arguments, from
+    stdin after `-` (one a line), or asked for without echo. Slack's two may
+    come in either order: each says which it is."""
+    want = channel.secret_names(k)
+    if args[:1] == ["-"]:
+        got = [sys.stdin.readline().strip() for _ in want]
+    elif args:
         if not window:
-            print("warning: a token on the command line is in your shell history "
-                  "and was visible in `ps`. `vibe channel add telegram` prompts "
-                  "instead, and `… telegram -` reads stdin.")
-        return arg.strip()
-    if window or not sys.stdin.isatty():
-        return ""
-    import getpass
-    return getpass.getpass("Telegram bot token from @BotFather (not echoed): ").strip()
+            print(f"warning: a token on the command line is in your shell history "
+                  f"and was visible in `ps`. `vibe channel add {k}` prompts "
+                  f"instead, and `… {k} -` reads stdin.")
+        got = [a.strip() for a in args[:len(want)]]
+    elif window or not sys.stdin.isatty():
+        return []
+    else:
+        import getpass
+        got = [getpass.getpass(f"{_PROMPT[n]} (not echoed): ").strip() for n in want]
+    if k == "slack" and len(got) == 2 and got[0].startswith("xapp-"):
+        got.reverse()
+    return [g for g in got if g]
 
 
 def _add(rest: list[str], window: bool) -> int:
@@ -108,34 +177,76 @@ def _add(rest: list[str], window: bool) -> int:
         print(f"which app? {', '.join(channel.KINDS)} — `vibe channel add telegram`")
         return 2
     k = rest[0]
-    tok = _read_token(rest[1] if len(rest) > 1 else "", window)
-    if not tok:
-        print("no token given — make a bot with @BotFather in Telegram (/newbot), "
-              "then " + ("`/channel add telegram <token>`" if window
-                         else "`vibe channel add telegram`"))
+    title = channel.title(k)
+    if k in ("discord", "slack") and channel.websockets_missing():
+        print(f"{title}: {channel.websockets_missing()}, then run this again")
+        return 1
+    want = channel.secret_names(k)
+    toks = _read_tokens(k, rest[1:], window)
+    if len(toks) < len(want):
+        print("no token given — " if not toks else "Slack takes two tokens — ", end="")
+        print("\n".join(HOW[k]))
+        print("then " + (f"`/channel add {k} {_ARGS[k]}`" if window
+                         else f"`vibe channel add {k}`"))
         return 2
-    if not _TOKEN_RE.match(tok):
-        print("that does not look like a bot token (it is digits, a colon, then "
-              "about 35 letters, digits, - and _)")
-        return 2
-    from vibe.telegram import TelegramError
-    t = channel.transport(k, tok)
+    for name, tok in zip(want, toks):
+        if not _TOKEN_RE[name].match(tok):
+            print(f"that does not look like a {_PROMPT[name].split(' (')[0]} "
+                  f"(it is {_SHAPE[name]})")
+            return 2
+    t = channel.transport(k, toks[0], toks[1] if len(toks) > 1 else "")
     try:
         bot = t.me()
-    except TelegramError as e:
-        print(f"Telegram did not accept it: {e}")
+        if k == "slack":
+            t.check_app_token()
+        invite = t.invite_link() if k == "discord" else ""
+    except channel.TransportError as e:
+        print(f"{title} did not accept it: {e}")
         return 1
     from vibe import secrets
+    c = channel.load()
+    old = channel.kind(c)
+    if old and old != k:
+        for name in channel.secret_names(old):
+            secrets.clear(name)
+        c = {key: v for key, v in c.items() if key in ("reports", "wait")}
+        print(f"replacing the {channel.title(old)} bot: its token and paired accounts "
+              f"are forgotten")
+    elif old == k and channel.owners(c) and (
+            (c.get("bot_id") or bot) != (getattr(t, "user_id", "") or bot)):
+        # Another bot of the same app. Its owners were paired with the OLD
+        # one: a Discord DM channel belongs to one bot, a Slack id to one
+        # workspace, and a Telegram bot cannot write to anyone who has not
+        # started it.
+        c["owners"] = []
+        c.pop("pairing", None)
+        print(f"a different {channel.title(k)} bot: the accounts paired with "
+              f"@{str(c.get('bot', '')).lstrip('@')} are forgotten — pair again")
+    where = ""
     try:
-        where = secrets.put(k, tok)
+        for name, tok in zip(want, toks):
+            where = secrets.put(name, tok)
     except OSError as e:
         print(f"cannot store the token: {e}")
         return 1
-    c = channel.load()
     c["kind"], c["bot"] = k, bot
+    c.pop("bot_id", None)
+    if getattr(t, "user_id", ""):
+        c["bot_id"] = t.user_id
+    c.pop("invite", None)
+    if invite:
+        c["invite"] = invite
     channel.save(c)
-    print(f"connected @{bot} — token stored in the "
-          + ("keyring" if where == "keyring" else "file ~/.config/synui/ai/telegram.key (0600)"))
+    # ⚠ The update offset belongs to the bot it was kept for. Asking a NEW
+    # Telegram bot from an old, higher offset marks its first messages as
+    # received, and they are never delivered.
+    try:
+        channel.state_path().unlink()
+    except OSError:
+        pass
+    print(f"connected @{bot} — {'tokens' if len(want) > 1 else 'token'} stored in the "
+          + ("keyring" if where == "keyring" else
+             " and ".join(f"file ~/.config/synui/ai/{n}.key" for n in want) + " (0600)"))
     rc, msg = _systemctl("enable", SERVICE)
     if rc == 0:
         rc, msg = _systemctl("restart", SERVICE)
@@ -146,7 +257,8 @@ def _add(rest: list[str], window: bool) -> int:
         print(f"paired already: {', '.join(o.get('name') or str(o['id']) for o in own)}"
               f" — `vibe channel pair` adds another account")
         return 0 if rc == 0 else 1
-    for line in _pair_lines(bot, channel.new_code()):
+    code = channel.new_code()
+    for line in _pair_lines(channel.load(), code):
         print(line)
     return 0 if rc == 0 else 1
 
@@ -154,9 +266,10 @@ def _add(rest: list[str], window: bool) -> int:
 def _pair() -> int:
     c = channel.load()
     if not channel.kind(c):
-        print("no chat app yet — `vibe channel add telegram`")
+        print("no chat app yet — `vibe channel add telegram`, `… discord` or `… slack`")
         return 1
-    for line in _pair_lines(str(c.get("bot", "")), channel.new_code()):
+    code = channel.new_code()
+    for line in _pair_lines(channel.load(), code):
         print(line)
     if channel.ping() is None:
         print(f"⚠ the listener is not running, so nothing will hear it — "
@@ -167,7 +280,7 @@ def _pair() -> int:
 def _set(opt: dict) -> int:
     c = channel.load()
     if not channel.kind(c):
-        print("no chat app yet — `vibe channel add telegram`")
+        print("no chat app yet — `vibe channel add telegram`, `… discord` or `… slack`")
         return 1
     if not opt:
         print(USAGE)
@@ -194,7 +307,8 @@ def _test() -> int:
     if not channel.owners():
         print("nobody is paired — `vibe channel pair`")
         return 1
-    why = channel.say("vibe here: this desktop can reach you. Send a task, or /help.")
+    why = channel.say(f"vibe here: this desktop can reach you. Send a task, or "
+                      f"{channel.prefix()}help.")
     print(f"not sent: {why}" if why else "sent")
     return 1 if why else 0
 
@@ -209,11 +323,22 @@ def _unpair() -> int:
     return 0
 
 
+def _manifest(rest: list[str]) -> int:
+    if rest[:1] not in ([], ["slack"]):
+        print("only Slack takes a manifest — `vibe channel manifest slack`")
+        return 2
+    import json
+    from vibe import slack
+    print(json.dumps(slack.manifest(), indent=2))
+    return 0
+
+
 def _rm() -> int:
     c = channel.load()
     k = channel.kind(c) or "telegram"
     from vibe import secrets
-    secrets.clear(k)
+    for name in channel.secret_names(k):
+        secrets.clear(name)
     try:
         channel.config_path().unlink()
     except OSError:
@@ -233,7 +358,7 @@ def run_job(job: str) -> int:
     if d is None:
         print(f"vibe channel job: no task waiting for {job}", file=sys.stderr)
         return 1
-    chat, msg = int(d.get("chat") or 0), int(d.get("msg") or 0)
+    chat, msg = d.get("chat") or 0, d.get("msg") or 0
     history = []
     for prev in d.get("history") or []:
         j = jobs.get(str(prev))
@@ -263,6 +388,8 @@ def verb_channel(argv: list[str], window: bool = False) -> int:
             return _add(rest, window)
         if sub == "pair":
             return _pair()
+        if sub == "manifest":
+            return _manifest(rest)
         if sub == "set":
             return _set(opt)
         if sub == "test":

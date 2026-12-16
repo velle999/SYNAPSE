@@ -306,25 +306,49 @@ running, a member on the local model is not started.
 In the chat window, **☰ ▸ Crew** lists the crew and the presets, and `/crew`
 does what the command does.
 
-**It takes tasks from your phone, and asks you there.**
+**It takes tasks from your phone, and asks you there** — in Telegram, Discord
+or Slack, one of them at a time.
 
 ```bash
-vibe channel add telegram     # the bot's token from @BotFather; prints a pairing code
+vibe channel add telegram     # a Telegram bot's token; prints a pairing code
+vibe channel add discord      # a Discord bot's token; prints a link and a pairing code
+vibe channel add slack        # a Slack app's two tokens; prints a pairing code
+vibe channel manifest slack   # the Slack app's manifest, to paste into Slack
 vibe channel                  # the bot, who is paired, whether the listener is running
 vibe channel pair             # a new code, to pair another account
 vibe channel set --reports failures --wait 15
 vibe channel test             # a message to every paired account
 vibe channel unpair           # forget the paired accounts
-vibe channel rm               # forget the bot and its token, and stop the listener
+vibe channel rm               # forget the bot and its tokens, and stop the listener
 ```
 
-Make a bot in Telegram with @BotFather (`/newbot`) and give its token to `vibe
-channel add telegram`. It checks the token with Telegram, keeps it in the
-keyring (or in `~/.config/synui/ai/telegram.key`, mode 0600, where there is no
-keyring), starts `vibe-channel.service`, and prints a code. Within 10 minutes,
-send `/pair <code>` to the bot from your phone, or open the link it prints. The
+- **Telegram:** make a bot with @BotFather (`/newbot`) and give its token to
+  `vibe channel add telegram`. Within 10 minutes, send `/pair <code>` to the
+  bot from your phone, or open the link it prints.
+- **Discord:** at discord.com/developers/applications, make a **New
+  Application**, then **Bot ▸ Reset Token**, and give the token to `vibe
+  channel add discord`. Open the link it prints to add the bot to a server you
+  are in — Discord lets you message a bot only when you share a server with
+  it. Then send the bot `/pair <code>` in a direct message. The commands are
+  in Discord's command menu.
+- **Slack:** at api.slack.com/apps, choose **Create New App ▸ From a
+  manifest** and paste what `vibe channel manifest slack` prints. Install the
+  app to the workspace and copy its **Bot User OAuth Token** (`xoxb-…`). Under
+  **Basic Information ▸ App-Level Tokens**, generate a token with the
+  `connections:write` scope (`xapp-…`). Give both to `vibe channel add slack`,
+  then type `/vibe pair <code>` in Slack. In Slack every command is `/vibe`
+  and a word: `/vibe status`, `/vibe stop`.
+
+Discord and Slack need `python-websockets` (`sudo pacman -S
+python-websockets`). Connecting an app replaces the one before, and forgets
+its paired accounts.
+
+`add` checks the token with the app, keeps it in the keyring (or in
+`~/.config/synui/ai/<app>.key`, mode 0600, where there is no keyring), starts
+`vibe-channel.service`, and prints a code that works for 10 minutes. The
 account that sends the code becomes an owner. The bot answers its owners in a
-private chat and nobody else, and ignores group chats.
+private chat and nobody else, and ignores group chats and server channels.
+Give each computer a bot of its own.
 
 Send the bot a task in plain words; the answer comes back as a reply. Each task
 is a job of its own (`vibe jobs` lists it as `chat`), in Agent mode, under the
@@ -353,12 +377,15 @@ default), only the ones that did not finish (`--reports failures`), or none.
 | `/routines`, `/run NAME` | the routines; run one now |
 | `/crew` | the crew |
 
-The listener runs while you are logged in. Telegram's servers carry every
+In Slack these are `/vibe status`, `/vibe jobs` and so on.
+
+The listener runs while you are logged in. The app's servers carry every
 message, including the commands and file contents a question shows.
 
 In the chat window, **☰ ▸ Chat app** shows the setup, connects a bot
-(`/channel add telegram <token>`) and makes a pairing code; `/channel` does
-what the command does.
+(`/channel add telegram <token>`, `/channel add discord <token>` or `/channel
+add slack <bot-token> <app-token>`), shows the Slack manifest and makes a
+pairing code; `/channel` does what the command does.
 
 **And synapd does not have to be on this machine.**
 
@@ -554,7 +581,7 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/routine` | Tasks carried out on a schedule — add, run, on, off, rm |
 | `/jobs`    | The last runs, and what each one did              |
 | `/crew`    | Members the assistant can hand work to — add, set, show, rm |
-| `/channel` | The chat app — add telegram, pair, set, test      |
+| `/channel` | The chat app — add telegram, discord or slack, pair, set, test |
 | `/save`    | Summarize session to `.vibe/memory.md`            |
 | `/memory`  | Print current `.vibe/memory.md`                   |
 | `/exit`    | Quit                                              |

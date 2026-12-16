@@ -3,9 +3,11 @@ app (vibe-channel.service).
 
 It does four things, and runs no model itself:
 
-  1. RECEIVES. Long-polls Telegram. Only one poller per bot can exist —
-     Telegram ends the other's request — which is why everything that has to
-     hear from the phone comes through here.
+  1. RECEIVES. Long-polls Telegram, or holds Discord's Gateway or Slack's
+     Socket Mode open (chatlink.Listener makes those look like a long poll).
+     Telegram ends a second poller's request, Discord would deliver to both,
+     Slack to either at random — one listener per bot, so everything that has
+     to hear from the phone comes through here.
   2. STARTS A JOB FOR EACH TASK. A task from the owner goes into a spool file
      and becomes `vibe channel job <id>` in a transient user unit
      (vibe-chat-<id>.service): its own process, as runner.run() needs, and
@@ -19,12 +21,13 @@ It does four things, and runs no model itself:
      /crew /help, and the pairing code.
 
 ⛔ THE OWNER ONLY, AND ONLY IN PRIVATE. A message from any account that is
-not paired is dropped without a reply (a pairing code apart); a group chat is
-dropped whoever writes in it; a button pressed by anybody else answers
-nothing.
+not paired is dropped without a reply (a pairing code apart); a group chat or
+a server channel is dropped whoever writes in it; a button pressed by anybody
+else answers nothing.
 
 ⛔ AN OLD MESSAGE IS NOT RUN. Telegram keeps messages for a day while nothing
-polls. A task that arrives more than ten minutes after it was sent — the
+polls; Discord replays what a resumed session missed, and Slack retries an
+event for a while. A task that arrives more than ten minutes after it was sent — the
 desktop was off, asleep, logged out — is answered "send it again", not done:
 an instruction from yesterday evening, carried out this morning with nobody
 watching, is not what anybody sent.
@@ -50,29 +53,33 @@ from pathlib import Path
 
 from vibe import channel
 
+# (name, what it does, its argument — "" for none, ending in "?" if optional).
+# Telegram shows the first two as its menu; Discord registers each as a
+# command, the argument as its one option.
 COMMANDS = [
-    ("status", "what is running, and today's spend"),
-    ("jobs", "the last runs"),
-    ("job", "one run: /job ID"),
-    ("stop", "stop what is running"),
-    ("new", "start a fresh conversation"),
-    ("routines", "the routines"),
-    ("run", "run a routine now: /run NAME"),
-    ("crew", "the crew"),
-    ("help", "what this bot does"),
+    ("status", "what is running, and today's spend", ""),
+    ("jobs", "the last runs", ""),
+    ("job", "one run, by its ID from jobs", "ID"),
+    ("stop", "stop what is running, or one run by its ID", "ID?"),
+    ("new", "start a fresh conversation", ""),
+    ("routines", "the routines", ""),
+    ("run", "run a routine now", "NAME"),
+    ("crew", "the crew", ""),
+    ("help", "what this bot does", ""),
 ]
 
+# {p} is what a command is typed after: "/" — or "/vibe " in Slack.
 HELP = """Send me a task in plain words: I do it on the desktop and answer here. Anything that writes a file, runs a command or acts on the desktop asks you first, with Allow and Decline. No answer in {wait} min is a no.
 
-A message carries on from the last few unless you send /new, or six hours have passed.
+A message carries on from the last few unless you send {p}new, or six hours have passed.
 
 @name task — give it to a member of the crew
-/status — what is running, and today's spend
-/jobs — the last runs · /job ID — one of them
-/stop — stop what is running · /stop ID — one
-/new — start a fresh conversation
-/routines — the routines · /run NAME — run one now
-/crew — the crew"""
+{p}status — what is running, and today's spend
+{p}jobs — the last runs · {p}job ID — one of them
+{p}stop — stop what is running · {p}stop ID — one
+{p}new — start a fresh conversation
+{p}routines — the routines · {p}run NAME — run one now
+{p}crew — the crew"""
 
 # At most this many tasks from the chat at once.
 MAX_RUNNING = 3
@@ -186,12 +193,16 @@ class _Question:
 
 class Daemon:
     """The listening half. `transport` is a channel client (telegram.Telegram,
-    or the tests' fake); `spawn` starts a job and returns "" or why not."""
+    discord.Discord, slack.Slack); `spawn` starts a job and returns "" or why
+    not."""
 
     poll_timeout = 50
 
     def __init__(self, transport, spawn=None, now=time.time):
         self.t = transport
+        self.p = getattr(transport, "prefix", "/")
+        if hasattr(transport, "log"):
+            transport.log = log
         self.spawn = spawn or spawn_job
         self.now = now
         self.bot = ""
@@ -212,9 +223,8 @@ class Daemon:
     # ── questions: from a job's gate, to the phone, and back ────────────
     def ask(self, req: dict, conn: socket.socket | None = None) -> dict:
         c = channel.load()
-        chat = int(req.get("chat") or 0)
-        chats = ([chat] if chat else
-                 [int(o.get("chat") or o["id"]) for o in channel.owners(c)])
+        chat = req.get("chat") or 0
+        chats = [chat] if chat else channel.owner_chats(c)
         if not chats:
             return {"ok": False, "answer": "unsent"}
         try:
@@ -231,7 +241,7 @@ class Daemon:
                 mid = self.t.send(
                     ch, f"{text}\n\nNo answer in {max(1, wait // 60)} min is a no.",
                     buttons=[("Allow", f"y:{cid}"), ("Decline", f"n:{cid}")],
-                    reply_to=int(req.get("reply_to") or 0) if ch == chat else 0)
+                    reply_to=req.get("reply_to") or 0 if channel.same(ch, chat) else 0)
                 sent.append((ch, mid))
             except Exception as e:                  # noqa: BLE001
                 log(f"could not send a question: {e}")
@@ -263,12 +273,12 @@ class Daemon:
         return {"ok": answer == "yes", "answer": answer}
 
     def on_button(self, ev: dict) -> None:
-        def ack(text):
+        def ack(text, notice=True):
             try:
-                self.t.answer_button(ev.get("query", ""), text)
+                self.t.answer_button(ev.get("query", ""), text, notice=notice)
             except Exception:                       # noqa: BLE001
                 pass
-        if ev["user"] not in channel.owner_ids():
+        if not channel.is_owner(ev["user"]):
             ack("Only this bot's owner can answer.")
             log(f"a button pressed by an account that is not paired ({ev['user']})")
             return
@@ -281,18 +291,21 @@ class Daemon:
                 q.answer = "yes" if kind == "y" else "no"
                 q.by = ev.get("name", "")
                 q.event.set()
-        ack("This question is no longer open." if q is None
-            else "Allowed." if kind == "y" else "Declined.")
+        if q is None:
+            ack("This question is no longer open.")
+        else:
+            # The question's own edit says it too: news only where a toast is.
+            ack("Allowed." if kind == "y" else "Declined.", notice=False)
 
     def _answer_by_text(self, ev: dict, answer: str) -> str:
         """A "yes"/"no" written instead of pressed. Returns what to reply, or
         "" when it answered a question (whose edit says so)."""
         with self.lock:
             open_ = [q for q in self.questions.values() if not q.event.is_set()
-                     and any(ch == ev["chat"] for ch, _ in q.sent)]
+                     and any(channel.same(ch, ev["chat"]) for ch, _ in q.sent)]
             if ev.get("reply_to"):
                 q = next((q for q in open_
-                          if any(m == ev["reply_to"] for _, m in q.sent)), None)
+                          if any(channel.same(m, ev["reply_to"]) for _, m in q.sent)), None)
                 if q is None:
                     return "That question is no longer open."
             elif len(open_) == 1:
@@ -322,7 +335,7 @@ class Daemon:
         if cmd in ("pair", "start") and arg:
             self.pair(ev, arg)
             return
-        if ev["user"] not in channel.owner_ids():
+        if not channel.is_owner(ev["user"]):
             log(f"ignored a message from an account that is not paired ({ev['user']})")
             return
         if ev.get("date") and self.now() - ev["date"] > channel.STALE_SECONDS:
@@ -347,7 +360,7 @@ class Daemon:
     def pair(self, ev: dict, code: str) -> None:
         r = channel.try_code(code, ev["user"], ev["chat"], ev.get("name", ""))
         said = {"paired": "Paired — this account can give vibe work now. "
-                          "Send a task, or /help.",
+                          f"Send a task, or {self.p}help.",
                 "already": "This account is already paired.",
                 "wrong": "That is not the code.",
                 "expired": "That code has expired — `vibe channel pair` on the "
@@ -391,7 +404,7 @@ class Daemon:
                 return
         live = self.running()
         if len(live) >= MAX_RUNNING:
-            self.reply(ev, f"{len(live)} tasks are already running — /stop, or "
+            self.reply(ev, f"{len(live)} tasks are already running — {self.p}stop, or "
                            f"wait for one to finish.")
             return
         conv = self.convo.get(ev["chat"])
@@ -423,15 +436,15 @@ class Daemon:
               "routines": self.cmd_routines, "run": self.cmd_run,
               "crew": self.cmd_crew}.get(cmd)
         if fn is None:
-            self.reply(ev, f"I don't know /{cmd}. /help lists what I do.")
+            self.reply(ev, f"I don't know {self.p}{cmd}. {self.p}help lists what I do.")
             return
         try:
             fn(ev, arg)
         except Exception as e:                      # noqa: BLE001
-            self.reply(ev, f"/{cmd} failed: {e}")
+            self.reply(ev, f"{self.p}{cmd} failed: {e}")
 
     def cmd_help(self, ev, arg):
-        self.reply(ev, HELP.format(wait=channel.wait_minutes()))
+        self.reply(ev, HELP.format(wait=channel.wait_minutes(), p=self.p))
 
     def _live_rows(self) -> list:
         """Every run going now that the chat may stop: its own tasks, and the
@@ -491,7 +504,7 @@ class Daemon:
         import io
         from vibe import routine_cli
         if not arg:
-            self.reply(ev, "Which one? /job ID — /jobs lists them.")
+            self.reply(ev, f"Which one? {self.p}job ID — {self.p}jobs lists them.")
             return
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -540,7 +553,7 @@ class Daemon:
         from vibe import routines
         from vibe.routines import RoutineError
         if not arg:
-            self.reply(ev, "Which routine? /run NAME — /routines lists them.")
+            self.reply(ev, f"Which routine? {self.p}run NAME — {self.p}routines lists them.")
             return
         try:
             r = routines.load(arg.split()[0].lower())
@@ -630,38 +643,46 @@ class Daemon:
             conn.close()
 
     # ── the loop ────────────────────────────────────────────────────────
+    def _refused(self, e: channel.TransportError) -> str:
+        """The log line a fatal error ends the listener with."""
+        name = getattr(self.t, "name", "telegram")
+        if e.code in (401, 4004):
+            return (f"{getattr(self.t, 'title', 'the chat app')} refused the bot token — "
+                    f"`vibe channel add {name}` takes a new one")
+        return f"{e} — `vibe channel add {name}` sets it up again"
+
     def run(self) -> int:
-        from vibe.telegram import TelegramError
         srv = self.listen()
         threading.Thread(target=self.accept_loop, args=(srv,), daemon=True).start()
         try:
-            try:
-                self.t.set_commands(COMMANDS)
-            except Exception as e:                  # noqa: BLE001
-                log(f"could not set the command menu: {e}")
             offset = _load_offset()
             delay = 0
             while not self.done.is_set():
                 if not self.bot:
                     try:
                         self.bot = self.t.me()
-                    except TelegramError as e:
-                        if e.code == 401:
-                            log("Telegram refused the bot token — "
-                                "`vibe channel add telegram` takes a new one")
+                    except channel.TransportError as e:
+                        if e.fatal:
+                            log(self._refused(e))
                             return 1
+                    # The menu once the app has answered at all: set before,
+                    # a network that was down at start left it unset for good.
+                    if self.bot:
+                        try:
+                            self.t.set_commands(COMMANDS)
+                        except Exception as e:      # noqa: BLE001
+                            log(f"could not set the command menu: {e}")
                 try:
                     events, nxt = self.t.poll(offset, timeout=self.poll_timeout)
                     delay = 0
                     if self._conflict:
                         log("polling again")
                         self._conflict = False
-                except TelegramError as e:
-                    if e.code == 401:
-                        log("Telegram refused the bot token — "
-                            "`vibe channel add telegram` takes a new one")
+                except channel.TransportError as e:
+                    if e.fatal:
+                        log(self._refused(e))
                         return 1
-                    if e.code == 409:
+                    if e.conflict:
                         if not self._conflict:
                             log(f"{e} — another program is reading this bot's "
                                 f"messages (vibe on another machine with the same "
@@ -684,6 +705,12 @@ class Daemon:
             return 0
         finally:
             self.done.set()
+            close = getattr(self.t, "close", None)
+            if close is not None:
+                try:
+                    close()
+                except Exception:                   # noqa: BLE001
+                    pass
             try:
                 srv.close()
             except OSError:
@@ -699,11 +726,16 @@ def serve() -> int:
     c = channel.load()
     k = channel.kind(c)
     if not k:
-        log("no chat app is set up — `vibe channel add telegram`")
+        log("no chat app is set up — `vibe channel add telegram|discord|slack`")
         return 0
     t = channel.transport(k)
     if t is None:
-        log("no bot token — `vibe channel add telegram`")
+        log(f"no bot token — `vibe channel add {k}`")
+        return 0
+    if k in ("discord", "slack") and channel.websockets_missing():
+        # ⚠ 0, NOT 1: a failed unit is restarted, and restarting will not
+        # install a package. The status line says what to do.
+        log(channel.websockets_missing())
         return 0
 
     def _term(signum, frame):

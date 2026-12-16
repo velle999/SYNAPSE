@@ -26,20 +26,22 @@ import os
 import urllib.error
 import urllib.request
 
+from vibe.channel import TransportError
+from vibe.chatlink import split
+
 # Telegram's limit is 4096 characters a message; a long answer is sent in
 # parts of at most this many, split at a line where one is near.
 PART = 3900
 
 
-class TelegramError(Exception):
+class TelegramError(TransportError):
     """What Telegram (or the network) said. `code` is Telegram's error_code —
     401 a token it refuses, 409 another poller or a webhook, 429 too many —
     and 0 when Telegram was never reached."""
 
     def __init__(self, message: str, code: int = 0, retry_after: int = 0):
-        super().__init__(message)
-        self.code = code
-        self.retry_after = retry_after
+        super().__init__(message, code, retry_after, fatal=code == 401)
+        self.conflict = code == 409
 
 
 def _api() -> str:
@@ -54,25 +56,19 @@ def _utf16_len(text: str) -> int:
 def parts(text: str, size: int = PART) -> list[str]:
     """`text` in pieces Telegram will take, split at a line break when one is
     in the last quarter of a piece."""
-    text = text or ""
-    out = []
-    while len(text) > size:
-        cut = text.rfind("\n", size * 3 // 4, size)
-        if cut <= 0:
-            cut = size
-        out.append(text[:cut])
-        text = text[cut:].lstrip("\n")
-    out.append(text)
-    return out
+    return split(text, size)
 
 
 class Telegram:
     """One bot. `name` is the transport's name in channel.json."""
 
     name = "telegram"
+    title = "Telegram"
+    prefix = "/"
 
     def __init__(self, token: str):
         self._token = token
+        self.user_id = ""
 
     # ── the one call everything goes through ─────────────────────────────
     def call(self, method: str, wait: float = 30, **params):
@@ -108,6 +104,7 @@ class Telegram:
     def me(self) -> str:
         """The bot's @name — and the check that the token works."""
         r = self.call("getMe", wait=15) or {}
+        self.user_id = str(r.get("id") or "")
         return r.get("username") or ""
 
     def poll(self, offset: int, timeout: int = 50) -> tuple[list[dict], int]:
@@ -195,8 +192,10 @@ class Telegram:
                   link_preview_options={"is_disabled": True},
                   reply_markup={"inline_keyboard": []})
 
-    def answer_button(self, query: str, text: str = "") -> None:
-        """Telegram shows a spinner on a pressed button until this is called."""
+    def answer_button(self, query: str, text: str = "", notice: bool = True) -> None:
+        """Telegram shows a spinner on a pressed button until this is called.
+        `text` is a toast either way; `notice` (it is news to the presser, not
+        just "Allowed.") matters to the apps where it would be a message."""
         params = {"callback_query_id": query}
         if text:
             params["text"] = text[:190]
@@ -205,8 +204,9 @@ class Telegram:
     def typing(self, chat: int) -> None:
         self.call("sendChatAction", wait=15, chat_id=chat, action="typing")
 
-    def set_commands(self, commands: list[tuple[str, str]]) -> None:
-        """The menu Telegram shows beside the message box, private chats only."""
+    def set_commands(self, commands: list[tuple]) -> None:
+        """The menu Telegram shows beside the message box, private chats only.
+        `commands` is [(name, what it does, its argument or "")]."""
         self.call("setMyCommands", wait=15,
-                  commands=[{"command": c, "description": d} for c, d in commands],
+                  commands=[{"command": c[0], "description": c[1]} for c in commands],
                   scope={"type": "all_private_chats"})
