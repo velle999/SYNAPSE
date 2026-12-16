@@ -404,10 +404,17 @@ static void draw_cell(const st_render_t *r, uint32_t *px, int stride,
 
 	/* Lines last, so they cross the glyph rather than being covered by it —
 	 * a strikethrough drawn before the text is a strikethrough nobody sees. */
-	if (at & ST_UNDERLINE) {
+	/* The underline has its own colour when SGR 58 gave it one, and is the
+	 * text colour otherwise — `fg` as it stands here, after reverse, the
+	 * selection, the cursor and dim, which is what every underline was before
+	 * 0.1.0-45. An explicit colour is the program's choice and is used as
+	 * given. Hidden text hides its underline too: with no colour of its own
+	 * that happened by itself (fg is bg by now); with one it has to be said. */
+	if ((at & ST_UNDERLINE) && !(at & ST_HIDDEN)) {
+		uint32_t uc = resolve(r, st->ul, fg);   /* DEFAULT resolves to fg */
 		int uy = st_font_baseline(r->font) + 1;
 		if (uy >= ch) uy = ch - 1;
-		if (uy >= 0)  fill_rect(px, stride, x0, y0 + uy, cw, 1, fg);
+		if (uy >= 0)  fill_rect(px, stride, x0, y0 + uy, cw, 1, uc);
 	}
 	if (at & ST_STRIKE) {
 		int sy = st_font_baseline(r->font) / 2 + ch / 4;

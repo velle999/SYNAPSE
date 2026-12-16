@@ -87,7 +87,7 @@ uint64_t now_ns(void);
 
 /* ── style.c (inside grid.c) ────────────────────────────────────────────── */
 
-/* Attribute bits. Kept in a uint16 so a style is 12 bytes and the table stays
+/* Attribute bits. Kept in a uint16 so a style is 16 bytes and the table stays
  * in cache — a terminal touches its style table once per cell written. */
 enum {
 	ST_BOLD       = 1u << 0,
@@ -118,9 +118,15 @@ enum {
 #define ST_DEF_FG        0x00C8CDD6u
 #define ST_DEF_BG        0x001B1F26u
 
+/* `ul` is the UNDERLINE colour (SGR 58/59), in the same encoding as fg and bg;
+ * ST_COL_DEFAULT means "the text colour", which is what every underline was
+ * before 0.1.0-45. It took the style from 12 bytes to 16 — still no implicit
+ * padding, so the one-pass hash and the memcmp in st_style_intern() see every
+ * byte that matters and no byte that does not. */
 typedef struct {
 	uint32_t fg;
 	uint32_t bg;
+	uint32_t ul;
 	uint16_t attrs;
 	uint16_t _pad;
 } st_style_t;
@@ -526,6 +532,12 @@ typedef struct {
 
 	int      params[VT_MAX_PARAMS];
 	int      nparams;
+	/* Bit i set: params[i] was introduced by ':' and is a SUBPARAMETER of
+	 * the parameter before it, not a parameter of its own. `CSI 4:3 m` is
+	 * ONE attribute — curly underline — and `CSI 4;3 m` is two, underline and
+	 * italic. Until 0.1.0-45 both separators were the same here. Only sgr()
+	 * reads this; every other sequence still sees a flat list. */
+	uint32_t sub;
 	bool     param_seen;      /* tells `ESC[m` from `ESC[0m` — they agree, but
 	                           * `ESC[;5m` needs the empty first one kept */
 	char     intermediate;

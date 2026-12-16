@@ -1938,6 +1938,98 @@ check "...and all three are counted" $?
     && ok "...and no part of either answer is drawn" \
     || bad "...and no part of either answer is drawn"
 
+# ── subparameters and SGR 58 ────────────────────────────────────────────────
+#
+# Asserted on STYLE INDICES (dump --styled): two cells with the same index
+# have the same attributes and colours, whatever they are. The pixels are
+# checked in the renderer section, where a font is available.
+#
+# ⚠ UNTIL 45 ':' WAS ';'. `4:3` (curly underline) became underline AND
+# italic, and `58;2;r;g;b` (underline colour) became dim, bold and italic —
+# 58 had no case, so its arguments were read as attributes.
+sty() { local out; out=$(printf "$1" | "$ST" dump - --cols=16 --rows=1 --styled); printf '%s\n' "$out" | sed -n '2p' | sed 's/^  | //'; }
+same() { [ "${1:$2:1}" = "${1:$3:1}" ]; }   # same STY I J: cells I and J match
+
+s=$(sty '\033[4mA\033[0m\033[4:3mB')
+same "$s" 0 1
+check "4:3 (curly underline) is an underline, not underline + italic" $?
+
+s=$(sty '\033[4:3mA\033[0m\033[4;3mB')
+same "$s" 0 1 && bad "...while 4;3 is still underline AND italic" \
+              || ok  "...while 4;3 is still underline AND italic"
+
+s=$(sty '\033[4mA\033[4:0mB')
+[ "${s:1:1}" = 0 ]
+check "4:0 turns the underline off" $?
+
+# 59 clears ONLY the underline colour, so anything left after it was put
+# there by 58's arguments being misread.
+s=$(sty '\033[58;2;1;2;3mA\033[59mB')
+[ "${s:1:1}" = 0 ]
+check "SGR 58 (58;2;r;g;b) leaves no attribute behind — 59 restores plain text" $?
+
+s=$(sty '\033[58:2::1:2:3mA\033[59mB')
+[ "${s:1:1}" = 0 ]
+check "...and nor does its colon form, 58:2::r:g:b" $?
+
+s=$(sty '\033[58;2;10;20;30;4mA\033[59mB\033[0m\033[4mC')
+same "$s" 1 2
+check "...and the attribute AFTER 58's arguments still applies (here, underline)" $?
+
+s=$(sty '\033[38:2:255:0:0mA\033[0m\033[38;2;255;0;0mB\033[0m\033[38:2::255:0:0mC')
+same "$s" 0 1 && same "$s" 0 2
+check "38:2:r:g:b, 38;2;r;g;b and 38:2::r:g:b (with a colour space) are one colour" $?
+
+s=$(sty '\033[38:5:196mA\033[0m\033[38;5;196mB')
+same "$s" 0 1
+check "...and so are 38:5:n and 38;5;n" $?
+
+# Subparameters delimit themselves — the point of the colon form — so a
+# colour shape nobody knows costs that colour and nothing after it.
+s=$(sty '\033[38:9:1:2;4mA\033[0m\033[4mB')
+same "$s" 0 1
+check "an unknown colon colour is skipped, and the next attribute still applies" $?
+
+# ── intermediate bytes ──────────────────────────────────────────────────────
+#
+# ⚠ AN INTERMEDIATE MAKES IT A DIFFERENT SEQUENCE. Until 45 an ESC sequence
+# with one (other than a charset designation) printed its final byte, and a
+# CSI with one ran the handler of its bare final byte. None of these is
+# implemented; each must do NOTHING.
+scr() { local out; out=$(printf "$1" | "$ST" dump - --cols=10 --rows=1); printf '%s\n' "$out" | sed -n '1p'; }
+
+for seq in '\033#8' '\033%%G' '\033 F' '\033(%%5'; do
+    got=$(scr "a${seq}b")
+    name=$(printf '%s' "$seq" | sed 's/\\033/ESC /; s/%%/%/')
+    [ "$got" = "ab" ] \
+        && ok "$name prints nothing (its final byte is not text)" \
+        || bad "$name prints nothing (its final byte is not text) (got '$got')"
+done
+
+echo "$(kbd '\033#8\033%%G\033 F')" | seen '^unhandled *0 CSI, 3 ESC'
+check "...and those three are counted" $?
+
+# `ESC ( B` is in every terminfo's sgr0: counting it would bury real misses.
+echo "$(kbd '\033(B\033)0')" | seen '^unhandled *0 CSI, 0 ESC'
+check "...while charset designations are taken silently, as before" $?
+
+r=$(kbd '\033[5;3H\033[2 A\033[6n')
+echo "$r" | seen 'reply *ESC\[5;3R$'
+check "SR (CSI 2 SP A, scroll right) does not move the cursor up" $?
+
+# DECCARA ends in 'r' — it used to SET THE SCROLL REGION and home the cursor.
+r=$(kbd '\033[8;3H\033[2;5;9;9;1$r\033[6n')
+echo "$r" | seen 'reply *ESC\[8;3R$'
+check "DECCARA (CSI ... \$ r) does not set a scroll region" $?
+
+got=$(scr 'ABC\033[1;1H\033[2 @')
+[ "$got" = "ABC" ] \
+    && ok "SL (CSI 2 SP @, scroll left) does not insert blanks" \
+    || bad "SL (CSI 2 SP @, scroll left) does not insert blanks (got '$got')"
+
+echo "$(kbd '\033[2 A\033[2 @\033[1$r')" | seen '^unhandled *3 CSI'
+check "...and all three are counted" $?
+
 # ── origin mode (DECOM): moves that start from where the cursor IS ──────────
 #
 # ⚠ THE REGION TOP WAS COUNTED TWICE. CHA, CNL, CPL and both restores took the
@@ -2244,6 +2336,46 @@ else
     [ "$red" = "CC5555" ] \
         && ok "an indexed background reaches the pixels (ESC[41m)" \
         || bad "an indexed background reaches the pixels (ESC[41m, got $red)"
+
+    # ── the underline colour (SGR 58), in pixels ────────────────────────────
+    #
+    # --probe samples a cell's CORNER, which an underline never reaches, so
+    # these count exact pixels in the PPM instead: the last W*H*3 bytes are
+    # the pixels, three to a line through od. The cell is a SPACE, so the only
+    # ink in it is the underline. Built-in scheme throughout (--no-config).
+    ulpx() {  # ulpx STREAM RRGGBB  — how many pixels are exactly that colour
+        local f="$T/ul.ppm" sz w h
+        sz=$(printf "$1" | XDG_CACHE_HOME="$FC" "$ST" --no-config --cols=4 --rows=1 \
+                 render - --no-cursor --out="$f" 2>&1 | awk '/^size/{print $2}')
+        w=${sz%%x*}; h=${sz#*x}; h=${h%% *}
+        tail -c $((w * h * 3)) "$f" | od -An -v -tx1 -w3 | tr -d ' ' \
+            | grep -ci "^$2\$"
+    }
+
+    n=$(ulpx '\033[4;58;2;255;0;0m \033[0m' ff0000)
+    [ "$n" = "$cw" ] \
+        && ok "an underline coloured by SGR 58 is drawn in that colour, one cell wide" \
+        || bad "an underline coloured by SGR 58 is drawn in that colour, one cell wide ($n px, cell $cw)"
+
+    n=$(ulpx '\033[4m \033[0m' ff0000)
+    [ "$n" = 0 ] \
+        && ok "...and without 58 it is not (the colour comes from 58, not the test)" \
+        || bad "...and without 58 it is not (the colour comes from 58, not the test) ($n px)"
+
+    n=$(ulpx '\033[4;58:5:1m \033[0m' cc5555)
+    [ "$n" = "$cw" ] \
+        && ok "...an indexed underline colour in the colon form (58:5:1) is the palette's" \
+        || bad "...an indexed underline colour in the colon form (58:5:1) is the palette's ($n px)"
+
+    n=$(ulpx '\033[4;58;2;255;0;0;59m \033[0m' ff0000)
+    [ "$n" = 0 ] \
+        && ok "...59 gives the underline back to the text colour" \
+        || bad "...59 gives the underline back to the text colour ($n px)"
+
+    n=$(ulpx '\033[4;8;58;2;255;0;0m \033[0m' ff0000)
+    [ "$n" = 0 ] \
+        && ok "...and HIDDEN text hides a coloured underline too" \
+        || bad "...and HIDDEN text hides a coloured underline too ($n px)"
 
     # ── the highlight, in pixels ────────────────────────────────────────────
     #

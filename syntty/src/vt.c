@@ -29,6 +29,9 @@
 #include "syntty.h"
 #include "config.h"   /* SYNTTY_VERSION, for DA2 and XTVERSION */
 
+/* `sub` marks subparameters one bit per parameter slot. */
+_Static_assert(VT_MAX_PARAMS <= 32, "st_vt_t.sub has one bit per param");
+
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -40,6 +43,7 @@ static void vt_reset_params(st_vt_t *vt)
 {
 	memset(vt->params, 0, sizeof vt->params);
 	vt->nparams = 0;
+	vt->sub = 0;
 	vt->param_seen = false;
 	vt->intermediate = 0;
 	vt->priv = 0;
@@ -375,6 +379,41 @@ static int param_raw(const st_vt_t *vt, int i)
 
 /* ── SGR ────────────────────────────────────────────────────────────────── */
 
+static bool is_sub(const st_vt_t *vt, int i)
+{
+	return i < VT_MAX_PARAMS && (vt->sub >> i & 1u);
+}
+
+/* A colour given as SUBPARAMETERS: `38:5:n`, `38:2:r:g:b`, or T.416's own
+ * `38:2:cs:r:g:b` with a colour-space id first (usually empty, `38:2::r:g:b`).
+ * `s` is the first subparameter and `ns` how many there are. A shape it does
+ * not know leaves the colour as it was and returns false — and the REST of the
+ * SGR is unaffected either way, because subparameters delimit themselves.
+ * That is the whole reason the colon form exists. */
+static bool sub_colour(const st_vt_t *vt, int s, int ns, uint32_t *out)
+{
+	int kind = param_raw(vt, s);
+	if (kind == 5 && ns >= 2) {
+		*out = ST_COL_INDEXED | (uint32_t)(param_raw(vt, s + 1) & 0xFF);
+		return true;
+	}
+	if (kind == 2 && ns >= 4) {
+		int c = ns >= 5 ? s + 2 : s + 1;      /* step over the colour space */
+		*out = ST_COL_RGB
+		     | (uint32_t)(param_raw(vt, c)     & 0xFF) << 16
+		     | (uint32_t)(param_raw(vt, c + 1) & 0xFF) << 8
+		     | (uint32_t)(param_raw(vt, c + 2) & 0xFF);
+		return true;
+	}
+	return false;
+}
+
+/* ⚠ SUBPARAMETERS BELONG TO THE PARAMETER BEFORE THEM. Until 0.1.0-45 the
+ * parser treated ':' exactly like ';', so `4:3` — curly underline, which
+ * neovim and kitty-aware programs send for spelling and diagnostics — arrived
+ * as `4;3`: underline AND ITALIC. Each parameter now takes its own
+ * subparameters (ns of them), uses what it understands, and the loop steps
+ * past all of them; a subparameter is never read as an attribute. */
 static void sgr(st_vt_t *vt)
 {
 	st_grid_t *g = vt->g;
@@ -382,12 +421,23 @@ static void sgr(st_vt_t *vt)
 
 	for (int i = 0; i < n; i++) {
 		int p = param_raw(vt, i);
+		int ns = 0;
+		while (i + 1 + ns < n && is_sub(vt, i + 1 + ns))
+			ns++;
 		switch (p) {
 		case 0:  memset(&vt->style, 0, sizeof vt->style); break;
 		case 1:  vt->style.attrs |= ST_BOLD; break;
 		case 2:  vt->style.attrs |= ST_DIM; break;
 		case 3:  vt->style.attrs |= ST_ITALIC; break;
-		case 4:  vt->style.attrs |= ST_UNDERLINE; break;
+		/* `4:0` is underline OFF; `4:1` to `4:5` are single, double, curly,
+		 * dotted and dashed. All five are drawn as one straight line — the
+		 * shape is not drawn yet, but the line is, and nothing else is. */
+		case 4:
+			if (ns > 0 && param_raw(vt, i + 1) == 0)
+				vt->style.attrs &= (uint16_t)~ST_UNDERLINE;
+			else
+				vt->style.attrs |= ST_UNDERLINE;
+			break;
 		case 5:
 		case 6:  vt->style.attrs |= ST_BLINK; break;
 		case 7:  vt->style.attrs |= ST_REVERSE; break;
@@ -403,13 +453,28 @@ static void sgr(st_vt_t *vt)
 		case 29: vt->style.attrs &= (uint16_t)~ST_STRIKE; break;
 		case 39: vt->style.fg = ST_COL_DEFAULT; break;
 		case 49: vt->style.bg = ST_COL_DEFAULT; break;
+		case 59: vt->style.ul = ST_COL_DEFAULT; break;
 
-		/* 38/48 take their arguments from the SAME parameter list, so the
-		 * loop has to consume them here — a switch that ignored them would
-		 * then read `5` and `196` as "blink" and "bright white". */
+		/* 38/48/58 — text, background and UNDERLINE colour. In the
+		 * semicolon form they take their arguments from the SAME parameter
+		 * list, so the loop has to consume them here — a switch that ignored
+		 * them would then read `5` and `196` as "blink" and "bright white".
+		 *
+		 * ⚠ 58 WAS THAT SWITCH until 0.1.0-45. It had no case, so
+		 * `58;2;r;g;b` set DIM from the 2, BOLD from r=1, ITALIC from b=3 —
+		 * whatever the colour's digits happened to spell — on the text after
+		 * it. Now it is consumed like 38 and 48, and drawn (render.c). */
 		case 38:
-		case 48: {
-			uint32_t *slot = (p == 38) ? &vt->style.fg : &vt->style.bg;
+		case 48:
+		case 58: {
+			uint32_t *slot = (p == 38) ? &vt->style.fg
+			               : (p == 48) ? &vt->style.bg : &vt->style.ul;
+			if (ns > 0) {
+				uint32_t c;
+				if (sub_colour(vt, i + 1, ns, &c))
+					*slot = c;
+				break;
+			}
 			int kind = param_raw(vt, i + 1);
 			if (kind == 5 && i + 2 < n) {
 				*slot = ST_COL_INDEXED | (uint32_t)(param_raw(vt, i + 2) & 0xFF);
@@ -436,6 +501,7 @@ static void sgr(st_vt_t *vt)
 				vt->style.bg = ST_COL_INDEXED | (uint32_t)(p - 100 + 8);
 			break;
 		}
+		i += ns;   /* its subparameters were its own, never attributes */
 	}
 	g->cur_style = st_style_intern(g, &vt->style);
 }
@@ -555,11 +621,12 @@ static void dsr(st_vt_t *vt)
  *     CSI > c   CSI > 0 c  → CSI > 1 ; 100 ; 0 c      DA2: VT220, version, 0
  *     CSI > q   CSI > 0 q  → DCS > | syntty(0.1.0) ST XTVERSION
  *
- * Any other parameter, any other private prefix (DA3 is `CSI = c`), and any
- * INTERMEDIATE byte is not one of these questions and is counted. ⚠ The
- * intermediate check is not decoration: csi_dispatch() is reached with it
- * set and does not look, and `CSI 5 SP q` — DECSCUSR, the cursor shape vim
- * and every vi-mode shell send on each mode change — ends in the same 'q'.
+ * Any other parameter and any other private prefix (DA3 is `CSI = c`) is not
+ * one of these questions and is counted. A sequence with an INTERMEDIATE byte
+ * never gets here — csi_dispatch() counts it first, since 0.1.0-45 — and that
+ * matters most for 'q': `CSI 5 SP q` is DECSCUSR, the cursor shape vim and
+ * every vi-mode shell send on each mode change, and it must not be answered
+ * with a version string.
  *
  * ── DA1 ──
  *
@@ -579,12 +646,12 @@ static void dsr(st_vt_t *vt)
  * ⚠ THE VERSION IS A FEATURE SWITCH IN OTHER PEOPLE'S CODE, so it is syntty's
  * own (major*10000 + minor*100 + patch: 0.1.0 is 100 — foot's numbering, which
  * foot 1.28.0 sends zero-padded as 012800) and not a borrowed xterm patch level. vim (term.c, handle_version_response) reads it
- * as one: below 95 it assumes the underline colour SGR 58 works — which syntty
- * does not parse, and `58;2;r;g;b` would come out as dim, bold and italic;
- * from 95 it turns on mouse dragging; from 141 it starts XTGETTCAP queries,
- * a DCS syntty swallows unanswered; from 277 SGR mouse. emacs (xterm.el)
- * uses OSC 52 from 203, modifyOtherKeys from 216 and reads a Pp of 1 above
- * 2000 as gnome-terminal. 100 is past the first trap and short of the rest.
+ * as one: below 95 it assumes the underline colour SGR 58 works (it does, since
+ * 0.1.0-45 — in 44 it came out as dim, bold and italic) but leaves the mouse
+ * without dragging; from 95 it turns dragging on; from 141 it starts XTGETTCAP
+ * queries, a DCS syntty swallows unanswered; from 277 SGR mouse. emacs
+ * (xterm.el) uses OSC 52 from 203, modifyOtherKeys from 216 and reads a Pp of
+ * 1 above 2000 as gnome-terminal. 100 gets dragging and is short of the rest.
  *
  * ── XTVERSION ──
  *
@@ -593,7 +660,7 @@ static void dsr(st_vt_t *vt)
  * any other as the client's terminal type, so an unknown name is safe there. */
 static void device_attributes(st_vt_t *vt)
 {
-	if (vt->intermediate || param_raw(vt, 0) != 0)
+	if (param_raw(vt, 0) != 0)
 		vt->unhandled_csi++;
 	else if (vt->priv == 0)
 		vt_reply(vt, "\033[?62;22c");
@@ -605,7 +672,7 @@ static void device_attributes(st_vt_t *vt)
 
 static void xtversion(st_vt_t *vt)
 {
-	if (vt->priv == '>' && !vt->intermediate && param_raw(vt, 0) == 0)
+	if (vt->priv == '>' && param_raw(vt, 0) == 0)
 		vt_reply(vt, "\033P>|syntty(%s)\033\\", SYNTTY_VERSION);
 	else
 		vt->unhandled_csi++;
@@ -616,6 +683,19 @@ static void xtversion(st_vt_t *vt)
 static void csi_dispatch(st_vt_t *vt, uint8_t final)
 {
 	st_grid_t *g = vt->g;
+
+	/* ⚠ SO DOES AN INTERMEDIATE BYTE, and none of the sequences that carry one
+	 * is implemented. Until 0.1.0-45 this function never looked: the final
+	 * byte alone chose the handler, so DECCARA (`CSI t;l;b;r;attr $ r`, a
+	 * rectangle's attributes) SET THE SCROLL REGION, SR (`CSI n SP A`, scroll
+	 * right) moved the cursor UP, SL (`CSI n SP @`) inserted blanks, and
+	 * DECSCUSR (`CSI n SP q`, the cursor shape every vi-mode shell sends) was
+	 * one 'q' away from XTVERSION. Every one of them is now counted and left
+	 * alone — which is what a terminal that lacks them should do. */
+	if (vt->intermediate) {
+		vt->unhandled_csi++;
+		return;
+	}
 
 	/* A PRIVATE prefix makes it a different sequence, not the same one with a
 	 * decoration. `ESC[>4;2m` is XTMODKEYS and has nothing to do with SGR —
@@ -987,6 +1067,29 @@ void st_vt_feed(st_vt_t *vt, const uint8_t *buf, size_t len)
 		}
 
 		case VT_ESC:
+			/* ⚠ ESC, ANY NUMBER OF INTERMEDIATES (0x20-0x2F), ONE FINAL. Until
+			 * 0.1.0-45 only the charset designators `( ) * +` were known as
+			 * intermediates; any other — `#`, `%`, space — went to
+			 * esc_dispatch() AS the final, and the real final was then
+			 * PRINTED. `ESC # 8` (DECALN) left an "8" on the screen, `ESC % G`
+			 * (select UTF-8) a "G", `ESC SP F` (7-bit replies) an "F". Now
+			 * every intermediate is collected and the final consumes the
+			 * whole sequence. None of these is implemented: the designations
+			 * (`( ) * + - . /`, charsets — syntty draws UTF-8 only) are taken
+			 * silently, because `ESC ( B` is in every terminfo's sgr0 and
+			 * counting it would bury the real misses; the rest are counted. */
+			if (b >= 0x20 && b <= 0x2F) {
+				if (!vt->intermediate)
+					vt->intermediate = (char)b;   /* the first names the family */
+				continue;                         /* still VT_ESC: final is next */
+			}
+			if (vt->intermediate) {
+				if (!strchr("()*+-./", vt->intermediate))
+					vt->unhandled_esc++;
+				vt->intermediate = 0;
+				vt->state = VT_GROUND;
+				break;
+			}
 			if (b == '[') { vt_reset_params(vt); vt->state = VT_CSI_ENTRY; }
 			else if (b == ']') {
 				vt->osc_len = 0;
@@ -1002,16 +1105,6 @@ void st_vt_feed(st_vt_t *vt, const uint8_t *buf, size_t len)
 				vt->state = VT_APC;
 			} else if (b == 'P' || b == 'X' || b == '^') {
 				vt->state = VT_DCS_IGNORE;
-			} else if (b == '(' || b == ')' || b == '*' || b == '+') {
-				/* Character-set designation. Consumed and ignored: the byte
-				 * after it must not be printed, which is the actual bug if
-				 * this case is missing. */
-				vt->state = VT_ESC;
-				vt->intermediate = (char)b;
-				continue;
-			} else if (vt->intermediate) {
-				vt->intermediate = 0;
-				vt->state = VT_GROUND;
 			} else {
 				esc_dispatch(vt, b);
 				vt->state = VT_GROUND;
@@ -1031,8 +1124,13 @@ void st_vt_feed(st_vt_t *vt, const uint8_t *buf, size_t len)
 				vt->state = VT_CSI_PARAM;
 			} else if (b == ';' || b == ':') {
 				if (vt->nparams == 0) vt->nparams = 1;
-				if (vt->nparams < VT_MAX_PARAMS)
+				if (vt->nparams < VT_MAX_PARAMS) {
+					/* ':' opens a SUBPARAMETER of the one before it —
+					 * see `sub` in syntty.h and sgr(). */
+					if (b == ':')
+						vt->sub |= 1u << vt->nparams;
 					vt->params[vt->nparams++] = 0;
+				}
 				vt->state = VT_CSI_PARAM;
 			} else if (b >= '<' && b <= '?') {
 				vt->priv = (char)b;

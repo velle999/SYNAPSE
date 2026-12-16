@@ -406,6 +406,36 @@
 # Test: 10 new assertions and one updated (DA2 left the "not answered" list),
 # 5 of which fail on 43, including a windowed round trip for the DCS reply.
 # 44: 337 ok, meson test 2/2, ASan build 2/2, and a fresh meson setup.
+#
+# ── 0.1.0-45: intermediates, subparameters and the underline colour ─────────
+#
+# Three parser bugs, each misreading a sequence as a different one:
+#
+# - INTERMEDIATE BYTES. csi_dispatch() chose the handler by the final byte
+#   alone: DECCARA (`CSI … $ r`) set the scroll region, SR (`CSI n SP A`)
+#   moved the cursor up, SL (`CSI n SP @`) inserted blanks. Any CSI with an
+#   intermediate is now counted and left alone. ESC had the same bug in
+#   another form: only `( ) * +` were intermediates, so `ESC # 8`,
+#   `ESC % G` and `ESC SP F` PRINTED their final byte. Every 0x20-0x2F byte is
+#   now an intermediate; designations stay silent, the rest are counted.
+# - SUBPARAMETERS. ':' was ';', so `4:3` (curly underline) was underline +
+#   italic. A `sub` bitmask now marks them, and sgr() hands each parameter its
+#   own: `4:0`..`4:5`, `38/48/58:5:n`, `:2:r:g:b` and T.416's `:2:cs:r:g:b`.
+#   Curly, dotted, dashed and double are drawn as one straight line.
+# - SGR 58. It had no case, so `58;2;r;g;b` set dim, bold and italic from the
+#   colour's digits. 58/59 are now parsed like 38/39 and DRAWN: the style
+#   gained `ul` (12 -> 16 bytes, still no implicit padding), and render.c
+#   draws the underline in it, the text colour when unset, nothing when
+#   hidden.
+#
+# Speed: unchanged where styles repeat (32.75 vs 32.92 ms, 3.1 MB). Output
+# with ~1,000+ distinct styles is slow on 44 too (268 ms with random RGB
+# text colours): the style hash is a fixed 1024 slots and is never reset, so
+# past that every new style scans all of them and falls back to the DEFAULT
+# colour for the rest of the window's life. Old bug, recorded, not fixed here.
+#
+# Test: 24 new assertions, 17 of which fail on 44; five count pixels in a
+# rendered PPM. 45: 361 ok, meson test 2/2, ASan build 2/2.
 
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
@@ -413,7 +443,7 @@ pkgname=syntty
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=44
+pkgrel=45
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
