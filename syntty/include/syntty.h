@@ -231,7 +231,13 @@ typedef struct {
 	st_style_t *styles;
 	uint32_t    nstyles, styles_cap;
 	uint16_t   *hash;        /* open addressing, indexes into styles */
-	uint32_t    hash_mask;
+	uint32_t    hash_mask;   /* grows; see style_collect() in grid.c */
+	uint32_t    style_collections;   /* how often unused styles were freed */
+	uint32_t    style_misses;        /* new styles asked for since then */
+	bool        style_released;      /* an erase freed cells wholesale */
+	bool        style_starved;       /* at the ceiling, and a collection
+	                                  * could not free a quarter */
+	uint64_t    styles_dropped;      /* given up from the old scrollback */
 
 	/* ── the alternate screen ───────────────────────────────────────────────
 	 *

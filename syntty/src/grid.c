@@ -100,14 +100,113 @@ static uint32_t style_hash(const st_style_t *s)
 	return h;
 }
 
+/* ── the style table: grown, and collected ──────────────────────────────────
+ *
+ * ⛔ UNTIL 0.1.0-46 THE HASH WAS 1024 SLOTS FOREVER, AND NOTHING WAS FREED.
+ * Styles were interned for the life of the grid and the table never grew, so
+ * once a window had shown ~1023 distinct styles — one `lolcat`, one true-colour
+ * image, one gradient — every NEW style scanned all 1024 slots, found no room,
+ * and came back as index 0: the DEFAULT colour. For the rest of that window's
+ * life, every colour not already seen was drawn as plain text, and clearing
+ * the screen changed nothing. It was slow as well: 3.1 MB with a fresh RGB
+ * colour per line took 268 ms against 33 ms when styles repeat.
+ *
+ * When an insert finds the table at its limit (half the slots — linear
+ * probing stays short below that load):
+ *
+ *   COLLECT, if one is paid for (style_collect_due). Mark every index that
+ *   something can still hold — every cell of the screen, of the alternate
+ *   screen and of the scrollback, plus the current style and the one saved
+ *   across 1049 — compact the survivors to the front IN ORDER (so index 0
+ *   stays the default), rewrite every cell through the remap, and rehash.
+ *   Nothing outside the grid holds an index: the renderer resolves
+ *   cell->style at draw time, the parser's saved cursor keeps a STYLE (not an
+ *   index), and pooled row buffers are zeroed when reused. A remapped cell
+ *   draws exactly what it drew, so no row needs repainting.
+ *
+ *   GROW, if more than half the limit is still live after collecting, or if
+ *   no collection is due yet. Growing is cheap — the whole table at its
+ *   largest is 1.3 MB — and a collection costs one read of every cell.
+ *
+ * The CEILING is 65535 styles: indices are uint16 and 0xFFFF marks an empty
+ * slot. Reaching it needs that many distinct styles still in the window, and
+ * a scrollback of true-colour image art has them — 160 columns of it is 160
+ * new styles a line. There, a collection also GIVES UP the styles whose
+ * newest use is oldest, until a quarter of the table is free: their cells,
+ * all in the far end of the scrollback, become the default colour, and new
+ * output keeps its own. Measured on 3,000 lines of 160 distinct backgrounds:
+ *
+ *   free only what is unused   125 of 6,400 screen cells right
+ *   give up the oldest         6,400 of 6,400
+ *
+ * because with every slot held by old history the only styles a collection
+ * could free were those the ring had just evicted, and new output came out
+ * in the default colour while the history nobody was looking at kept its own.
+ *
+ * ⛔ AND AT THE CEILING, COLLECTING ON EVERY INSERT HANGS THE WINDOW. A version
+ * of this did exactly that: with every slot live, each new style ran a full
+ * collection, found nothing to free, and only then fell back — one scan of
+ * every cell (1.6 million of them at 10,000 lines of 160 columns) per cell of
+ * input. 12,000 lines of image art had not finished after five minutes; now
+ * they take 1.3 s, against 9.4 s for the full-table version this replaced.
+ * Giving up the oldest guarantees a quarter of the table per collection, and
+ * where even that cannot be had — both screens alone hold the styles — the
+ * window falls back to the default until style_collect_due says a
+ * collection is paid for.
+ */
+#define ST_STYLES_MAX   0xFFFFu      /* indices 0..0xFFFE; 0xFFFF = empty */
+#define ST_HASH_MIN     1024u
+#define ST_HASH_MAX     131072u      /* 2 * ST_STYLES_MAX, rounded up */
+
+static uint32_t style_limit(const st_grid_t *g)
+{
+	uint32_t lim = (g->hash_mask + 1) / 2;
+	return lim < ST_STYLES_MAX ? lim : ST_STYLES_MAX;
+}
+
+/* Is a collection worth its cost now?
+ *
+ * It costs one read of every cell, so it waits until the new styles asked for
+ * since the last one number 1/32 of the cells: amortised, 32 cell reads per
+ * new style, whatever the scrollback size. Below the ceiling that rarely
+ * decides anything — the table grows instead — but AT the ceiling it is what
+ * keeps a full window responsive, and those misses are counted even when
+ * they fall back to the default, so the next collection does arrive.
+ *
+ * An erase of the display, a switch of screens or a reset releases cells
+ * wholesale, so it sets `style_released` and the next miss may collect at
+ * once: after `clear`, colour comes back on the very next style rather than
+ * a few thousand later. */
+static bool style_collect_due(const st_grid_t *g)
+{
+	if (g->style_released)
+		return true;
+	uint64_t cells = (uint64_t)g->cols *
+	                 ((uint64_t)g->rows * (g->alt ? 2u : 1u) + g->count);
+	return g->style_misses >= cells / 32;
+}
+
+static void style_rehash(st_grid_t *g, uint32_t slots)
+{
+	free(g->hash);
+	g->hash_mask = slots - 1;
+	g->hash = xmalloc((size_t)slots * sizeof *g->hash);
+	memset(g->hash, 0xFF, (size_t)slots * sizeof *g->hash);
+	for (uint32_t i = 0; i < g->nstyles; i++) {
+		uint32_t h = style_hash(&g->styles[i]) & g->hash_mask;
+		while (g->hash[h] != 0xFFFF)
+			h = (h + 1) & g->hash_mask;
+		g->hash[h] = (uint16_t)i;
+	}
+}
+
 static void style_table_init(st_grid_t *g)
 {
 	g->styles_cap = 64;
 	g->styles = xcalloc(g->styles_cap, sizeof *g->styles);
 	g->nstyles = 0;
-	g->hash_mask = 1023;
-	g->hash = xmalloc((g->hash_mask + 1) * sizeof *g->hash);
-	memset(g->hash, 0xFF, (g->hash_mask + 1) * sizeof *g->hash);
+	g->hash = NULL;
+	style_rehash(g, ST_HASH_MIN);
 
 	/* Index 0 is the default style, always. That is what lets a cleared cell
 	 * be all-zero and a fresh row be a single calloc. */
@@ -116,32 +215,183 @@ static void style_table_init(st_grid_t *g)
 	st_style_intern(g, &def);
 }
 
+/* Apply `fn` to every row that holds cells: the screen, the alternate screen
+ * (whichever of the two is not shown), and every row of the scrollback ring. */
+static void each_row(st_grid_t *g, void (*fn)(st_row_t *, void *), void *ctx)
+{
+	for (uint16_t y = 0; y < g->rows; y++)
+		fn(&g->screen[y], ctx);
+	if (g->alt)
+		for (uint16_t y = 0; y < g->rows; y++)
+			fn(&g->alt[y], ctx);
+	for (uint32_t i = 0; i < g->count; i++)
+		fn(&g->scroll[(g->head + g->limit - g->count + i) % g->limit], ctx);
+}
+
+/* Marking records, for every style, the NEWEST row that still uses it — an
+ * ordinal: 1 for the oldest scrollback row, `count` for the newest, `count+1`
+ * for either screen, and UINT32_MAX for what is never given up (the default,
+ * the current style, the one saved across 1049). 0 means unused. */
+#define STYLE_KEEP UINT32_MAX
+
+static void mark_row(uint32_t *last, uint32_t n, const st_row_t *r, uint32_t ord)
+{
+	if (!r->cells)
+		return;
+	for (uint16_t x = 0; x < r->len; x++) {
+		uint16_t s = r->cells[x].style;
+		if (s < n && last[s] < ord)
+			last[s] = ord;
+	}
+}
+
+typedef struct { const uint16_t *remap; uint32_t n; } style_remap_t;
+
+static void remap_row(st_row_t *r, void *ctx)
+{
+	const style_remap_t *m = ctx;
+	if (!r->cells)
+		return;
+	for (uint16_t x = 0; x < r->len; x++) {
+		uint16_t s = r->cells[x].style;
+		r->cells[x].style = s < m->n ? m->remap[s] : 0;
+	}
+}
+
+/* Free every style nothing uses — and, if more than `keep_max` would still
+ * be live, give up the styles whose newest use is OLDEST until no more than
+ * that are. Those were only in the far end of the scrollback, and their cells
+ * there become the default colour: at the ceiling something has to lose its
+ * colour, and the history nobody is looking at is the right thing to lose.
+ * Neither screen is ever given up. */
+static void style_collect(st_grid_t *g, uint32_t keep_max)
+{
+	uint32_t n = g->nstyles;
+	uint32_t *last = xcalloc(n, sizeof *last);
+	last[0] = STYLE_KEEP;
+	if (g->cur_style < n) last[g->cur_style] = STYLE_KEEP;
+	if (g->alt_style < n) last[g->alt_style] = STYLE_KEEP;
+	uint32_t screens = g->count + 1;
+	for (uint16_t y = 0; y < g->rows; y++)
+		mark_row(last, n, &g->screen[y], screens);
+	if (g->alt)
+		for (uint16_t y = 0; y < g->rows; y++)
+			mark_row(last, n, &g->alt[y], screens);
+	for (uint32_t i = 0; i < g->count; i++)
+		mark_row(last, n, &g->scroll[(g->head + g->limit - g->count + i) % g->limit], i + 1);
+
+	/* How many are live, and — only if that is too many — the newest
+	 * scrollback row at or below which a style is given up. A counting sort
+	 * on the ordinals: cutting at a row boundary may give up a few more than
+	 * strictly needed, never fewer than it can. */
+	uint32_t live = 0;
+	for (uint32_t i = 0; i < n; i++)
+		live += last[i] != 0;
+	uint32_t cut = 0;
+	if (live > keep_max && g->count > 0) {
+		uint32_t *hist = xcalloc((size_t)g->count + 1, sizeof *hist);
+		for (uint32_t i = 0; i < n; i++)
+			if (last[i] && last[i] <= g->count)
+				hist[last[i]]++;
+		uint32_t need = live - keep_max, got = 0;
+		while (cut < g->count && got < need)
+			got += hist[++cut];
+		free(hist);
+	}
+
+	uint16_t *remap = xmalloc((size_t)n * sizeof *remap);
+	uint32_t k = 0, dropped = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (last[i] > cut) {
+			g->styles[k] = g->styles[i];
+			remap[i] = (uint16_t)k++;
+		} else {
+			dropped += last[i] != 0;
+			remap[i] = 0;
+		}
+	}
+	style_remap_t rm = { remap, n };
+	each_row(g, remap_row, &rm);
+	g->cur_style = g->cur_style < n ? remap[g->cur_style] : 0;
+	g->alt_style = g->alt_style < n ? remap[g->alt_style] : 0;
+	g->nstyles = k;
+	g->style_collections++;
+	g->styles_dropped += dropped;
+	g->style_misses = 0;
+	g->style_released = false;
+
+	/* A remapped cell draws what it drew, so ordinarily nothing needs
+	 * repainting. A GIVEN-UP style changes how scrollback rows look, and a
+	 * window scrolled back may be showing them. */
+	if (dropped)
+		st_grid_dirty_all(g);
+
+	free(remap);
+	free(last);
+	style_rehash(g, g->hash_mask + 1);
+}
+
 uint16_t st_style_intern(st_grid_t *g, const st_style_t *s)
 {
-	uint32_t h = style_hash(s) & g->hash_mask;
-	for (uint32_t probe = 0; probe <= g->hash_mask; probe++) {
-		uint32_t slot = (h + probe) & g->hash_mask;
-		uint16_t idx = g->hash[slot];
-		if (idx == 0xFFFF) {
+	for (;;) {
+		uint32_t slot = style_hash(s) & g->hash_mask;
+		uint16_t idx;
+		while ((idx = g->hash[slot]) != 0xFFFF) {
+			if (!memcmp(&g->styles[idx], s, sizeof *s))
+				return idx;
+			slot = (slot + 1) & g->hash_mask;
+		}
+
+		/* Not interned. Room for it below the limit? */
+		g->style_misses++;
+		if (g->nstyles < style_limit(g)) {
 			if (g->nstyles == g->styles_cap) {
 				g->styles_cap *= 2;
 				g->styles = xrealloc(g->styles,
 				                     g->styles_cap * sizeof *g->styles);
 			}
-			/* 65535 distinct styles on one screen does not happen; if it
-			 * ever did, reusing the default is a wrong colour rather than a
-			 * crash or a corrupted index. */
-			if (g->nstyles >= 0xFFFF)
-				return 0;
 			uint16_t new_idx = (uint16_t)g->nstyles++;
 			g->styles[new_idx] = *s;
 			g->hash[slot] = new_idx;
 			return new_idx;
 		}
-		if (!memcmp(&g->styles[idx], s, sizeof *s))
-			return idx;
+
+		/* At the limit. Each branch that changes the table starts the
+		 * lookup again — the slot found above means nothing after a rehash —
+		 * and the retry counts this miss again: a collection zeroes the
+		 * count, and growing gives the miss back first. */
+		if (g->hash_mask + 1 < ST_HASH_MAX) {
+			/* Below the ceiling, growing is the cheap answer; a collection
+			 * runs only when it is paid for (style_collect_due), and grows
+			 * the table too if most of it is still live. */
+			if (style_collect_due(g)) {
+				style_collect(g, UINT32_MAX);
+				if (g->nstyles > style_limit(g) / 2)
+					style_rehash(g, (g->hash_mask + 1) * 2);
+			} else {
+				style_rehash(g, (g->hash_mask + 1) * 2);
+				g->style_misses--;
+			}
+			continue;
+		}
+
+		/* AT the ceiling: collect, giving up the oldest scrollback's styles
+		 * until a quarter is free, so new output keeps its colour. Unless
+		 * the last such collection could not free a quarter — the two
+		 * screens alone hold that many styles — in which case wait until
+		 * one is paid for, and fall back meanwhile. */
+		if (!g->style_starved || style_collect_due(g)) {
+			uint32_t lim = style_limit(g);
+			style_collect(g, lim - lim / 4);
+			g->style_starved = g->nstyles > lim - lim / 4;
+			if (g->nstyles < lim)
+				continue;
+		}
+
+		/* A wrong colour, never a crash, a corrupted index or a stall.
+		 * Counted, so that enough of these pays for the next collection. */
+		return 0;
 	}
-	return 0;
 }
 
 const st_style_t *st_style_get(const st_grid_t *g, uint16_t idx)
@@ -752,6 +1002,7 @@ void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
 			g->alt[y] = make_row(g, g->cols);
 	}
 
+	g->style_released = true;   /* see style_collect_due() */
 	if (enable && save_cursor) {
 		g->alt_cx = g->cx;
 		g->alt_cy = g->cy;
@@ -1093,6 +1344,7 @@ void st_put(st_grid_t *g, uint32_t cp, int width)
 
 void st_erase_display(st_grid_t *g, int mode)
 {
+	g->style_released = true;   /* see style_collect_due() */
 	switch (mode) {
 	case 0:   /* cursor to end */
 		st_erase_line(g, 0);

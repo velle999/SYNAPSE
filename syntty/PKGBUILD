@@ -437,13 +437,55 @@
 # Test: 24 new assertions, 17 of which fail on 44; five count pixels in a
 # rendered PPM. 45: 361 ok, meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-46: the style table grows, collects, and survives its ceiling ─────
+#
+# The style hash was 1024 slots for the life of the window and nothing was
+# ever freed, so after ~1023 distinct styles every NEW one came back as
+# style 0 — the default colour — until the window closed; a clear did not
+# help. Each such lookup also scanned all 1024 slots. Now:
+#
+# - COLLECTED. When the table fills, every index still held — the screen,
+#   the hidden screen, the scrollback, the current style and the one saved
+#   across 1049 — is kept, compacted in order (0 stays the default) and every
+#   cell rewritten through the remap. A remapped cell draws what it drew.
+# - GROWN, from 1024 slots up to 131072 (65535 styles), when most of it is
+#   still live or a collection is not yet paid for: one costs a read of
+#   every cell, so it waits for new styles numbering 1/32 of the cells, or
+#   for an erase / screen switch / RIS that has just freed cells wholesale.
+# - AT THE CEILING, which a scrollback of true-colour image art reaches, a
+#   collection gives up the styles whose newest use is oldest until a
+#   quarter is free; those cells, in the far end of the scrollback, turn the
+#   default colour and new output keeps its own. Freeing only unused styles
+#   there drew 125 of 6,400 screen cells right; this draws all 6,400. A
+#   window repaints after giving any up, as it may be scrolled back to them.
+# - Never a stall. A version of this collected on every insert at the
+#   ceiling and had not finished 12,000 lines of art in five minutes. Now:
+#   1.3 s (45: 9.4 s, every new colour wrong). Where the two screens alone
+#   hold more styles than the table can index (400x170 of distinct colours)
+#   collections wait to be paid for: 28 in 0.08 s, against 2,600 in 5.4 s.
+#
+# Speed: a fresh RGB colour per line, 3.1 MB: 275 -> 38 ms. Repeating styles
+# unchanged (33 -> 32 ms). `dump --stats` reports the table's slots,
+# collections and styles given up.
+#
+# Not fixed here, found while testing: leaving the alternate screen keeps
+# its pending wrap (cx/cy are restored by assignment and wrap_next is not
+# cleared), so text printed straight after can wrap to the next row. foot
+# clears it. Older than 46.
+#
+# Test: 13 new, 8 of which fail on 45. The other 5 guard the collection
+# (45 never collects): each was shown to fail with one part of it broken —
+# scrollback or hidden screen not rewritten, saved style not kept or not
+# remapped, oldest not given up, no starvation guard. 46: 374 ok, meson test
+# 2/2, ASan build 2/2, damage-check identical across the ceiling stream.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=45
+pkgrel=46
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

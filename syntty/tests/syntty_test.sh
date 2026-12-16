@@ -2030,6 +2030,82 @@ got=$(scr 'ABC\033[1;1H\033[2 @')
 echo "$(kbd '\033[2 A\033[2 @\033[1$r')" | seen '^unhandled *3 CSI'
 check "...and all three are counted" $?
 
+# ── the style table: grown, and collected ───────────────────────────────────
+#
+# ⛔ UNTIL 46 IT FILLED UP FOR GOOD. The hash was 1024 slots forever and no
+# style was ever freed, so after ~1023 distinct styles every NEW one came back
+# as the default — for the rest of the window's life. The colours themselves
+# are checked in PIXELS in the renderer section; these check the table.
+#
+# The floods use background colours 0;g;b, so no flood colour can collide
+# with a colour a test then looks for (all of those have a non-zero red).
+flood() {  # N distinct background colours, one blank cell each, no newlines
+    awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++)
+        printf "\033[48;2;0;%d;%dm ", int(i / 256) % 256, i % 256
+        printf "\033[0m" }'
+}
+lines() {  # N distinct background colours, one line each
+    awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++)
+        printf "\033[48;2;0;%d;%dmx\033[0m\r\n", int(i / 256) % 256, i % 256 }'
+}
+stylestat() {  # stylestat FIELD < stats — "live" or "collections"
+    awk -v f="$1" '/^styles /{live=$2} /^style table/{coll=$5}
+        END { print (f == "live" ? live : (coll == "" ? 0 : coll)) }'
+}
+
+lines 20000 > "$T/lines20k"
+st=$("$ST" --cols=10 --rows=24 --scrollback=100 dump "$T/lines20k" --stats 2>&1 >/dev/null)
+live=$(printf '%s\n' "$st" | stylestat live)
+coll=$(printf '%s\n' "$st" | stylestat collections)
+[ "$coll" -ge 1 ] && [ "$live" -le 512 ] \
+    && ok "20,000 colours through a 124-line window: unused styles are freed ($live live, $coll collections)" \
+    || bad "20,000 colours through a 124-line window: unused styles are freed ($live live, $coll collections)"
+
+flood 3000 > "$T/flood3k"
+live=$("$ST" --cols=100 --rows=40 dump "$T/flood3k" --stats 2>&1 >/dev/null | stylestat live)
+[ "$live" -ge 3001 ] \
+    && ok "3,000 colours all still on screen: the table grows and keeps every one ($live)" \
+    || bad "3,000 colours all still on screen: the table grows and keeps every one ($live)"
+
+# THE CEILING: 65535 styles, and a scrollback of image art holds more. 500
+# lines of 160 distinct backgrounds is 80,000 styles. Cell i is colour
+# (100 + i/65536, i/256 % 256, i % 256) — a red the floods above never use.
+wide() {
+    awk -v n="$1" -v c="$2" 'BEGIN { for (y = 0; y < n; y++) {
+        for (x = 0; x < c; x++) { i = y * c + x
+            printf "\033[48;2;%d;%d;%dm ", 100 + int(i / 65536), int(i / 256) % 256, i % 256 }
+        printf "\033[0m"; if (y < n - 1) printf "\r\n" } }'
+}
+widecol() { printf '%02X%02X%02X' $((100 + $1 / 65536)) $(($1 / 256 % 256)) $(($1 % 256)); }
+wide 500 160 > "$T/wide"
+
+# ⛔ A version of 46 ran a full collection for EVERY new style once the
+# table was full of live ones, and never finished 12,000 lines of this. A
+# collection must buy a quarter of the table, so 80,000 styles is a handful.
+st=$("$ST" --cols=160 --rows=10 --scrollback=1000 dump "$T/wide" --stats 2>&1 >/dev/null)
+coll=$(printf '%s\n' "$st" | stylestat collections)
+[ "$coll" -ge 1 ] && [ "$coll" -le 20 ] \
+    && ok "80,000 live colours: the style table does not thrash at its ceiling ($coll collections)" \
+    || bad "80,000 live colours: the style table does not thrash at its ceiling ($coll collections)"
+
+# And where giving up old history cannot help: a 400x170 screen is 68,000
+# cells, more than the table can index at all. Collections then free almost
+# nothing, and must wait to be paid for — without that, 2,600 of them took
+# 5.4 s on this stream, against 28 in 0.08 s.
+wide 300 400 > "$T/wide2"
+st=$("$ST" --cols=400 --rows=170 --scrollback=0 dump "$T/wide2" --stats 2>&1 >/dev/null)
+coll=$(printf '%s\n' "$st" | stylestat collections)
+[ "$coll" -ge 1 ] && [ "$coll" -le 100 ] \
+    && ok "...nor when the screen alone holds more styles than it can index ($coll collections)" \
+    || bad "...nor when the screen alone holds more styles than it can index ($coll collections)"
+
+# Index 0 IS the default style — a cleared cell is all-zero bytes — so the
+# compaction must never move it.
+{ lines 3000; printf 'PLAIN'; } > "$T/plain"
+s=$("$ST" --cols=10 --rows=4 --scrollback=10 dump "$T/plain" --styled 2>/dev/null)
+[ "$(printf '%s\n' "$s" | sed -n '/PLAIN/{n;p;}')" = "  | 00000" ]
+check "...and plain text is still style 0 after collections" $?
+
 # ── origin mode (DECOM): moves that start from where the cursor IS ──────────
 #
 # ⚠ THE REGION TOP WAS COUNTED TWICE. CHA, CNL, CPL and both restores took the
@@ -2376,6 +2452,97 @@ else
     [ "$n" = 0 ] \
         && ok "...and HIDDEN text hides a coloured underline too" \
         || bad "...and HIDDEN text hides a coloured underline too ($n px)"
+
+    # ── the style table, in pixels ──────────────────────────────────────────
+    #
+    # A collection rewrites the style index of EVERY cell, so each place a
+    # cell can live — the screen, the scrollback, the screen not being shown —
+    # and each index held outside a cell is checked by the colour it draws.
+    # flood/lines are defined in the parser section; their colours all have a
+    # zero red, the colours looked for here do not.
+    bgat() {  # bgat FILE COL,ROW [options] — the background drawn at that cell
+        local f=$1 at=$2; shift 2
+        XDG_CACHE_HOME="$FC" "$ST" --no-config "$@" render - --no-cursor \
+            --probe="$at" < "$f" 2>/dev/null | awk '/^probe/{print $3}'
+    }
+
+    # ⛔ THE BUG ITSELF: after ~1023 styles, a new colour came back as the
+    # default, and clearing the screen did not bring colour back.
+    { flood 1100; printf '\033[2J\033[H\033[48;2;1;2;3mZ\033[0m'; } > "$T/st1"
+    c=$(bgat "$T/st1" 0,0 --cols=100 --rows=12)
+    [ "$c" = "010203" ] \
+        && ok "a new colour after 1,100 others and a clear is drawn in that colour" \
+        || bad "a new colour after 1,100 others and a clear is drawn in that colour (got $c)"
+
+    # 4,000 cells, 4,000 colours, several collections while they were written:
+    # cell i must still be colour i — early cells were remapped, late ones
+    # were interned after the table grew.
+    flood 4000 > "$T/st2"
+    good=1
+    for at in 1,0:000001 50,20:000802 99,39:000F9F; do
+        c=$(bgat "$T/st2" "${at%%:*}" --cols=100 --rows=40)
+        [ "$c" = "${at#*:}" ] || { good=0; bad "4,000 colours: cell ${at%%:*} is ${at#*:} (got $c)"; }
+    done
+    [ "$good" = 1 ] && ok "4,000 colours on screen: early and late cells keep their own colour"
+
+    # Every colour a test below looks for is interned AFTER fifty that no cell
+    # keeps, so a collection MOVES its index. Interned first, it would sit at
+    # index 1, which in-order compaction never moves — and an index the
+    # collection forgot to rewrite would still look right.
+    dead() { awk 'BEGIN { for (i = 0; i < 50; i++)
+        printf "\033[48;2;0;9;%dm \b", i; printf "\033[0m \b" }'; }
+
+    # A line in the SCROLLBACK, written before 1,500 fresh colours pushed it
+    # there: viewed again, it is the colour it was.
+    { dead; printf '\033[48;2;9;8;7mS\033[0m\r\n'; lines 1500; } > "$T/st3"
+    c=$(bgat "$T/st3" 0,0 --cols=10 --rows=10 --scrollback=5000 --view=100000)
+    [ "$c" = "090807" ] \
+        && ok "...a coloured line in the scrollback keeps its colour across collections" \
+        || bad "...a coloured line in the scrollback keeps its colour across collections (got $c)"
+
+    # The PRIMARY screen while the alternate one is shown — it is `g->alt`
+    # then, and a full-screen program is exactly what floods the table.
+    { dead; printf '\033[48;2;6;6;6mP\033[0m\033[?1049h'; flood 3000; printf '\033[?1049l'; } > "$T/st4"
+    c=$(bgat "$T/st4" 0,0 --cols=100 --rows=40)
+    [ "$c" = "060606" ] \
+        && ok "...the screen hidden behind a full-screen program keeps its colours" \
+        || bad "...the screen hidden behind a full-screen program keeps its colours (got $c)"
+
+    # And the style SAVED across 1049, which is an index held by no cell.
+    # ⚠ 2,999 and not 3,000: a flood that ends ON the last column leaves a
+    # wrap pending, and leaving the alternate screen keeps it — restoring the
+    # cursor assigns cx/cy and never clears wrap_next. foot clears it. A
+    # separate bug, open as of 46; with 3,000 X would land on row 1 and this
+    # would be testing that instead.
+    { dead; printf '\033[48;2;7;7;7m\033[?1049h'; flood 2999; printf '\033[?1049lX'; } > "$T/st5"
+    c=$(bgat "$T/st5" 0,0 --cols=100 --rows=40)
+    [ "$c" = "070707" ] \
+        && ok "...and the style saved across the alternate screen comes back intact" \
+        || bad "...and the style saved across the alternate screen comes back intact (got $c)"
+
+    # AT THE CEILING (wide/widecol are in the parser section): 80,000 live
+    # colours cannot all have an index, and what loses its colour must be
+    # the OLDEST history, not the output arriving now. Freeing only what
+    # nothing used left 125 of 6,400 screen cells right in this situation.
+    good=1
+    for at in 0,9:$((499 * 160)) 159,9:$((499 * 160 + 159)) 80,0:$((490 * 160 + 80)); do
+        want=$(widecol "${at#*:}"); at=${at%%:*}
+        c=$(bgat "$T/wide" "$at" --cols=160 --rows=10 --scrollback=1000)
+        [ "$c" = "$want" ] || { good=0; bad "80,000 colours: screen cell $at is $want (got $c)"; }
+    done
+    [ "$good" = 1 ] && ok "80,000 colours, past the ceiling: the screen keeps every one"
+    c=$(bgat "$T/wide" 5,0 --cols=160 --rows=10 --scrollback=1000 --view=100000)
+    want=$(bgat /dev/null 5,0 --cols=160 --rows=10)
+    [ -n "$want" ] && [ "$c" = "$want" ] \
+        && ok "...and the oldest history is what gives its colour up" \
+        || bad "...and the oldest history is what gives its colour up (got $c, default $want)"
+
+    # A collection changes indices without marking rows dirty, because every
+    # remapped cell draws what it drew. The damage check proves it frame by
+    # frame: incremental repaints across collections match full ones.
+    out=$(XDG_CACHE_HOME="$FC" "$ST" --cols=100 --rows=40 damage-check "$T/st2" --split=7 2>&1)
+    printf '%s\n' "$out" | seen '^identical'
+    check "...and repaints across collections are identical to full ones" $?
 
     # ── the highlight, in pixels ────────────────────────────────────────────
     #

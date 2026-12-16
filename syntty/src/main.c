@@ -270,6 +270,9 @@ static void print_stats(const st_vt_t *vt, const st_grid_t *g)
 {
 	fprintf(stderr, "cursor        %u,%u\n", g->cx, g->cy);
 	fprintf(stderr, "styles        %u interned\n", g->nstyles);
+	fprintf(stderr, "style table   %u slots, %u collections, %llu dropped\n",
+	        g->hash_mask + 1, g->style_collections,
+	        (unsigned long long)g->styles_dropped);
 	fprintf(stderr, "scrollback    %u rows\n", g->count);
 	fprintf(stderr, "memory        %zu bytes (%.1f KB)\n",
 	        st_grid_bytes(g), st_grid_bytes(g) / 1024.0);
