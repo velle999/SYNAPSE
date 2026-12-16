@@ -18,7 +18,7 @@ ok()  { echo "  ok    $1"; }
 bad() { echo "  FAIL  $1"; fails=$((fails + 1)); }
 
 echo "vibe units"
-for unit in "$HERE"/systemd/*.service; do
+for unit in "$HERE"/systemd/*.service "$HERE"/systemd/*.socket; do
     name=$(basename "$unit")
     # The start-limit keys belong to [Unit]; anywhere else they are ignored.
     misplaced=$(awk '/^\[/{sec=$0} /^StartLimit[A-Za-z]*=/{ if (sec != "[Unit]") print sec" "$0 }' "$unit")
@@ -77,9 +77,11 @@ calls=$(grep -v '^list-units' "$stub/log")
 [ $rc -eq 0 ] && ok "script exits 0" || bad "script exited $rc"
 [ "$calls" = "--user -M alice@ try-restart vibe-wake.service
 --user -M alice@ try-restart vibe-channel.service
+--user -M alice@ try-restart vibe-hooks.service
 --user -M bob@ try-restart vibe-wake.service
---user -M bob@ try-restart vibe-channel.service" ] \
-    && ok "try-restarts both listeners in every running user manager" \
+--user -M bob@ try-restart vibe-channel.service
+--user -M bob@ try-restart vibe-hooks.service" ] \
+    && ok "try-restarts every listener in every running user manager" \
     || bad "calls were: $calls"
 echo "$calls" | grep -Eq '(^| )(start|restart|enable|reload-or-restart) ' \
     && bad "script can START the listener: $calls" \
@@ -121,6 +123,29 @@ grep -qx 'WantedBy=default.target' "$unit" \
 grep -rnE 'systemctl[^#]*enable[^#]*vibe-channel|\.wants/vibe-channel' \
         "$HERE/PKGBUILD" "$HERE/packaging" >/dev/null 2>&1 \
     && bad "the package enables vibe-channel.service" \
+    || ok "nothing in the package enables it"
+
+# ── the webhook listener: a socket that starts it, never the package ────────
+echo "vibe webhook listener"
+for u in vibe-hooks.socket vibe-hooks.service; do
+    [ "$(grep -c "systemd/$u\|$u" "$HERE/mktarball.sh")" -ge 2 ] \
+        && ok "mktarball lists and copies $u" || bad "mktarball does not ship $u"
+    grep -q "\"\$pkgdir/usr/lib/systemd/user/$u\"" "$HERE/PKGBUILD" \
+        && ok "PKGBUILD installs $u" || bad "PKGBUILD does not install $u"
+done
+grep -qx 'ListenStream=127.0.0.1:8737' "$HERE/systemd/vibe-hooks.socket" \
+    && ok "the socket listens on the loopback only" \
+    || bad "the socket does not listen on 127.0.0.1:8737 alone"
+[ "$(grep -c '^ListenStream=' "$HERE/systemd/vibe-hooks.socket")" -eq 1 ] \
+    && ok "…and on nothing else" || bad "the socket has more than one ListenStream"
+grep -qx 'ExecStart=/usr/bin/vibe hook serve' "$HERE/systemd/vibe-hooks.service" \
+    && ok "the service runs vibe hook serve" || bad "ExecStart is not vibe hook serve"
+grep -q '^\[Install\]' "$HERE/systemd/vibe-hooks.service" \
+    && bad "the service has an [Install] — only the socket starts it" \
+    || ok "only the socket starts the service"
+grep -rnE 'systemctl[^#]*enable[^#]*vibe-hooks|\.wants/vibe-hooks' \
+        "$HERE/PKGBUILD" "$HERE/packaging" >/dev/null 2>&1 \
+    && bad "the package enables vibe-hooks" \
     || ok "nothing in the package enables it"
 
 [ "$fails" -eq 0 ] && { echo "all unit checks passed"; exit 0; }

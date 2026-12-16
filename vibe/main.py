@@ -367,6 +367,11 @@ def _verb_channel(argv) -> int:
     return channel_cli.verb_channel(argv)
 
 
+def _verb_hook(argv) -> int:
+    from vibe import hook_cli
+    return hook_cli.verb_hook(argv)
+
+
 def _verb_host(argv) -> int:
     """Which synapd answers: this machine's, or another box's over the LAN.
 
@@ -767,6 +772,8 @@ _VERBS = {
     "skill": _verb_skill,
     "skills": _verb_skill,
     "channel": _verb_channel,
+    "hook": _verb_hook,
+    "hooks": _verb_hook,
     "host": _verb_host,
     "key": _verb_key,
 }
@@ -935,6 +942,14 @@ def main():
                     channel_cli.verb_channel_window(argv)
                 else:
                     channel_cli.verb_channel(argv)
+            elif cmd in ("/hook", "/hooks"):
+                # The window's variant, for the same reason as /channel.
+                from vibe import hook_cli
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                hook_cli.verb_hook_window(argv)
             elif cmd == "/tokens":
                 _show_tokens(model)
             elif cmd == "/save":

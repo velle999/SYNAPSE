@@ -1,0 +1,17 @@
+[Unit]
+# Webhooks: a task started by a web request (vibe/hooks.py). Listens on the
+# loopback only unless `vibe hook listen IP:PORT` writes a drop-in for it.
+#
+# ⛔ NOT ENABLED BY ANYTHING BUT A PERSON. `vibe hook add` enables and starts
+# it; removing the last webhook disables it. An update never starts it.
+Description=SynapseOS assistant — webhooks
+Documentation=https://github.com/velle999/SYNAPSE/wiki/Vibe
+
+[Socket]
+ListenStream=127.0.0.1:8737
+# One server for every connection: vibe-hooks.service is the HTTP server, and
+# exits after ten minutes with no call. This socket starts it again.
+Accept=no
+
+[Install]
+WantedBy=sockets.target

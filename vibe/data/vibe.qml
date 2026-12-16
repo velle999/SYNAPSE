@@ -877,6 +877,20 @@ FloatingWindow {
                                                     + (root.lingerOn ? "off" : "on"))
                         }
                     }
+                    // Tasks started by a web request — a script, another
+                    // machine, a GitHub webhook. Adding one prints its token,
+                    // so it is a line typed. vibe/hooks.py.
+                    SynMenu {
+                        title: "Webhooks"
+                        SynMenuItem {
+                            text: "Webhooks"
+                            onTriggered: root.slash("/hook")
+                        }
+                        SynMenuItem {
+                            text: "New webhook…"
+                            onTriggered: root.prefill("/hook add ")
+                        }
+                    }
                     SynMenu {
                         title: "Crew"
                         SynMenuItem {
@@ -1830,6 +1844,7 @@ FloatingWindow {
                             ["/models",  "the models the backend offers"],
                             ["/spend",   "what paid backends cost today, and the limits"],
                             ["/routine", "tasks it carries out on a schedule — add, run, on, off, allow, linger, rm"],
+                            ["/hook", "tasks started by a web request — add, show, token, test, on, off, rm"],
                             ["/jobs",    "the last runs, and what each one did"],
                             ["/crew",    "members the assistant can hand work to — add, set, show, rm"],
                             ["/flow",    "workflows: a task carried through the crew — add, run, show, preview, rm"],

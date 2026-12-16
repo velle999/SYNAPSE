@@ -1,0 +1,14 @@
+[Unit]
+# The webhook listener, started by vibe-hooks.socket on the first call and
+# handed the listening socket. It checks each call's token, spools the task and
+# starts its job in a unit of its own (vibe-hook-<id>.service), so stopping
+# this one leaves running jobs alone.
+Description=SynapseOS assistant — the webhook listener
+Documentation=https://github.com/velle999/SYNAPSE/wiki/Vibe
+Requires=vibe-hooks.socket
+After=vibe-hooks.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/vibe hook serve
+# No [Install]: the socket is what starts it.

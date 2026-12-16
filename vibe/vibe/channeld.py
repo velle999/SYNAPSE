@@ -104,18 +104,25 @@ def _main_py() -> Path:
     return Path(__file__).resolve().parent.parent / "main.py"
 
 
-def spawn_job(job: str) -> str:
-    """Start `vibe channel job <job>` on its own. Returns "" or why not.
+# What starts each kind of spooled job: its verb, its unit's name and words.
+_SPAWN = {"chat": (("channel", "job"), "vibe-chat", "vibe: a task from the chat app"),
+          "hook": (("hook", "job"), "vibe-hook", "vibe: a task from a webhook")}
+
+
+def spawn_job(job: str, kind: str = "chat") -> str:
+    """Start `vibe channel job <job>` (or `vibe hook job <job>`) on its own.
+    Returns "" or why not.
 
     In a transient user unit where there is a systemd user manager; as a plain
     child process where there is none, or when VIBE_CHANNEL_SPAWN=exec (the
     tests — which also must run THIS tree's main.py, never an installed vibe)."""
+    verb, prefix, what = _SPAWN[kind]
     direct = (os.environ.get("VIBE_CHANNEL_SPAWN") == "exec"
               or not shutil.which("systemd-run")
               or not Path("/run/systemd/system").is_dir())
     if direct:
         try:
-            p = subprocess.Popen([sys.executable, str(_main_py()), "channel", "job", job],
+            p = subprocess.Popen([sys.executable, str(_main_py()), *verb, job],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  start_new_session=True)
         except OSError as e:
@@ -127,10 +134,10 @@ def spawn_job(job: str) -> str:
     try:
         r = subprocess.run(
             ["systemd-run", "--user", "--quiet", "--collect", "--no-block",
-             f"--unit=vibe-chat-{job}", "--description=vibe: a task from the chat app",
+             f"--unit={prefix}-{job}", f"--description={what}",
              # A backstop, as for a routine: each request has its own timeout.
              "-p", "RuntimeMaxSec=3600",
-             *cmd, "channel", "job", job],
+             *cmd, *verb, job],
             capture_output=True, text=True, timeout=30,
             env={**os.environ, "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired) as e:

@@ -407,6 +407,8 @@ def _jobs_show(prefix: str) -> int:
     print(f"job {j['id']}  {jobs.state(j)}"
           + (f"  (routine {j['routine']})" if j["routine"] else "")
           + ("  (from the chat app)" if j["origin"] == "chat" else "")
+          + (f"  (webhook {j['origin'][5:]})" if (j["origin"] or "").startswith("hook:")
+             else "")
           + (f"  (crew {j['agent']})" if j["agent"] else "")
           + (f"  (flow {j['flow']})" if j["flow"] else ""))
     if j["parent"]:
@@ -457,7 +459,9 @@ def verb_jobs(argv: list[str]) -> int:
     for j in rows:
         who = j["routine"] or (f"crew {j['agent']}" if j["agent"]
                                else f"flow {j['flow']}" if j["flow"]
-                               else "chat" if j["origin"] == "chat" else "-")
+                               else "chat" if j["origin"] == "chat"
+                               else f"hook {j['origin'][5:]}"
+                               if (j["origin"] or "").startswith("hook:") else "-")
         task = j["task"].replace("\n", " ")
         if len(task) > 48:
             task = task[:47] + "…"

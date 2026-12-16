@@ -20,6 +20,8 @@
 # vibe-channel.service, the chat app's listener (vibe 45), is the same case: a
 # long-running user unit on the code it started with. It is try-restarted too;
 # the tasks it started run in units of their own and are not touched.
+# vibe-hooks.service, the webhook listener (vibe 52), likewise: try-restart
+# touches it only while a call has it running, and the socket stays as it is.
 #
 # The listener is a USER unit, and pacman runs as root, so each running user
 # manager is asked in turn. A failure is not reported: a listener left on the
@@ -39,5 +41,6 @@ while read -r unit _; do
     user=$(id -nu "$uid" 2>/dev/null) || continue
     systemctl --user -M "$user@" try-restart vibe-wake.service >/dev/null 2>&1 || true
     systemctl --user -M "$user@" try-restart vibe-channel.service >/dev/null 2>&1 || true
+    systemctl --user -M "$user@" try-restart vibe-hooks.service >/dev/null 2>&1 || true
 done
 exit 0

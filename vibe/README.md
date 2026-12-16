@@ -294,6 +294,45 @@ starts an allow rule (**Allow a routine…**), and turns **Run while logged out*
 on and off. `/routine` and `/jobs` do what the commands do, and `/routine run
 <name>` starts a routine in the background.
 
+**It can start a task when something calls it.**
+
+```bash
+vibe hook add issues --task "Summarise this GitHub event in two lines: {body}" \
+    --provider openrouter --budget 0.10
+vibe hook                     # the webhooks, where they listen, their last call
+vibe hook show issues         # its address, a curl line, its last calls
+vibe hook token issues        # its token (--new replaces it)
+vibe hook test issues         # call it, as a sender would
+vibe hook allow issues write_file:~/notes
+vibe hook listen 192.168.1.10:8737   # reachable from the LAN; `default` puts it back
+vibe hook off issues          # refuse calls (403); `on` takes them again
+vibe hook rm issues
+```
+
+A webhook is a name, a token and what to do with what arrives: a task for the
+assistant, `--agent` for a member of the crew, or `--flow` for a workflow, with
+its own `--provider`, `--model`, `--mode`, `--budget` and `--allow` rules, as a
+routine has. A call is a POST to `http://127.0.0.1:8737/hook/NAME` with up to
+64 KB of anything in the body and the token as `Authorization: Bearer TOKEN` —
+or `X-Vibe-Token`, GitLab's `X-Gitlab-Token`, `?token=`, or a GitHub, Gitea or
+Forgejo webhook whose secret is the token:
+
+```bash
+curl -H "Authorization: Bearer $(vibe hook token issues)" \
+    --data-binary @event.json http://127.0.0.1:8737/hook/issues
+```
+
+The answer is `202` and the job's id. The result goes to `vibe jobs`, a
+notification and the chat app, never back to the caller. The body reaches the
+model inside a fence, as data from outside the machine: `{body}` in `--task`
+places it, `{event}` is the sender's event name. Everything the confirmation
+gate covers is asked over the chat app or declined, unless the hook's allow list
+names it. A hook takes 12 calls an hour (`--per-hour`, up to 120) and three
+webhook jobs run at once; past either the caller gets `429` or `503` with
+`Retry-After`. The listener is `vibe-hooks.socket`, on the loopback unless
+`vibe hook listen` moves it: `vibe hook add` turns it on, removing the last hook
+turns it off, and its server runs only while it is being called.
+
 **It can hand work to a crew.**
 
 ```bash

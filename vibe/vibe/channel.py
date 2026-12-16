@@ -485,19 +485,20 @@ def question_text(req: dict) -> str:
 
 # ── a task from the chat, handed to the job that runs it ───────────────────
 
-def spool_dir() -> Path:
-    return runtime_dir() / "chat-jobs"
+def spool_dir(kind: str = "chat") -> Path:
+    """chat-jobs/ for the chat app's tasks, hook-jobs/ for a webhook's."""
+    return runtime_dir() / f"{kind}-jobs"
 
 
-def spool_write(job: str, data: dict) -> None:
+def spool_write(job: str, data: dict, kind: str = "chat") -> None:
     _private_dir(runtime_dir())
-    _private_dir(spool_dir())
-    _write_private(spool_dir() / f"{job}.json", data)
+    _private_dir(spool_dir(kind))
+    _write_private(spool_dir(kind) / f"{job}.json", data)
 
 
-def spool_take(job: str) -> dict | None:
+def spool_take(job: str, kind: str = "chat") -> dict | None:
     """The task for `job`, once: the file goes as it is read."""
-    p = spool_dir() / f"{Path(job).name}.json"
+    p = spool_dir(kind) / f"{Path(job).name}.json"
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -348,7 +348,29 @@ pkgver=0.1.0
 #   assistant_test the control panel on the build box's live session.
 #   tests/turn_test.py 20; routines_test +36 (allow list, linger);
 #   providers_test +6.
-pkgrel=51
+# 52: Webhooks (vibe/hooks.py, hookd.py, hook_cli.py). `vibe hook add NAME`
+#   makes a name, a token (0600 file, not the keyring: the listener checks it
+#   while nobody is logged in) and what a call does — a task for the
+#   assistant, --agent or --flow, with its own provider, model, mode, budget
+#   and allow list. POST /hook/NAME on 127.0.0.1:8737 with the token as a
+#   bearer, X-Vibe-Token, X-Gitlab-Token, ?token=, or a GitHub, Gitea or
+#   Forgejo HMAC; at most 64 KB, refused before it is read. The answer is
+#   202 and the job's id, never the result. The body reaches the model
+#   fenced (a longer fence when it holds one), as data from outside the
+#   machine; {body}, {event}, {hook} in the task, by plain replacement. 12
+#   calls an hour per hook (--per-hour, locked state file in the runtime
+#   dir) and 3 webhook jobs at once → 429/503 with Retry-After. The query
+#   string is never logged. vibe-hooks.socket starts vibe-hooks.service on
+#   the first call and it exits after 10 idle minutes; `vibe hook add`
+#   enables the socket, removing the last hook disables it, `vibe hook
+#   listen IP:PORT` writes a drop-in. Jobs run as vibe-hook-<id> units
+#   (channeld.spawn_job and the spool take a kind), origin `hook:NAME`,
+#   reported to the chat app as "Webhook NAME — …". /hook in the window and
+#   the REPL, ☰ ▸ Webhooks, `vibe jobs` names the hook. The upgrade hook
+#   try-restarts vibe-hooks.service too.
+#   tests/hooks_test.py: 92 assertions, a socket-activated start included;
+#   units_test checks the socket and service.
+pkgrel=52
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -459,6 +481,14 @@ package() {
     # `vibe channel add telegram` enables it once a bot token is stored.
     install -Dm644 systemd/vibe-channel.service \
         "$pkgdir/usr/lib/systemd/user/vibe-channel.service"
+
+    # The webhook listener: a socket on 127.0.0.1:8737 that starts the server
+    # on the first call. ⛔ Never enabled by the package: `vibe hook add`
+    # enables the socket once there is a hook to call.
+    install -Dm644 systemd/vibe-hooks.socket \
+        "$pkgdir/usr/lib/systemd/user/vibe-hooks.socket"
+    install -Dm644 systemd/vibe-hooks.service \
+        "$pkgdir/usr/lib/systemd/user/vibe-hooks.service"
 
     # …and the hook that keeps a RUNNING listener on the installed code. It
     # only ever try-restarts, so it cannot start one (see the script).

@@ -132,10 +132,12 @@ def _on_term(signum, frame):
     raise Stopped()
 
 
-def _report(routine: str, job: str, status: str, error: str = "") -> None:
-    """A routine's ending, sent to the chat app as `vibe channel set
-    --reports` says: every one, failures only (anything but done or a game
-    skip), or none. Never raises; a report that could not go is logged."""
+def _report(routine: str, job: str, status: str, error: str = "",
+            kind: str = "Routine") -> None:
+    """A routine's ending — or a webhook's (`kind`) — sent to the chat app as
+    `vibe channel set --reports` says: every one, failures only (anything but
+    done or a game skip), or none. Never raises; a report that could not go
+    is logged."""
     if not routine:
         return
     try:
@@ -149,7 +151,7 @@ def _report(routine: str, job: str, status: str, error: str = "") -> None:
         head = {"done": "done", "skipped": "not run", "failed": "failed",
                 "stopped": "stopped" if error == STOPPED_BY_PERSON
                            else "stopped by its spending limit"}.get(status, status)
-        why = channel.say(f"Routine {routine} — {head}\n\n" + channel.reply_for(job),
+        why = channel.say(f"{kind} {routine} — {head}\n\n" + channel.reply_for(job),
                           buttons=channel.rate_buttons(job))
     except Exception as e:                          # noqa: BLE001
         why = f"{type(e).__name__}: {e}"
@@ -169,7 +171,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode: str = "", budget: float | None = None, job: str = "",
         notify: bool = True, confirm=None, out=None, agent: str = "",
         asker=None, history=None, origin: str = "", flow: str = "",
-        allow=None) -> int:
+        allow=None, hook: str = "") -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
 
     `confirm`, when given, is the yes/no of a person at the terminal. Without
@@ -181,11 +183,16 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     `allow` is the run's allow list (vibe/allow.py): the gated calls it makes
     without asking anyone — at the terminal, over the chat app, or not at all.
 
+    `hook` names the webhook that started it (vibe/hooks.py): its ending is
+    reported to the chat app as a routine's is.
+
     ⚠ ITS OWN PROCESS. This sets the backend and model for the process it runs
     in — never call it inside the window's engine."""
     out = out or sys.stdout
     member = None
     fl = None
+    # Who a report to the chat app is about: a routine, or a webhook.
+    reporter = (routine, "Routine") if routine else (hook, "Webhook")
     if flow:
         from vibe import flows
         fl = flows.load(flow)
@@ -202,7 +209,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             jobs.finish(job, "failed", error=why)
             print(f"failed: {why}", file=out)
             if confirm is None:
-                _report(routine, job, "failed", why)
+                _report(reporter[0], job, "failed", why, kind=reporter[1])
             return EXIT_FAILED
         if budget is None and fl.get("budget") is not None:
             budget = float(fl["budget"])
@@ -219,7 +226,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             jobs.finish(job, "failed", error=why)
             print(f"failed: {why}", file=out)
             if confirm is None:
-                _report(routine, job, "failed", why)
+                _report(reporter[0], job, "failed", why, kind=reporter[1])
             return EXIT_FAILED
         # The run's own settings first, the member's where it names none.
         provider = provider or member.get("provider", "")
@@ -240,6 +247,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode = modes.AGENT
     job = job or spend.new_job()
     label = (f"routine {routine}" if routine
+             else f"webhook {hook}" if hook
              else f"crew {agent}" if agent
              else f"the {flow} flow" if flow else "job")
     jobs.create(job, task, routine=routine, provider=name,
@@ -255,7 +263,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         jobs.finish(job, "failed", error=why)
         print(f"failed: {why}", file=out)
         if confirm is None:
-            _report(routine, job, "failed", why)
+            _report(reporter[0], job, "failed", why, kind=reporter[1])
         return EXIT_FAILED
 
     if not providers.is_remote(name) and game_running():
@@ -265,7 +273,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         jobs.finish(job, "skipped", error=why)
         print(f"skipped: {why}", file=out)
         if confirm is None:
-            _report(routine, job, "skipped", why)
+            _report(reporter[0], job, "skipped", why, kind=reporter[1])
         return EXIT_OK
 
     if providers.is_remote(name):
@@ -275,7 +283,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             jobs.finish(job, "stopped", error=why)
             print(f"stopped: {why}", file=out)
             if confirm is None:
-                _report(routine, job, "stopped", why)
+                _report(reporter[0], job, "stopped", why, kind=reporter[1])
             return EXIT_STOPPED
 
     # ⛔ STDOUT IS THE ANSWER. chibi's memory and voice modules print status
@@ -383,13 +391,15 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
     if gate.declined:
         who = " — nobody to ask" if gate.ask is None else ""
         hint = (f"; `vibe routine allow {routine} TOOL` lets this routine do "
-                f"one without asking" if routine and gate.ask is None else "")
+                f"one without asking" if routine and gate.ask is None
+                else f"; `vibe hook allow {hook} TOOL` lets this webhook do one "
+                     f"without asking" if hook and gate.ask is None else "")
         print(f"\n[{len(gate.declined)} action(s) declined{who}: "
               f"{', '.join(sorted(set(gate.declined)))}. "
               f"`vibe jobs show {job[:8]}` lists them{hint}]", file=out)
 
     if not attended:
-        _report(routine, job, status, error)
+        _report(reporter[0], job, status, error, kind=reporter[1])
 
     if notify and not game_running():
         head = {"done": "done", "stopped": "stopped by its spending limit",
