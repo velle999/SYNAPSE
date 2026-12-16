@@ -10,6 +10,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from vibe import mcp_host
@@ -18,8 +19,13 @@ from vibe.mcp_host import MCPConfigError
 MCP_USAGE = """usage: vibe mcp                          list the servers
        vibe mcp add NAME [--env KEY=VALUE]... -- COMMAND [ARG...]
                                          a server this computer runs
-       vibe mcp add NAME --url URL [--header "Name: value"]...
-                                         a server at a URL (Streamable HTTP)
+       vibe mcp add NAME --url URL [--header "Name: value"]... [--sse]
+                    [--oauth [--client-id ID] [--client-secret]]
+                                         a server at a URL: Streamable HTTP,
+                                         or the older SSE transport; --oauth
+                                         for one you sign in to
+       vibe mcp login NAME               sign in to it in the browser
+       vibe mcp logout NAME              forget the sign-in
        vibe mcp import FILE [NAME...]    servers from another client's config
                                          (Claude Desktop, Claude Code, Cursor)
        vibe mcp tools NAME               connect, and list its tools
@@ -32,7 +38,9 @@ MCP_USAGE = """usage: vibe mcp                          list the servers
 
 The assistant uses a server's tools in agent mode, and in plan mode the ones
 the server marks read-only. Every tool asks you first until you allow it.
---replace on add or import overwrites a server of the same name."""
+--replace on add or import overwrites a server of the same name.
+--client-id is for a server that does not register vibe by itself; with
+--client-secret, vibe asks for the secret."""
 
 
 def _say_missing() -> None:
@@ -48,9 +56,17 @@ def _target(e: dict) -> str:
         t = " ".join([e["command"], *e.get("args", [])])
         names = sorted(e.get("env") or {})
     else:
-        t = e["url"]
+        t = e["url"] + (" (SSE)" if mcp_host.transport(e) == "sse" else "")
         names = sorted(e.get("headers") or {})
     return (f"[{', '.join(names)}] " if names else "") + t
+
+
+def _signin(name: str, e: dict) -> str:
+    """"signed in", "not signed in", or "" for a server without OAuth."""
+    from vibe import mcp_oauth
+    if mcp_oauth.settings(e) is None:
+        return ""
+    return "signed in" if mcp_oauth.signed_in(name) else "not signed in"
 
 
 def _list() -> int:
@@ -65,6 +81,7 @@ def _list() -> int:
         allow = e.get("allow") or []
         asks = ("runs without asking" if "*" in allow else
                 f"{len(allow)} allowed" if allow else "")
+        asks = ", ".join(x for x in (_signin(name, e), asks) if x)
         t = _target(e)
         if len(t) > 60:
             t = t[:59] + "…"
@@ -92,6 +109,8 @@ def _connect_report(name: str, e: dict) -> None:
     if c.live():
         n = len(c.tools)
         print(f"connected: {n} tool{'s' if n != 1 else ''} — `vibe mcp tools {name}`")
+    elif c.needs_login:
+        print(f"it signs in with OAuth — `vibe mcp login {name}` opens the browser")
     elif c.error:
         print(f"⚠ it did not connect: {c.error}")
         if mcp_host.kind(e) == "stdio":
@@ -108,6 +127,8 @@ def _add(argv: list[str]) -> int:
     name, rest = argv[0], argv[1:]
     mcp_host.check_name(name)
     env, headers, url, replace, cmd = [], [], None, False, None
+    sse = oauth = ask_secret = False
+    client_id = None
     i = 0
     while i < len(rest):
         a = rest[i]
@@ -115,7 +136,7 @@ def _add(argv: list[str]) -> int:
             cmd = rest[i + 1:]
             break
         key, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
-        if key in ("--env", "--header", "--url"):
+        if key in ("--env", "--header", "--url", "--client-id"):
             if not eq:
                 i += 1
                 if i >= len(rest):
@@ -124,8 +145,16 @@ def _add(argv: list[str]) -> int:
             {"--env": env, "--header": headers}.get(key, []).append(val)
             if key == "--url":
                 url = val
+            if key == "--client-id":
+                client_id, oauth = val, True
         elif a == "--replace":
             replace = True
+        elif a == "--sse":
+            sse = True
+        elif a == "--oauth":
+            oauth = True
+        elif a == "--client-secret":
+            ask_secret = oauth = True
         elif a.startswith("-"):
             raise MCPConfigError(f"unknown option {a} — the server's own command "
                                  f"goes after --")
@@ -138,8 +167,8 @@ def _add(argv: list[str]) -> int:
         raise MCPConfigError("give the server a command (after --) or a --url, not both")
     if url and env:
         raise MCPConfigError("--env is for a server this computer runs")
-    if cmd and headers:
-        raise MCPConfigError("--header is for a server at a URL")
+    if cmd and (headers or sse or oauth):
+        raise MCPConfigError("--header, --sse and --oauth are for a server at a URL")
     if name in mcp_host.servers() and not replace:
         raise MCPConfigError(f"there is a server called {name} already — "
                              f"--replace to overwrite it")
@@ -148,13 +177,64 @@ def _add(argv: list[str]) -> int:
         if env:
             e["env"] = _pairs(env, "=", "--env")
     else:
-        e = {"type": "http", "url": url}
+        e = {"type": "sse" if sse else "http", "url": url}
         if headers:
             e["headers"] = _pairs(headers, ":", "--header")
+        if oauth:
+            o = {}
+            if client_id:
+                o["client_id"] = client_id
+            if ask_secret:
+                o["client_secret"] = _read_secret()
+            e["oauth"] = o or True
     e = mcp_host.put(name, e)
     print(f"added {name}: {_target(e)}")
     _say_missing()
     _connect_report(name, e)
+    return 0
+
+
+def _read_secret() -> str:
+    """The client secret, asked for — never taken as an argument, where it
+    would sit in the shell's history and in `ps` for anyone to read."""
+    if not sys.stdin.isatty():
+        v = sys.stdin.readline().strip()
+    else:
+        import getpass
+        v = getpass.getpass("client secret: ").strip()
+    if not v:
+        raise MCPConfigError("no client secret given")
+    return v
+
+
+def _login(name: str, say=print) -> int:
+    """`say` takes the browser's address as soon as there is one: the
+    window draws it while the sign-in is still going on."""
+    from vibe import mcp_oauth
+    e = _need(name)
+    if mcp_host.kind(e) != "http":
+        raise MCPConfigError(f"{name} runs on this computer — there is nothing to sign in to")
+    m = mcp_host.missing()
+    if m:
+        print(m)
+        return 1
+    if mcp_oauth.settings(e) is None:
+        e = mcp_host.update(name, lambda x: x.__setitem__("oauth", True))
+    why = mcp_oauth.login(name, e, say=say)
+    if why:
+        print(f"not signed in to {name}: {why}")
+        return 1
+    print(f"signed in to {name} — the assistant can use its tools "
+          f"(`vibe mcp tools {name}`)")
+    return 0
+
+
+def _logout(name: str) -> int:
+    from vibe import mcp_oauth
+    _need(name)
+    was = mcp_oauth.signed_in(name)
+    mcp_oauth.logout(name)
+    print(f"signed out of {name}" if was else f"{name} had no sign-in kept")
     return 0
 
 
@@ -222,6 +302,8 @@ def _tools(name: str) -> int:
     c = mcp_host.host().conn(name, e)
     if not c.live():
         print(f"{name} did not connect: {c.error or 'it is still starting — try again'}")
+        if c.needs_login:
+            return 1
         if mcp_host.kind(e) == "stdio":
             print(f"what it printed: `vibe mcp log {name}`")
         return 1
@@ -336,9 +418,15 @@ def verb_mcp(argv: list[str]) -> int:
             return _timeout(name, pos[1])
         if sub == "log":
             return _log(name)
+        if sub == "login":
+            return _login(name)
+        if sub == "logout":
+            return _logout(name)
         if sub in ("rm", "remove"):
             if not mcp_host.remove(name):
                 raise MCPConfigError(f"no server called {name} — `vibe mcp` lists them")
+            from vibe import mcp_oauth
+            mcp_oauth.logout(name)
             print(f"removed {name}")
             return 0
         print(MCP_USAGE)

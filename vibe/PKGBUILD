@@ -370,7 +370,23 @@ pkgver=0.1.0
 #   try-restarts vibe-hooks.service too.
 #   tests/hooks_test.py: 92 assertions, a socket-activated start included;
 #   units_test checks the socket and service.
-pkgrel=52
+# 53: MCP servers over the older SSE transport ("type": "sse", `vibe mcp add
+#   --sse`), and OAuth sign-in for remote servers (vibe/mcp_oauth.py over the
+#   SDK's OAuthClientProvider: discovery, dynamic registration, PKCE,
+#   refresh). `vibe mcp login NAME` opens the browser and takes the redirect
+#   on 127.0.0.1:8738 (or "callback_port"); it is the only thing that opens a
+#   browser — any other connection that needs a sign-in stops and says
+#   `vibe mcp login NAME`, and is tried again when a sign-in is stored, not
+#   every minute. Tokens in a 0600 file (not the keyring: refreshed while
+#   nobody is logged in); the issue time is kept so an expired token is
+#   refreshed after a restart instead of starting a new sign-in. --oauth,
+#   --client-id, --client-secret (asked for, never an argument); Claude
+#   Code's clientId/callbackPort read on import. `vibe mcp logout`, and `rm`
+#   forgets the sign-in. A 401 says to log in or give a header; an HTTP error
+#   says its status; a URL ending in /sse added as Streamable HTTP says
+#   --sse. The window's /mcp login shows the address at once; /mcp add
+#   --client-secret is sent to a terminal. mcp_test: 145 assertions.
+pkgrel=53
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

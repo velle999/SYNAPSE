@@ -528,6 +528,18 @@ class Server:
         if verb == "mcp" and rest.split()[:1] == ["add"]:
             shown = "/mcp " + _hide_mcp_values(rest)
         self.wire.rec("U", shown)
+        if verb == "mcp" and "--client-secret" in rest.split():
+            # It would read the secret from this process's stdin — the
+            # window's own command pipe.
+            self.wire.rec("A", "/mcp: a client secret is typed in a terminal — "
+                               "`vibe mcp add NAME --url URL --client-secret` there")
+            return True
+        say = None
+        if verb == "mcp" and rest.split()[:1] == ["login"]:
+            # The address goes out at once, as a note: the browser may not
+            # open, and the sign-in waits for it to come back.
+            def say(t):
+                self.wire.rec("N", t)
         buf = io.StringIO()
         try:
             argv = rest.split()
@@ -537,7 +549,10 @@ class Server:
                 except ValueError:
                     pass
             with contextlib.redirect_stdout(buf):
-                fn(argv)
+                if say is not None and len(argv) == 2:
+                    mcp_cli._login(argv[1], say=say)
+                else:
+                    fn(argv)
         except Exception as e:                      # noqa: BLE001
             self.wire.rec("A", f"/{verb}: {e}")
             return True

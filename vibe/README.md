@@ -467,6 +467,10 @@ XP** and **Working now**.
 vibe mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/Documents
 vibe mcp add search --env API_KEY=… -- uvx some-mcp-server
 vibe mcp add remote --url https://example.com/mcp --header "Authorization: Bearer …"
+vibe mcp add older --url https://example.com/sse --sse   # the older SSE transport
+vibe mcp add notes --url https://example.com/mcp --oauth # a server you sign in to
+vibe mcp login notes                    # sign in, in the browser
+vibe mcp logout notes                   # forget the sign-in
 vibe mcp import ~/.config/Claude/claude_desktop_config.json
 vibe mcp                                # the servers
 vibe mcp tools files                    # connect, and list its tools
@@ -478,7 +482,7 @@ vibe mcp rm search
 ```
 
 An MCP server either runs on this computer (a command) or at a URL
-(Streamable HTTP). The servers are kept in `~/.config/synui/ai/mcp.json`, in
+(Streamable HTTP, or the older SSE transport with `--sse`). The servers are kept in `~/.config/synui/ai/mcp.json`, in
 the same `mcpServers` format Claude Desktop and Claude Code use, so
 `vibe mcp import` takes their config files. MCP needs `python-mcp`
 (`sudo pacman -S python-mcp`).
@@ -489,6 +493,19 @@ you first, in the window or over the chat app, until you allow it with
 `vibe mcp allow`. A server started here gets `HOME`, `PATH` and the `--env`
 values you give it, and none of vibe's API keys. Put a server's key in
 `--env` or `--header`; `vibe mcp` lists their names, never their values.
+
+A server that signs in with OAuth is added with `--oauth`, and
+`vibe mcp login NAME` opens the browser to sign in. vibe registers itself
+with the server; for one that does not allow that, give the client you
+registered with `--client-id ID`, and `--client-secret` if it has one (vibe
+asks for the secret). The sign-in comes back to `http://127.0.0.1:8738/callback`,
+or another port set as `"callback_port"` in the server's `"oauth"` settings.
+The tokens are kept in a file only you can read, and renewed as they expire,
+so routines and chat-app jobs keep using the server. When a server needs you
+to sign in again, its tools are left out and `vibe mcp` says
+`not signed in`; nothing opens a browser except `vibe mcp login`. A server
+that answers 401 without `--oauth` is told the same way: sign in, or give a
+key with `--header`.
 
 On the local model, the tools of your servers share its context with the
 conversation: they may take a quarter of it, and the answer says when some
@@ -516,7 +533,9 @@ instructions and follows them. A skill's scripts run through the `bash` tool,
 which asks first; its sandbox can read and run the skill folders.
 
 In the chat window, **☰ ▸ MCP servers** and **☰ ▸ Skills** list them, and
-`/mcp` and `/skill` do what the commands do. A crew member's `--tools` takes
+`/mcp` and `/skill` do what the commands do; `/mcp login NAME` shows the
+sign-in address in the chat while the browser is open. A client secret is
+typed in a terminal, not in the window. A crew member's `--tools` takes
 `use_skill`, `mcp` (every server's tools) or `mcp:<server>`; a member with no
 `--tools` gets them all.
 
@@ -804,7 +823,7 @@ If a model doesn't fit entirely in VRAM, use `/offload` at runtime to split laye
 | `/rate`    | `up` or `down`: nailed it or missed, for the last job that did work |
 | `/xp`      | Every agent's level and XP, and yours                 |
 | `/station` | Who on the crew is working now, and on what           |
-| `/mcp`     | MCP servers whose tools it may use — add, import, tools, allow, rm |
+| `/mcp`     | MCP servers whose tools it may use — add, import, login, tools, allow, rm |
 | `/skill`   | Skills it loads for a kind of task — new, add, show, on, off, rm |
 | `/channel` | The chat app — add telegram, discord or slack, pair, set, test |
 | `/save`    | Summarize session to `.vibe/memory.md`            |

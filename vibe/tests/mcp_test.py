@@ -20,9 +20,15 @@
  10. The crew: `mcp`, `mcp:<server>`, or nothing of MCP for a short list.
  11. A Streamable HTTP server that wants a header: refused without it, used
      with it; http:// only to this computer.
- 12. The CLI as separate processes, and the window's /mcp (which hides a
+ 12. The older SSE transport, and an OAuth sign-in against a real SDK
+     authorization server: no browser unless `vibe mcp login`; the browser's
+     round trip (read from the dry-run desktop log, so nothing opens); tokens
+     in a 0600 file; an expired token refreshed in a NEW process; a server
+     that forgot the sign-in says so and opens nothing; a waiting connection
+     comes up once a sign-in happens; a refusal; logout and rm forget it.
+ 13. The CLI as separate processes, and the window's /mcp (which hides a
      header's value) — and without python-mcp, what to install.
- 13. Closing stops the servers.
+ 14. Closing stops the servers.
 
 Needs python-mcp (exit 77 without it). Scratch everything.
 
@@ -244,7 +250,11 @@ for name, entry, why in (
         ("ok", {"command": "x", "args": "not a list"}, "args that are not a list"),
         ("ok", {"command": "x", "env": {"A": 1}}, "env that is not strings"),
         ("ok", {"url": "http://example.com/mcp"}, "plain http to another host"),
-        ("ok", {"type": "sse", "url": "https://example.com/sse"}, "the old SSE transport"),
+        ("ok", {"type": "websocket", "url": "wss://example.com/ws"}, "a transport vibe has not got"),
+        ("ok", {"command": "x", "oauth": True}, "OAuth for a server on this computer"),
+        ("ok", {"url": "https://example.com/mcp", "oauth": "yes"}, "oauth that is not true or settings"),
+        ("ok", {"url": "https://example.com/mcp", "oauth": {"callback_port": 80}}, "a callback port below 1024"),
+        ("ok", {"url": "https://example.com/mcp", "oauth": {"client_id": 5}}, "a client id that is not a string"),
         ("ok", {"url": "https://example.com/mcp", "headers": ["x"]}, "headers that are not a map"),
         ("ok", {"command": "x", "allow": "echo"}, "allow that is not a list"),
         ("ok", {"command": "x", "timeout": "soon"}, "a timeout that is not seconds")):
@@ -503,7 +513,337 @@ web.terminate()
 web.wait(10)
 
 # ─────────────────────────────────────────────────────────────────────────────
-print("12. the CLI")
+print("12. the older SSE transport, and an OAuth sign-in")
+from vibe import mcp_oauth  # noqa: E402
+
+e = mcp_host.put("old", {"type": "sse", "url": "https://example.com/sse"})
+check("an SSE server is taken", mcp_host.transport(e) == "sse")
+e = mcp_host.put("cc", {"type": "http", "url": "https://example.com/mcp",
+                        "oauth": {"clientId": "abc", "callbackPort": 9999}})
+check("…and Claude Code's OAuth keys", mcp_oauth.settings(e) == {
+    "client_id": "abc", "client_secret": None, "scope": None, "callback_port": 9999},
+    mcp_oauth.settings(e))
+mcp_host.remove("old")
+mcp_host.remove("cc")
+
+
+def free_port():
+    with socket.socket() as s_:
+        s_.bind(("127.0.0.1", 0))
+        return s_.getsockname()[1]
+
+
+def up(port):
+    for _ in range(100):
+        with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 0.2):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+# The older transport: the same fixture tools, over sse_app().
+SSE_SERVER = SCRATCH / "sse_server.py"
+SSE_SERVER.write_text(f"""
+import sys
+sys.path.insert(0, {str(SCRATCH)!r})
+from fixture_server import srv
+import uvicorn
+uvicorn.run(srv.sse_app(), host="127.0.0.1", port=int(sys.argv[1]), log_level="error")
+""")
+sport = free_port()
+sse = subprocess.Popen([PY, str(SSE_SERVER), str(sport)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+up(sport)
+rc, out = out_of(mcp_cli.verb_mcp, ["add", "old", "--url", f"http://127.0.0.1:{sport}/sse", "--sse"])
+check("vibe mcp add --sse: connected", rc == 0 and "connected:" in out, out)
+check("…and the list says SSE", "(SSE)" in out_of(mcp_cli.verb_mcp, [])[1])
+names = names_of(mcp_host.schemas(modes.AGENT))
+check("its tools are offered", "mcp__old__echo" in names, names)
+check("…and a call goes over it", mcp_host.call("mcp__old__echo", {"text": "over sse"}) == "over sse")
+rc, out = out_of(mcp_cli.verb_mcp, ["add", "old2", "--url", f"http://127.0.0.1:{sport}/sse"])
+check("the same URL as Streamable HTTP: not connected, and told to use --sse",
+      "--sse" in out and "did not connect" in out, out)
+mcp_host.remove("old")
+mcp_host.remove("old2")
+mcp_host.schemas(modes.AGENT)
+sse.terminate()
+sse.wait(10)
+
+# An MCP server that is its own authorization server (the SDK's), handing out
+# tokens that last LIFE seconds, rotating refresh tokens, approving at once.
+OAUTH_SERVER = SCRATCH / "oauth_server.py"
+OAUTH_SERVER.write_text('''
+import secrets as _s, sys, time, warnings
+warnings.simplefilter("ignore")
+from mcp.server.mcpserver import MCPServer
+from mcp.server.auth.provider import (AccessToken, AuthorizationCode, RefreshToken,
+                                      construct_redirect_uri)
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
+from mcp.shared.auth import OAuthToken
+
+port, life = int(sys.argv[1]), int(sys.argv[2])
+base = f"http://127.0.0.1:{port}"
+
+
+class P:
+    def __init__(self):
+        self.clients, self.codes, self.access, self.refresh = {}, {}, {}, {}
+
+    async def get_client(self, cid):
+        return self.clients.get(cid)
+
+    async def register_client(self, info):
+        self.clients[info.client_id] = info
+        print("REGISTER", flush=True)
+
+    async def authorize(self, client, params):
+        code = _s.token_urlsafe(24)
+        self.codes[code] = AuthorizationCode(
+            code=code, scopes=params.scopes or [], expires_at=time.time() + 300,
+            client_id=client.client_id, code_challenge=params.code_challenge,
+            redirect_uri=params.redirect_uri,
+            redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
+            resource=params.resource)
+        return construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state)
+
+    async def load_authorization_code(self, client, code):
+        return self.codes.get(code)
+
+    def _issue(self, cid, scopes, resource):
+        a, r = "at-" + _s.token_urlsafe(16), "rt-" + _s.token_urlsafe(16)
+        self.access[a] = AccessToken(token=a, client_id=cid, scopes=scopes,
+                                     expires_at=int(time.time()) + life, resource=resource)
+        self.refresh[r] = RefreshToken(token=r, client_id=cid, scopes=scopes, resource=resource)
+        print("ISSUE", flush=True)
+        return OAuthToken(access_token=a, expires_in=life, refresh_token=r,
+                          scope=" ".join(scopes) or None)
+
+    async def exchange_authorization_code(self, client, code):
+        self.codes.pop(code.code, None)
+        return self._issue(client.client_id, code.scopes, code.resource)
+
+    async def load_refresh_token(self, client, rt):
+        return self.refresh.get(rt)
+
+    async def exchange_refresh_token(self, client, rt, scopes):
+        self.refresh.pop(rt.token, None)
+        print("REFRESH", flush=True)
+        return self._issue(client.client_id, scopes or rt.scopes, rt.resource)
+
+    async def load_access_token(self, token):
+        a = self.access.get(token)
+        if a and a.expires_at and a.expires_at < time.time():
+            return None
+        return a
+
+    async def revoke_token(self, token):
+        pass
+
+
+srv = MCPServer("signin", auth_server_provider=P(), auth=AuthSettings(
+    issuer_url=base, resource_server_url=f"{base}/mcp", validate_token_resource=True,
+    client_registration_options=ClientRegistrationOptions(enabled=True)))
+
+
+@srv.tool()
+def whoami() -> str:
+    """Says it worked."""
+    return "signed-in ok"
+
+
+import uvicorn
+uvicorn.run(srv.streamable_http_app(), host="127.0.0.1", port=port, log_level="error")
+''')
+DESK = SCRATCH / "desktop.log"
+
+
+def oauth_server(port, life):
+    log = open(SCRATCH / f"oauth-{port}.log", "a")
+    p = subprocess.Popen([PY, str(OAUTH_SERVER), str(port), str(life)],
+                         stdout=log, stderr=subprocess.STDOUT)
+    up(port)
+    return p
+
+
+def said(port):
+    return (SCRATCH / f"oauth-{port}.log").read_text()
+
+
+def opened():
+    try:
+        return [json.loads(x) for x in DESK.read_text().splitlines() if x.strip()]
+    except OSError:
+        return []
+
+
+def browser(n_before):
+    """What a person does in the browser: load the address vibe asked
+    xdg-open to show, which the fixture approves and sends back."""
+    import urllib.request
+    for _ in range(300):
+        got = opened()
+        if len(got) > n_before:
+            with contextlib.suppress(Exception):
+                urllib.request.urlopen(got[-1][-1], timeout=10).read()
+            return
+        time.sleep(0.05)
+
+
+def signing_in(fn, n_before, *a):
+    th = threading.Thread(target=fn, args=(n_before,), daemon=True)
+    th.start()
+    r = out_of(*a)
+    th.join(30)
+    return r
+
+
+os.environ["VIBE_DESKTOP_LOG"] = str(DESK)
+oport, cport = free_port(), free_port()
+osrv = oauth_server(oport, 4)
+ourl = f"http://127.0.0.1:{oport}/mcp"
+rc, out = out_of(mcp_cli.verb_mcp, ["add", "signin", "--url", ourl, "--oauth"])
+check("vibe mcp add --oauth: added, and told to sign in",
+      rc == 0 and "vibe mcp login signin" in out, out)
+mcp_host.update("signin", lambda x: x.__setitem__("oauth", {"callback_port": cport}))
+c = H.conn("signin", mcp_host.servers()["signin"])
+check("before a sign-in: not connected, waiting for one",
+      not c.live() and c.needs_login and "vibe mcp login signin" in c.error, c.error)
+check("…and no browser was opened for it", opened() == [], opened())
+check("…and nothing was asked of the server (it never registered vibe)",
+      "REGISTER" not in said(oport), said(oport))
+rc, out = out_of(mcp_cli.verb_mcp, [])
+check("the list says not signed in", "not signed in" in out, out)
+names = names_of(mcp_host.schemas(modes.AGENT))
+check("…and a turn is offered none of its tools", not any("signin" in n for n in names), names)
+
+rc, out = signing_in(browser, 0, mcp_cli.verb_mcp, ["login", "signin"])
+check("vibe mcp login: the browser's round trip, signed in",
+      rc == 0 and "signed in to signin" in out, out)
+check("…the browser was asked to show the server's /authorize, with PKCE",
+      len(opened()) == 1 and opened()[0][0] == "xdg-open"
+      and f"127.0.0.1:{oport}/authorize?" in opened()[0][1]
+      and "code_challenge_method=S256" in opened()[0][1], opened())
+check("…the redirect came to 127.0.0.1 on the callback port",
+      f"redirect_uri=http%3A%2F%2F127.0.0.1%3A{cport}%2Fcallback" in opened()[0][1])
+check("…vibe registered itself once, and got a token",
+      said(oport).count("REGISTER") == 1 and said(oport).count("ISSUE") == 1, said(oport))
+kf = cfg.key_path("mcp-signin-oauth")
+kept = json.loads(kf.read_text())
+check("the tokens are kept in a 0600 file, with the time they came",
+      (kf.stat().st_mode & 0o777) == 0o600 and kept["tokens"]["access_token"]
+      and kept["tokens"]["refresh_token"] and kept["issued"] > 0, oct(kf.stat().st_mode))
+names = names_of(mcp_host.schemas(modes.AGENT))
+check("the waiting connection comes up by itself after the sign-in",
+      "mcp__signin__whoami" in names, names)
+check("…and a call goes through", mcp_host.call("mcp__signin__whoami", {}) == "signed-in ok")
+rc, out = out_of(mcp_cli.verb_mcp, [])
+check("the list says signed in", " signed in" in out and "not signed in" not in out, out)
+
+time.sleep(5)        # past the 4-second life: the token kept has expired
+env1 = dict(os.environ, PYTHONPATH=str(ROOT))
+r = subprocess.run([PY, str(ROOT / "main.py"), "mcp", "tools", "signin"],
+                   capture_output=True, text=True, env=env1, timeout=120)
+check("a NEW process with an expired token refreshes it — no new sign-in",
+      r.returncode == 0 and "whoami" in r.stdout and said(oport).count("REFRESH") == 1,
+      r.stdout + r.stderr + said(oport))
+check("…the refreshed token was written back",
+      json.loads(kf.read_text())["tokens"]["access_token"] != kept["tokens"]["access_token"])
+check("…and no browser was opened", len(opened()) == 1, opened())
+
+# The server restarts, and has forgotten every token and client.
+osrv.terminate()
+osrv.wait(10)
+osrv = oauth_server(oport, 4)
+time.sleep(5)
+r = subprocess.run([PY, str(ROOT / "main.py"), "mcp", "tools", "signin"],
+                   capture_output=True, text=True, env=env1, timeout=120)
+check("a server that forgot the sign-in: not connected, told to sign in again",
+      r.returncode == 1 and "vibe mcp login signin" in r.stdout, r.stdout + r.stderr)
+check("…and still no browser opened by anything but `vibe mcp login`",
+      len(opened()) == 1, opened())
+
+rc, out = out_of(mcp_cli.verb_mcp, ["logout", "signin"])
+check("vibe mcp logout: forgets it", rc == 0 and not kf.exists()
+      and not mcp_oauth.signed_in("signin"), out)
+rc, out = signing_in(browser, 1, mcp_cli.verb_mcp, ["login", "signin"])
+check("…and signing in again registers afresh with the server that forgot",
+      rc == 0 and said(oport).count("REGISTER") == 2, out + said(oport))
+
+
+def refuse(n_before):
+    """The person says no: the authorization server sends back an error."""
+    import urllib.parse
+    import urllib.request
+    for _ in range(300):
+        got = opened()
+        if len(got) > n_before:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(got[-1][-1]).query)
+            with contextlib.suppress(Exception):
+                urllib.request.urlopen(
+                    f"http://127.0.0.1:{cport}/callback?error=access_denied&error_description="
+                    f"the+person+said+no&state={q['state'][0]}", timeout=10).read()
+            return
+        time.sleep(0.05)
+
+
+mcp_oauth.logout("signin")
+rc, out = signing_in(refuse, len(opened()), mcp_cli.verb_mcp, ["login", "signin"])
+check("a sign-in refused in the browser: not signed in, and says why",
+      rc == 1 and "refused" in out and "the person said no" in out, out)
+saved_wait = mcp_oauth.LOGIN_WAIT
+mcp_oauth.LOGIN_WAIT = 1
+rc, out = out_of(mcp_cli.verb_mcp, ["login", "signin"])
+mcp_oauth.LOGIN_WAIT = saved_wait
+check("nobody comes back from the browser: it gives up and says so",
+      rc == 1 and "nobody came back" in out, out)
+
+# Without "oauth" in its entry, a 401 says what to do.
+mcp_host.put("plain", {"url": ourl})
+c = H.conn("plain", mcp_host.servers()["plain"])
+check("a server that answers 401: told it may sign in with OAuth",
+      not c.live() and "vibe mcp login plain" in c.error, c.error)
+mcp_host.remove("plain")
+
+# The window: the address shows at once, as a note; a secret is never read
+# from the window's own pipe.
+wbuf = io.StringIO()
+srvw = serve.Server(serve.Wire(wbuf))
+th = threading.Thread(target=browser, args=(len(opened()),), daemon=True)
+th.start()
+srvw._slash("/mcp login signin")
+th.join(30)
+recs = [ln.split("\t") for ln in wbuf.getvalue().splitlines()]
+tags = [r_[0] for r_ in recs]
+check("the window's /mcp login: the address as a note, then the result",
+      "N" in tags and "X" in tags and tags.index("N") < tags.index("X")
+      and "/authorize" in serve.dec(recs[tags.index("N")][1])
+      and "signed in to signin" in serve.dec(recs[tags.index("X")][2]), recs)
+wbuf.seek(0)
+wbuf.truncate(0)
+srvw._slash("/mcp add z --url https://example.com/mcp --client-id a --client-secret")
+check("…and /mcp add --client-secret is sent to a terminal",
+      "A" in [ln.split("\t")[0] for ln in wbuf.getvalue().splitlines()]
+      and "z" not in mcp_host.servers(), wbuf.getvalue())
+
+r = subprocess.run([PY, str(ROOT / "main.py"), "mcp", "add", "reg", "--url", ourl,
+                    "--client-id", "my-app", "--client-secret"],
+                   input="s3cret-value\n", capture_output=True, text=True, env=env1, timeout=120)
+e = mcp_host.servers().get("reg") or {}
+check("vibe mcp add --client-id --client-secret: the secret read from stdin, not argv",
+      (e.get("oauth") or {}).get("client_id") == "my-app"
+      and (e.get("oauth") or {}).get("client_secret") == "s3cret-value", r.stdout + r.stderr)
+check("…and the list shows neither", "s3cret" not in out_of(mcp_cli.verb_mcp, [])[1])
+mcp_host.remove("reg")
+
+rc, out = out_of(mcp_cli.verb_mcp, ["rm", "signin"])
+check("vibe mcp rm forgets its sign-in too", rc == 0 and not kf.exists(), out)
+mcp_host.schemas(modes.AGENT)
+osrv.terminate()
+osrv.wait(10)
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("13. the CLI")
 env = dict(os.environ, PYTHONPATH=str(ROOT))
 env.pop("OPENROUTER_API_KEY", None)
 
@@ -592,7 +932,7 @@ shown = serve._hide_mcp_values("add fs --env API_KEY=sk-123 -- npx -y pkg")
 check("…nor an env value", "API_KEY" in shown and "sk-123" not in shown and "npx -y pkg" in shown, shown)
 
 # ─────────────────────────────────────────────────────────────────────────────
-print("13. closing")
+print("14. closing")
 pid = int(mcp_host.call("mcp__fx__pid", {}))
 H.close()
 

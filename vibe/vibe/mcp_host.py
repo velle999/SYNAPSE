@@ -6,14 +6,18 @@ adds, offered to the model beside its own.
                                 be pasted or imported:
       {"mcpServers": {
          "files":  {"command": "npx", "args": ["-y", "@x/server"], "env": {…}},
-         "remote": {"url": "https://example.com/mcp", "headers": {…}}}}
+         "remote": {"url": "https://example.com/mcp", "headers": {…}},
+         "older":  {"type": "sse", "url": "https://example.com/sse"},
+         "signin": {"url": "https://example.com/mcp", "oauth": true}}}
                                 plus vibe's own keys on a server: "disabled",
                                 "allow" (tools that run without asking, or
                                 ["*"]) and "timeout" (seconds a call may take).
 
 A server is either a COMMAND (stdio: vibe starts it and talks over its stdin
-and stdout) or a URL (Streamable HTTP). The official SDK (python-mcp, an
-optdepend) does the protocol; this file holds the connections.
+and stdout) or a URL — Streamable HTTP, or the older SSE transport when its
+"type" says "sse". A URL server may want an OAuth sign-in ("oauth", see
+mcp_oauth.py). The official SDK (python-mcp, an optdepend) does the protocol;
+this file holds the connections.
 
 ⛔ EVERY MCP TOOL ASKS FIRST. Nothing in a server's description of a tool says
 what it really does — `readOnlyHint` is, in the spec's own word, a hint — so a
@@ -120,6 +124,14 @@ def kind(entry: dict) -> str:
     return ""
 
 
+def transport(entry: dict) -> str:
+    """"stdio", "sse" (the older HTTP transport), "http" (Streamable), or ""."""
+    k = kind(entry)
+    if k == "http" and str(entry.get("type") or "").lower() == "sse":
+        return "sse"
+    return k
+
+
 def check_name(name: str) -> None:
     if not _NAME_RE.match(name or "") or len(name) > 32:
         raise MCPConfigError(f"a server's name is lowercase letters and digits, words "
@@ -133,9 +145,8 @@ def check_entry(entry: dict) -> dict:
         raise MCPConfigError("a server is a JSON object")
     e = dict(entry)
     t = str(e.get("type") or "").lower()
-    if t in ("sse",):
-        raise MCPConfigError("the old SSE transport is not supported — a server that "
-                             "speaks Streamable HTTP has a URL that ends in /mcp")
+    if t and t not in ("stdio", "http", "sse", "streamable-http", "streamablehttp"):
+        raise MCPConfigError(f"a server's \"type\" is stdio, http or sse, not {t!r}")
     k = kind(e)
     if not k:
         raise MCPConfigError("a server has a \"command\" (it runs on this computer) "
@@ -147,6 +158,8 @@ def check_entry(entry: dict) -> dict:
         env = e.get("env", {})
         if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
             raise MCPConfigError("\"env\" maps names to strings")
+        if e.get("oauth"):
+            raise MCPConfigError("\"oauth\" is for a server at a URL")
     else:
         url = e["url"].strip()
         if not (url.startswith("https://") or _LOOPBACK.match(url)):
@@ -156,6 +169,8 @@ def check_entry(entry: dict) -> dict:
         h = e.get("headers", {})
         if not isinstance(h, dict) or not all(isinstance(v, str) for v in h.values()):
             raise MCPConfigError("\"headers\" maps names to strings")
+        from vibe import mcp_oauth
+        mcp_oauth.check(e.get("oauth"))
     allow = e.get("allow", [])
     if not isinstance(allow, list) or not all(isinstance(a, str) for a in allow):
         raise MCPConfigError("\"allow\" is a list of tool names, or [\"*\"]")
@@ -231,10 +246,22 @@ def server_of(name: str) -> str:
 
 # ── the connections ─────────────────────────────────────────────────────────
 
-def _why(e: BaseException) -> str:
-    """One line for what went wrong, from inside the task groups' wrapping."""
+def _root(e: BaseException) -> BaseException:
+    """The exception inside the task groups' wrapping."""
     while isinstance(e, BaseExceptionGroup) and e.exceptions:
         e = e.exceptions[0]
+    return e
+
+
+def _status(e: BaseException) -> int:
+    """The HTTP status a failed connect was answered with, or 0."""
+    r = getattr(_root(e), "response", None)
+    return int(getattr(r, "status_code", 0) or 0)
+
+
+def _why(e: BaseException) -> str:
+    """One line for what went wrong, from inside the task groups' wrapping."""
+    e = _root(e)
     if isinstance(e, FileNotFoundError):
         return f"cannot start it: {e.filename or e} is not installed"
     if isinstance(e, PermissionError):
@@ -262,6 +289,20 @@ class _Conn:
         # Cleared by Host._stop. hold() looks at it once its stop event exists:
         # a server removed before hold() began has no event to be told with.
         self.wanted = True
+        # OAuth: the provider `vibe mcp login` gives (the only one that may
+        # open a browser); and, when this connect stopped for want of a
+        # sign-in, the stored sign-in it saw — Host.sync tries again when
+        # that changes, not every RETRY seconds.
+        self.auth = None
+        self.needs_login = False
+        self.login_stamp = ""
+        # The last HTTP status the server answered with: the SDK turns a 401
+        # or a 405 into "Server returned an error response", which says
+        # nothing a person can act on.
+        self.http_status = 0
+
+    async def _saw(self, response) -> None:
+        self.http_status = response.status_code
 
     def live(self) -> bool:
         return self.client is not None
@@ -283,10 +324,23 @@ class _Conn:
                       f"{e['command']}\n")
             log.flush()
             return stdio_client(params, errlog=log)
+        auth = self.auth
+        from vibe import mcp_oauth
+        if auth is None and mcp_oauth.settings(e) is not None:
+            self.login_stamp = mcp_oauth.stamp(self.name)
+            if not mcp_oauth.signed_in(self.name):
+                raise mcp_oauth.NeedsLogin(f"{self.name} needs you to sign in — "
+                                           f"`vibe mcp login {self.name}`")
+            auth = mcp_oauth.provider(self.name, e)
+        if transport(e) == "sse":
+            from mcp.client.sse import sse_client
+            return sse_client(e["url"], headers=dict(e.get("headers") or {}),
+                              timeout=30, sse_read_timeout=300, auth=auth)
         import httpx2
         from mcp.client.streamable_http import streamable_http_client
         http = await stack.enter_async_context(httpx2.AsyncClient(
-            headers=dict(e.get("headers") or {}),
+            headers=dict(e.get("headers") or {}), auth=auth,
+            event_hooks={"response": [self._saw]},
             timeout=httpx2.Timeout(30, read=300)))
         return streamable_http_client(e["url"], http_client=http)
 
@@ -317,7 +371,21 @@ class _Conn:
         except asyncio.CancelledError:
             raise
         except BaseException as e:                 # noqa: BLE001
+            from vibe import mcp_oauth
             self.error = _why(e)
+            if isinstance(_root(e), mcp_oauth.NeedsLogin):
+                self.needs_login = True
+            elif 401 in (_status(e), self.http_status) and kind(self.entry) == "http":
+                self.error = (f"it refused vibe (401) — if it signs in with OAuth, "
+                              f"`vibe mcp login {self.name}`; if it takes a key, "
+                              f"give it with --header")
+            else:
+                if self.http_status >= 400 and "error response" in self.error:
+                    self.error = f"it answered HTTP {self.http_status}"
+                if transport(self.entry) == "http" and \
+                        self.entry["url"].split("?")[0].rstrip("/").endswith("/sse"):
+                    self.error += (" — a URL ending in /sse is the older SSE "
+                                   "transport: add it again with --sse --replace")
         finally:
             self.client = None
             self.ready.set()
@@ -369,8 +437,21 @@ class Host:
                 return
             for n, e in want.items():
                 c = self._conns.get(n)
-                if c is None or (c.done() and time.monotonic() - c.started > RETRY):
+                if c is None or (c.done() and self._again(c)):
                     self._start(n, e)
+
+    @staticmethod
+    def _again(c: _Conn) -> bool:
+        """Whether a server that is not connected is worth another try now. One
+        waiting for a sign-in is tried when the stored sign-in changes (`vibe
+        mcp login` in another process), and not before: each try would only
+        say the same thing again."""
+        if c.live():
+            return False
+        if c.needs_login:
+            from vibe import mcp_oauth
+            return mcp_oauth.stamp(c.name) != c.login_stamp
+        return time.monotonic() - c.started > RETRY
 
     def conn(self, name: str, entry: dict | None = None, wait: float = CONNECT_WAIT) -> _Conn:
         """The connection to one server, made now if need be (`vibe mcp tools`

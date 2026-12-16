@@ -953,6 +953,10 @@ FloatingWindow {
                             text: "Import a config…"
                             onTriggered: root.prefill("/mcp import ")
                         }
+                        SynMenuItem {
+                            text: "Sign in to a server…"
+                            onTriggered: root.prefill("/mcp login ")
+                        }
                     }
                     SynMenu {
                         title: "Skills"
@@ -1851,7 +1855,7 @@ FloatingWindow {
                             ["/rate",    "up or down: nailed it or missed, for the last job that did work"],
                             ["/xp",      "every agent's level and XP, and yours"],
                             ["/station", "who on the crew is working now, and on what"],
-                            ["/mcp",     "MCP servers whose tools it may use — add, import, tools, allow, rm"],
+                            ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]
 
