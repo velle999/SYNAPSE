@@ -383,13 +383,18 @@ def run_job(job: str) -> int:
     return rc
 
 
+# Each is a process of its own, never the window's engine. serve.py reads this
+# too: a hint naming one of them stays `vibe channel …` in the window.
+WINDOW_REFUSES = ("serve", "job")
+
+
 def verb_channel(argv: list[str], window: bool = False) -> int:
     try:
         pos, opt = _opts(argv, {"reports", "wait"}, set())
         if not pos or pos[0] in ("status", "show"):
             return _status()
         sub, rest = pos[0], pos[1:]
-        if sub in ("serve", "job") and window:
+        if sub in WINDOW_REFUSES and window:
             print(f"`vibe channel {sub}` runs on its own, not in the window")
             return 2
         if sub == "add":

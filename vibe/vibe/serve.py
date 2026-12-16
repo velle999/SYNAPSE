@@ -161,6 +161,79 @@ def _hide_mcp_values(rest: str) -> str:
     return " ".join(shlex.quote(w) if (" " in w and "•" not in w) else
                     (f'"{w}"' if " " in w else w) for w in out)
 
+
+# ── the window's own form of a command ──────────────────────────────────────
+#
+# ⛔ A HINT THE WINDOW SHOWS IS A LINE TO TYPE IN THE WINDOW. The CLI functions
+# the slash table runs were written for a terminal, and they end with the next
+# step as `vibe crew add NAME --preset P`. Typed into the window, that line was
+# a question for the model: nothing was added, and with synapd off the answer
+# was an unreachable-daemon error. Two halves, and each alone leaves the trap:
+# what the window prints says `/crew add …`, and a `vibe crew add …` typed here
+# (copied from a terminal, the README, an old hint) runs as `/crew add …`.
+#
+# ⚠ THE COMMANDS THE WINDOW REFUSES KEEP `vibe …`. `/channel serve` and
+# `/hook job` answer "runs on its own, not in the window", and `/mcp add …
+# --client-secret` needs a terminal to read the secret, so a hint naming one of
+# them says where it runs.
+
+_WINDOW_REFUSES = {"channel": channel_cli.WINDOW_REFUSES,
+                   "hook": hook_cli.WINDOW_REFUSES,
+                   "hooks": hook_cli.WINDOW_REFUSES}
+
+
+def _terminal_only(verb: str, words: list[str]) -> bool:
+    """True for a command the window will not run: it stays `vibe …`."""
+    if verb == "mcp":
+        return "--client-secret" in words
+    return bool(words) and words[0] in _WINDOW_REFUSES.get(verb, ())
+
+
+# `vibe VERB rest` between backticks: a hint inside a sentence.
+_HINT = re.compile(r"`vibe ([a-z]+)\b([^`]*)`")
+# A usage line: `usage: vibe VERB …` or the indented `vibe VERB …` under it.
+_USAGE = re.compile(r"^(usage: | +)vibe ([a-z]+)\b(.*)$", re.M)
+# "vibe VERB" -> "/VERB" is this much shorter; the description column after
+# the first gap of two or more spaces is pushed back by it.
+_SHRINK = len("vibe ") - len("/")
+
+
+def window_form(out: str, verbs) -> str:
+    """CLI output as the window shows it: `vibe VERB …` is `/VERB …` for every
+    VERB the window runs, outside the commands it refuses. Hints between
+    backticks and usage lines only; prose that happens to say "vibe" stays."""
+    def hint(m):
+        verb, rest = m.group(1), m.group(2)
+        if verb not in verbs or _terminal_only(verb, rest.split()):
+            return m.group(0)
+        return f"`/{verb}{rest}`"
+
+    def usage(m):
+        lead, verb, rest = m.group(1), m.group(2), m.group(3)
+        if verb not in verbs or _terminal_only(verb, rest.split()):
+            return m.group(0)
+        gap = re.search(r" {2,}(?=\S)", rest)
+        if gap:
+            rest = rest[:gap.start()] + " " * _SHRINK + rest[gap.start():]
+        return f"{lead}/{verb}{rest}"
+
+    return _USAGE.sub(usage, _HINT.sub(hint, out))
+
+
+def as_slash(text: str, verbs) -> str:
+    """`vibe crew add …` typed in the window is `/crew add …`; any other line is
+    returned as it came. A `$ ` pasted with it from a terminal goes too. Only a
+    VERB the window runs: `vibe run …` or `vibe provider …` stays a line for
+    the model, as it was."""
+    line = text.strip()
+    if line.startswith("$ "):
+        line = line[2:].lstrip()
+    words = line.split(None, 2)
+    if len(words) >= 2 and words[0] == "vibe" and words[1].lower() in verbs:
+        return "/" + line.split(None, 1)[1]
+    return text
+
+
 class Wire:
     """Records out, one line each, flushed.
 
@@ -481,6 +554,10 @@ class Server:
     # its apostrophe — so only these split like a shell.
     _SHELL_SPLIT = {"routine", "routines", "crew", "channel", "mcp", "skill", "skills",
                     "flow", "flows", "hook", "hooks"}
+    # Every VERB a `/VERB` line here runs — the table, and the two live
+    # settings handled ahead of it. window_form() and as_slash() read this, so
+    # a verb added to the table is rewritten and accepted with no second list.
+    _WINDOW_VERBS = frozenset(_SLASH) | {"host", "model"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -531,7 +608,7 @@ class Server:
         if verb == "mcp" and rest.split()[:1] == ["add"]:
             shown = "/mcp " + _hide_mcp_values(rest)
         self.wire.rec("U", shown)
-        if verb == "mcp" and "--client-secret" in rest.split():
+        if verb == "mcp" and _terminal_only(verb, rest.split()):
             # It would read the secret from this process's stdin — the
             # window's own command pipe.
             self.wire.rec("A", "/mcp: a client secret is typed in a terminal — "
@@ -557,12 +634,13 @@ class Server:
                 else:
                     fn(argv)
         except Exception as e:                      # noqa: BLE001
-            self.wire.rec("A", f"/{verb}: {e}")
+            self.wire.rec("A", window_form(f"/{verb}: {e}", self._WINDOW_VERBS))
             return True
         # A tool record, not assistant text: this is the desktop answering, and
         # a task list drawn in the model's voice would read as something a model
         # said rather than as what is actually written down.
-        self.wire.rec("X", "", buf.getvalue().rstrip() or "(nothing)")
+        self.wire.rec("X", "", window_form(buf.getvalue().rstrip(), self._WINDOW_VERBS)
+                      or "(nothing)")
         if verb == "spend":
             self.emit_spend()
         if verb in ("routine", "routines"):
@@ -614,6 +692,7 @@ class Server:
         self._turn_error = ""
         self._last_said = ""
         model_turn = False
+        text = as_slash(text, self._WINDOW_VERBS)
         if self._flow_run(text) is None and self._slash(text):
             return
         self.wire.rec("U", text)
@@ -1176,7 +1255,8 @@ class Server:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = provider_cli.verb_model(arg.split())
-        self.wire.rec("X", "", buf.getvalue().rstrip() or "(nothing)")
+        self.wire.rec("X", "", window_form(buf.getvalue().rstrip(), self._WINDOW_VERBS)
+                      or "(nothing)")
         if rc == 0 and arg.split():
             self.model = None
             self.wire.rec("S", "reset", "yes")

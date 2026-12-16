@@ -405,7 +405,16 @@ pkgver=0.1.0
 #   of its picture; window_test loads a watched run and the editor at 460
 #   and 1200 wide.
 # 55: README — a chosen box in the workflow editor also moves and goes in a box.
-pkgrel=55
+# 56: the chat window speaks its own form. `/crew presets` ended with the
+#   terminal's `vibe crew add NAME --preset P`; typed into the window that
+#   line was a question for the model, so nothing was added. serve.py now
+#   rewrites the hints and usage lines a window verb prints to `/crew add …`
+#   (window_form; the description column stays put), and a `vibe VERB …` line
+#   typed in the window — a `$ ` pasted with it included — runs as `/VERB …`
+#   for every verb the window has (as_slash). What the window refuses keeps
+#   `vibe …`: channel/hook serve|job (WINDOW_REFUSES, now named once in each
+#   CLI) and `mcp add … --client-secret`. crew_test +15 (98).
+pkgrel=56
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

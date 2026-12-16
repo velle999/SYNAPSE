@@ -268,13 +268,18 @@ def run_job(job: str) -> int:
                       origin=f"hook:{name}", out=io.StringIO())
 
 
+# Each is a process of its own, never the window's engine. serve.py reads this
+# too: a hint naming one of them stays `vibe hook …` in the window.
+WINDOW_REFUSES = ("serve", "job")
+
+
 def verb_hook(argv: list[str], window: bool = False) -> int:
     try:
         pos, opt = _opts(argv, _VALUED, _FLAGS)
         if not pos or pos[0] in ("list", "ls"):
             return _list()
         sub, rest = pos[0], pos[1:]
-        if sub in ("serve", "job") and window:
+        if sub in WINDOW_REFUSES and window:
             print(f"`vibe hook {sub}` runs on its own, not in the window")
             return 2
         if sub == "add":

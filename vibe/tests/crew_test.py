@@ -69,7 +69,7 @@ sys.path.insert(0, str(ROOT))
 
 os.environ["VIBE_DESKTOP_LOG"] = os.devnull   # ⛔ nothing reaches the live screen (desktop._dry)
 import vibe.config as cfg               # noqa: E402
-from vibe import (chibi_bridge, crew, jobs, modes, routine_cli, routines,  # noqa: E402
+from vibe import (chibi_bridge, crew, crew_cli, jobs, modes, routine_cli, routines,  # noqa: E402
                   runner, secrets, serve, spend)
 from vibe.llm import VibeModel          # noqa: E402
 
@@ -611,6 +611,57 @@ x = slash("/crew")
 check("/crew lists them", "scout" in x and "researcher" in x, x)
 x = slash("/crew rm scout")
 check("/crew rm removes it", crew.load("scout") is None, x)
+
+# ── The window's own form (serve.window_form / as_slash) ─────────────────────
+# `/crew presets` ended with `vibe crew add NAME --preset P`; typed into the
+# window, that line went to the model and added nothing.
+V = serve.Server._WINDOW_VERBS
+x = slash("/crew presets")
+check("/crew presets: the hint is the window's form",
+      "`/crew add NAME --preset P`" in x and "`vibe crew" not in x, x)
+x = slash("/crew frobnicate")
+check("a usage block in the window says /crew, not vibe crew",
+      "usage: /crew" in x and "       /crew add NAME" in x and "vibe crew" not in x, x)
+cols = [ln.index("list the crew") for block in (crew_cli.CREW_USAGE, x)
+        for ln in block.splitlines() if "list the crew" in ln]
+check("its description column does not move",
+      len(cols) == 2 and cols[0] == cols[1], cols)
+check("a command the window refuses keeps its terminal form",
+      serve.window_form("`vibe channel serve` runs on its own", V) == "`vibe channel serve` runs on its own"
+      and serve.window_form("`vibe hook job <id>`", V) == "`vibe hook job <id>`"
+      and serve.window_form("`vibe mcp add N --url U --client-secret` there", V)
+      == "`vibe mcp add N --url U --client-secret` there")
+check("a window verb's other hints are rewritten, a terminal-only verb's are not",
+      serve.window_form("`vibe channel add telegram`, `vibe run --agent a \"x\"`", V)
+      == "`/channel add telegram`, `vibe run --agent a \"x\"`")
+check("prose that says vibe is left alone",
+      serve.window_form("vibe crew members work alone", V) == "vibe crew members work alone")
+
+for line, want in (("vibe crew add w --preset writer", "/crew add w --preset writer"),
+                   ("$ vibe crew presets", "/crew presets"),
+                   ("vibe model", "/model"),
+                   ("vibe run hello", "vibe run hello"),
+                   ("vibe is slow today", "vibe is slow today"),
+                   ("what does vibe crew do?", "what does vibe crew do?")):
+    check(f"as_slash: {line!r} -> {want!r}", serve.as_slash(line, V) == want,
+          serve.as_slash(line, V))
+
+
+def turn(text):
+    wire_out.seek(0)
+    wire_out.truncate()
+    eng._run_turn(text)
+    return [ln.split("\t") for ln in wire_out.getvalue().splitlines()]
+
+
+recs = turn("vibe crew add penman --preset writer")
+check("`vibe crew add …` typed in the window adds the member",
+      crew.load("penman") is not None and crew.load("penman")["mode"] == "ask", recs)
+check("... shows the line as /crew, and never loads a model",
+      ["U", serve.enc("/crew add penman --preset writer")] in [r[:2] for r in recs]
+      and eng.model is None, recs)
+recs = turn("$ vibe crew rm penman")
+check("a pasted `$ vibe crew rm …` removes it", crew.load("penman") is None, recs)
 
 httpd.shutdown()
 print(f"\n  {npass} passed, {nfail} failed")
