@@ -442,7 +442,25 @@ p = subprocess.Popen(["systemd-socket-activate", "-l", f"127.0.0.1:{free}",
                       "--setenv=VIBE_HOOK_IDLE=1",
                       sys.executable, str(ROOT / "main.py"), "hook", "serve"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-time.sleep(1.0)
+
+
+def listening(port):
+    """Whether something listens on 127.0.0.1:port — read from /proc, NOT by
+    connecting: a connection is what makes systemd-socket-activate start the
+    server, and a probe would spend its one start. A fixed sleep here lost
+    the race on a busy machine, and then both checks below failed."""
+    want = f"0100007F:{port:04X}"
+    try:
+        rows = pathlib.Path("/proc/net/tcp").read_text().splitlines()[1:]
+    except OSError:
+        return False
+    return any(r.split()[1] == want and r.split()[3] == "0A" for r in rows)
+
+
+for _ in range(200):
+    if listening(free):
+        break
+    time.sleep(0.1)
 PORT_SAVED, PORT = PORT, free
 queue(answer("socket-started."))
 try:
