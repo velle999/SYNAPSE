@@ -1017,10 +1017,19 @@ void st_grid_alt_screen(st_grid_t *g, bool enable)
 	if (enable) {
 		/* Entering: the program expects a blank screen to draw on, and
 		 * expects it blank EVERY time — a second `vim` that opened onto the
-		 * first one's leftovers would be a memorable bug. */
+		 * first one's leftovers would be a memorable bug.
+		 *
+		 * ⚠ THE CURSOR STAYS WHERE IT WAS, which until 0.1.0-52 it did not:
+		 * this homed it, so a program that printed before it positioned
+		 * anything printed in the corner. xterm keeps it (ToAlternate moves
+		 * no cursor) and so does foot ("Cursor retains its position from
+		 * the normal grid"): CSI 5;5 H then ?1049h answered CPR 1;1 here
+		 * and 5;5 in foot, for 47 and 1047 alike. A wrap owed is dropped,
+		 * as foot's move drops it — the character it was owed after is on
+		 * the other screen; foot put the next one in the last column. */
 		for (uint16_t y = 0; y < g->rows; y++)
 			clear_row(&g->screen[y], g->cols, 0);
-		st_move_to(g, 0, 0);
+		g->wrap_next = false;
 	}
 
 	/* The whole surface is different now — including anything that was

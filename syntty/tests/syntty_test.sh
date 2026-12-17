@@ -686,6 +686,24 @@ got=$(altwrap '\033[2;3H\x1b7\033[5;5H\033[?1049lX' 5)
     && ok "...and ?1049l on the primary screen restores nothing" \
     || bad "...and ?1049l on the primary screen restores nothing (got '$got')"
 
+# ⛔ UNTIL 52, ENTERING HOMED THE CURSOR. xterm and foot keep it where it was
+# (foot: "Cursor retains its position from the normal grid"), so a program
+# that prints before it positions prints where the shell's cursor was; foot,
+# in a window, answers CSI 5;5 H ?1049h CPR with 5;5, and the same for 47 and
+# 1047. A wrap owed at the switch is dropped, as foot drops it: the character
+# it was owed after is on the other screen.
+for m in 1049 1047 47; do
+    got=$(altwrap "\033[5;5H\033[?${m}hX" 5)
+    [ "$got" = "5,4|    X" ] \
+        && ok "?${m}h keeps the cursor where it was" \
+        || bad "?${m}h keeps the cursor where it was (got '$got')"
+done
+
+got=$(altwrap '\033[1;999Hx\033[?1049hY' 1)
+[ "$got" = "19,0|${pad19}Y" ] \
+    && ok "...and drops a wrap owed at the switch" \
+    || bad "...and drops a wrap owed at the switch (got '$got')"
+
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \
         | "$ST" --cols=10 --rows=2 dump - --stats 2>&1)
@@ -1098,8 +1116,10 @@ LINE3" "$sb_shrink"
 
 # ⚠ ...but NOT the alternate screen's. That canvas is vim's or less's, and no
 # terminal puts it in the shell's history. The stashed PRIMARY still has to be
-# kept, so this cannot be done by simply not pushing while on_alt.
-sb_alt=$(printf 'SHELL1\r\nSHELL2\r\n\033[?1049hVIMLINE1\r\nVIMLINE2' \
+# kept, so this cannot be done by simply not pushing while on_alt. The editor
+# homes its cursor, as vim does: entering keeps the shell's (since 52), and
+# from there its second line would be the one row left on SCREEN.
+sb_alt=$(printf 'SHELL1\r\nSHELL2\r\n\033[?1049h\033[HVIMLINE1\r\nVIMLINE2' \
     | "$ST" --cols=12 --rows=4 --scrollback-too dump - --resize=12x1 \
     | sed -e 's/[[:space:]]*$//' | awk 'NF')
 expect "a shrink on the alternate screen keeps the shell's history, not vim's" \

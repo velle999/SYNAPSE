@@ -690,13 +690,30 @@
 # live alternate cursor reflowed with the primary (2). 51: 410 ok, meson
 # test 2/2, ASan build 2/2.
 
+# ── 0.1.0-52: entering the alternate screen keeps the cursor ────────────────
+#
+# Entering (47, 1047 or 1049) homed the cursor, so a program that printed
+# before it positioned anything printed in the corner. xterm keeps it
+# (ToAlternate moves no cursor) and so does foot ("Cursor retains its
+# position from the normal grid"). Now it stays; a wrap owed at the switch is
+# dropped, as foot's move drops it. Window CPR for CSI 3;7 H then the switch:
+# 3;7 for all three modes, as foot (was 1;1); for a wrap owed at the switch
+# the next character lands in the last column, as foot.
+#
+# Test: 4 new, all failing on 51. "a shrink on the alternate screen keeps the
+# shell's history" now homes its editor's cursor before drawing, as vim does:
+# it had relied on the switch doing it, and from the kept cursor its second
+# line is the one row left on screen (the history is unchanged). Two
+# mutations caught: homing again (4 fail), keeping the wrap (1). 52: 414 ok,
+# meson test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=51
+pkgrel=52
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
