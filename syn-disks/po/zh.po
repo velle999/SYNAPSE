@@ -894,6 +894,25 @@ msgstr "它挂载在 %s"
 msgid "%s is in use as swap"
 msgstr "%s 正在被用作交换区"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "它无法断电；请改为卸载它的分区"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "无法给 %s 断电。"
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "无法锁定 %s，所以没有给 %s 断电。"
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "无法卸载 %s，所以没有给 %s 断电。"
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s 可以安全拔出了。"
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "%s 在它上面处于解锁状态"

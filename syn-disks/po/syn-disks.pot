@@ -502,7 +502,41 @@ msgstr ""
 msgid "%s: need a %s"
 msgstr ""
 
+#, c-format
+msgid "%s is unlocked on top of it"
+msgstr ""
+
+#, c-format
+msgid "%ssyn-disks: refusing — %s.%s\n"
+msgstr ""
+
 msgid "eject: need a disk (see: syn-disks list)"
+msgstr ""
+
+msgid "the running system is on it"
+msgstr ""
+
+#, c-format
+msgid "%s is in use as swap"
+msgstr ""
+
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr ""
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr ""
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr ""
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr ""
+
+#, c-format
+msgid "%s is safe to unplug."
 msgstr ""
 
 #, c-format
@@ -883,19 +917,8 @@ msgstr ""
 msgid "there is no such device"
 msgstr ""
 
-msgid "the running system is on it"
-msgstr ""
-
 #, c-format
 msgid "it is mounted at %s"
-msgstr ""
-
-#, c-format
-msgid "%s is in use as swap"
-msgstr ""
-
-#, c-format
-msgid "%s is unlocked on top of it"
 msgstr ""
 
 #, c-format
@@ -906,10 +929,6 @@ msgid "the kernel has it marked read-only"
 msgstr ""
 
 msgid "the device refused every write; the kernel has now marked it read-only"
-msgstr ""
-
-#, c-format
-msgid "%ssyn-disks: refusing — %s.%s\n"
 msgstr ""
 
 #, c-format

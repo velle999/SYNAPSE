@@ -894,6 +894,25 @@ msgstr "‏هو مركَّب في %s"
 msgid "%s is in use as swap"
 msgstr "‏%s قيد الاستخدام كتبديل"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "‏لا يمكن إيقاف تشغيله؛ افصل أقسامه بدلًا من ذلك"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "‏تعذّر إيقاف تشغيل %s."
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "‏تعذّر قفل %s، لذا لم يُوقَف تشغيل %s."
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "‏تعذّر فصل %s، لذا لم يُوقَف تشغيل %s."
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "‏يمكن فصل %s بأمان."
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "‏%s مفتوح فوقه"

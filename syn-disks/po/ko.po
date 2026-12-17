@@ -894,6 +894,25 @@ msgstr "%s에 마운트되어 있습니다"
 msgid "%s is in use as swap"
 msgstr "%s이(가) 스왑으로 사용 중입니다"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "전원을 끌 수 없는 드라이브입니다. 대신 파티션을 마운트 해제하세요"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "%s의 전원을 끌 수 없었습니다."
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "%s을(를) 잠글 수 없어서 %s의 전원을 끄지 않았습니다."
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "%s을(를) 마운트 해제할 수 없어서 %s의 전원을 끄지 않았습니다."
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s을(를) 안전하게 뽑을 수 있습니다."
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "그 위에서 %s이(가) 잠금 해제되어 있습니다"

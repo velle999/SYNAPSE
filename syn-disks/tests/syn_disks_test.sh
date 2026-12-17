@@ -1717,6 +1717,128 @@ PATH="$T/bin:$PATH" SYN_DISKS_UDISKSCTL=udisksctl "$SD" eject sdz2 >/dev/null 2>
 grep -q '^power-off -b /dev/sdz$' "$T/udisks.log"
 check "eject on a partition powers off the disk it is on" $?
 
+# ── eject unmounts first ────────────────────────────────────────────────────
+#
+# udisks' power-off unmounts NOTHING: it refuses while anything on the drive is
+# in use ("The drive in use: Device /dev/sdf1 is mounted"). eject used to call
+# it alone, so every mounted stick failed to eject, from here and from the
+# window. It now unmounts every filesystem and locks every encrypted volume on
+# the drive first, deepest first, and powers off only if all of that worked.
+#
+# Its own copy of the described machine, so nothing above changes shape:
+#   sdt   a stick: sdt1 is LUKS with dm-5 open on it, mounted; sdt2 is plain,
+#         mounted
+#   sds   a stick with an LVM group live on sds1 (dm-6), which udisksctl has no
+#         verb to take down
+
+EJ="$T/sys-eject"
+cp -a "$T/sys" "$EJ"
+ES="$EJ/class/block"
+for d in sdt sds; do
+    mkdir -p "$ES/$d/queue" "$ES/$d/device"
+    echo 30031872 > "$ES/$d/size"; echo 0 > "$ES/$d/queue/rotational"
+    echo 1 > "$ES/$d/removable"; echo 512 > "$ES/$d/queue/logical_block_size"
+done
+for p in "sdt sdt1 1 10000000 2048" "sdt sdt2 2 10000000 10002048" "sds sds1 1 10000000 2048"; do
+    set -- $p
+    mkdir -p "$ES/$1/$2"; echo "$3" > "$ES/$1/$2/partition"
+    echo "$4" > "$ES/$1/$2/size"; echo "$5" > "$ES/$1/$2/start"
+    ln -sfn "$1/$2" "$ES/$2"
+done
+mkdir -p "$ES/dm-5/dm" "$ES/dm-5/slaves/sdt1" "$ES/sdt/sdt1/holders/dm-5"
+echo 9990000 > "$ES/dm-5/size"
+echo luks-1234 > "$ES/dm-5/dm/name"
+echo CRYPT-LUKS2-12341234123412341234123412341234-luks-1234 > "$ES/dm-5/dm/uuid"
+mkdir -p "$ES/dm-6/dm" "$ES/dm-6/slaves/sds1" "$ES/sds/sds1/holders/dm-6"
+echo 9990000 > "$ES/dm-6/size"
+echo vg0-data > "$ES/dm-6/dm/name"
+echo LVM-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 > "$ES/dm-6/dm/uuid"
+cat "$T/mounts" > "$T/mounts-eject"
+cat >> "$T/mounts-eject" <<'EOF'
+dm-5 /run/media/test/secret ext4 rw 0 0
+sdt2 /run/media/test/plain vfat rw 0 0
+EOF
+
+# A udisksctl that answers `info` the way the real one does — the Drive's
+# object path, then CanPowerOff on the drive — logs everything else, and fails
+# the one call named in FAIL_ON.
+cat > "$T/bin/udisksctl-ej" <<EOF
+#!/bin/sh
+case "\$1 \$2" in
+  "info -b") echo "    Drive:                      '/org/freedesktop/UDisks2/drives/Test_Stick_0001'"; exit 0 ;;
+  "info -d") echo "    CanPowerOff:                \${CPO:-true}"; exit 0 ;;
+esac
+echo "\$*" >> "$T/ej.log"
+if [ "\$*" = "\${FAIL_ON:-}" ]; then
+    echo "Error unmounting \$3: GDBus.Error:org.freedesktop.UDisks2.Error.DeviceBusy: Error unmounting \$3: target is busy" >&2
+    exit 1
+fi
+echo "done: \$*"
+EOF
+chmod +x "$T/bin/udisksctl-ej"
+ej() { PATH="$T/bin:$PATH" SYN_DISKS_UDISKSCTL=udisksctl-ej SYN_DISKS_SYSFS="$EJ" \
+       SYN_DISKS_MOUNTS="$T/mounts-eject" "$SD" "$@"; }
+
+: > "$T/ej.log"
+ej eject sdt >/dev/null 2>&1
+check "eject of a mounted stick succeeds" $?
+printf '%s\n' "unmount -b /dev/dm-5" "lock -b /dev/sdt1" "unmount -b /dev/sdt2" \
+    "power-off -b /dev/sdt" | diff - "$T/ej.log" >/dev/null
+check "...unmounting the volume inside LUKS, locking it, unmounting the rest, then powering off" $?
+
+r=$(ej --rec eject sdt2 2>/dev/null)
+echo "$r" | awk -F'\t' 'NR > 1 && $1 == "/dev/sdt" && $2 == "ok" { f = 1 } END { exit !f }'
+check "...and reports ok against the drive, asked by one of its partitions" $?
+echo "$r" | grep -q '/dev/sdt%20is%20safe%20to%20unplug'
+check "...saying it is safe to unplug" $?
+
+# The first step that fails stops everything after it. A drive powered off
+# with a filesystem still mounted is the thing safe removal exists to prevent.
+: > "$T/ej.log"
+r=$(FAIL_ON="unmount -b /dev/sdt2" ej --rec eject sdt 2>/dev/null); rc=$?
+[ $rc -eq 1 ] && ok "an unmount that fails fails the eject" \
+              || bad "an unmount that fails fails the eject (got $rc)"
+grep -q '^power-off' "$T/ej.log"
+[ $? -ne 0 ] && ok "...and the drive is NOT powered off" \
+             || bad "...and the drive is NOT powered off"
+echo "$r" | grep -q '/dev/sdt2%20could%20not%20be%20unmounted%2C%20so%20/dev/sdt%20was%20not%20powered%20off'
+check "...naming what is still mounted" $?
+echo "$r" | grep -q 'target%20is%20busy'
+check "...with udisks' reason behind it" $?
+
+# Refused before anything is touched.
+: > "$T/ej.log"
+r=$(CPO=false ej --rec eject sdt 2>/dev/null); rc=$?
+[ $rc -eq 1 ] && [ ! -s "$T/ej.log" ] \
+    && ok "a drive udisks cannot power off is refused before anything is unmounted" \
+    || bad "a drive udisks cannot power off is refused before anything is unmounted"
+echo "$r" | grep -q 'cannot%20be%20powered%20off'
+check "...and says why" $?
+
+: > "$T/ej.log"
+r=$(ej --rec eject sds 2>/dev/null); rc=$?
+[ $rc -eq 1 ] && [ ! -s "$T/ej.log" ] \
+    && ok "an LVM group live on the drive is refused, not half taken down" \
+    || bad "an LVM group live on the drive is refused, not half taken down"
+echo "$r" | awk -F'\t' 'NR > 1 && $4 == "lock" { f = 1 } END { exit !f }'
+check "...with the lock fix code" $?
+echo "$r" | grep -q '/dev/mapper/vg0-data'
+check "...naming the volume by its mapper name" $?
+
+: > "$T/ej.log"
+ej eject nvme1n1 >/dev/null 2>&1; rc=$?
+[ $rc -eq 1 ] && [ ! -s "$T/ej.log" ] \
+    && ok "the drive the running system is on is refused, and nothing is unmounted" \
+    || bad "the drive the running system is on is refused, and nothing is unmounted"
+
+: > "$T/ej.log"
+r=$(SYN_DISKS_SWAPS="$T/swaps" ej --rec eject sdz 2>/dev/null); rc=$?
+[ $rc -eq 1 ] && [ ! -s "$T/ej.log" ] \
+    && ok "live swap on the drive is refused, not turned off" \
+    || bad "live swap on the drive is refused, not turned off"
+echo "$r" | awk -F'\t' 'NR > 1 && $4 == "swapoff" { f = 1 } END { exit !f }'
+check "...with the swapoff fix code" $?
+
 "$SD" mount /dev/definitely-not-here >/dev/null 2>&1
 [ $? -eq 1 ] && ok "a device that does not exist is refused" \
              || bad "a device that does not exist is refused"

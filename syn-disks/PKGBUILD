@@ -112,7 +112,23 @@ pkgver=0.1.0
 # - tests/i18n_test.sh: the German human-path check grepped for a msgid that is
 #   always written across two lines, so it had skipped since it was written.
 #   It runs now.
-pkgrel=26
+#
+# ── 0.1.0-27: eject unmounts before it powers off ──────────────────────────
+#
+# udisks' power-off does not unmount anything: it refuses while anything on
+# the drive is in use ("The drive in use: Device /dev/sdf1 is mounted"), and
+# leaves safe removal to the client. eject called power-off alone, so every
+# mounted stick failed to eject, from the command line and from the window's
+# Eject drive button.
+#
+# It now works the steps out first and runs them deepest first: unmount every
+# filesystem, lock every LUKS volume (after unmounting what is inside it), then
+# power off. The first step that fails stops the rest and the drive stays on.
+# Refused before anything is touched: the drive the system runs from, live
+# swap, an LVM group or RAID array on the drive (udisksctl has no verb for
+# either), and a drive udisks reports CanPowerOff=false for — most internal
+# disks, which would otherwise be unmounted only to fail at the last step.
+pkgrel=27
 pkgdesc="SynapseOS disk utility: drives, partitions, health, mounting and formatting"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

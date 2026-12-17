@@ -894,6 +894,25 @@ msgstr "%s にマウントされています"
 msgid "%s is in use as swap"
 msgstr "%s はスワップとして使用中です"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "電源を切れないドライブです。代わりにパーティションをアンマウントしてください"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "%s の電源を切れませんでした。"
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "%s をロックできなかったため、%s の電源は切っていません。"
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "%s をアンマウントできなかったため、%s の電源は切っていません。"
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s は取り外せます。"
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "その上で %s が解錠されています"

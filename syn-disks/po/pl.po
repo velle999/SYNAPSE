@@ -895,6 +895,25 @@ msgstr "jest zamontowany w %s"
 msgid "%s is in use as swap"
 msgstr "%s jest używany jako swap"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "nie da się go wyłączyć; zamiast tego odmontuj jego partycje"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "Nie udało się wyłączyć %s."
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "Nie udało się zablokować %s, więc %s nie został wyłączony."
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "Nie udało się odmontować %s, więc %s nie został wyłączony."
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s można odłączyć."
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "%s jest odblokowany na wierzchu"

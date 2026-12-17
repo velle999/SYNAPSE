@@ -894,6 +894,25 @@ msgstr "यह %s पर माउंट है"
 msgid "%s is in use as swap"
 msgstr "%s स्वैप के रूप में उपयोग में है"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "इसे बंद नहीं किया जा सकता; इसकी जगह इसके पार्टिशन अनमाउंट करें"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "%s बंद नहीं किया जा सका।"
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "%s लॉक नहीं किया जा सका, इसलिए %s बंद नहीं किया गया।"
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "%s अनमाउंट नहीं किया जा सका, इसलिए %s बंद नहीं किया गया।"
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s अब निकाला जा सकता है।"
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "%s इसके ऊपर अनलॉक है"

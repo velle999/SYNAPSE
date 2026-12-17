@@ -895,6 +895,25 @@ msgstr "он смонтирован в %s"
 msgid "%s is in use as swap"
 msgstr "%s используется как своп"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "его нельзя выключить; вместо этого отмонтируй его разделы"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "%s не удалось выключить."
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "%s не удалось заблокировать, поэтому %s не выключен."
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "%s не удалось отмонтировать, поэтому %s не выключен."
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s можно отключать."
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "%s разблокирован поверх него"

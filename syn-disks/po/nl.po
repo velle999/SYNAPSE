@@ -894,6 +894,25 @@ msgstr "het is aangekoppeld op %s"
 msgid "%s is in use as swap"
 msgstr "%s is in gebruik als swap"
 
+msgid "it cannot be powered off; unmount its partitions instead"
+msgstr "het kan niet worden uitgeschakeld; koppel in plaats daarvan de partities af"
+
+#, c-format
+msgid "%s could not be powered off."
+msgstr "%s kon niet worden uitgeschakeld."
+
+#, c-format
+msgid "%s could not be locked, so %s was not powered off."
+msgstr "%s kon niet worden vergrendeld, dus %s is niet uitgeschakeld."
+
+#, c-format
+msgid "%s could not be unmounted, so %s was not powered off."
+msgstr "%s kon niet worden afgekoppeld, dus %s is niet uitgeschakeld."
+
+#, c-format
+msgid "%s is safe to unplug."
+msgstr "%s kan losgekoppeld worden."
+
 #, c-format
 msgid "%s is unlocked on top of it"
 msgstr "%s staat erop ontgrendeld"

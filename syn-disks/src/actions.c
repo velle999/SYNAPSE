@@ -10,10 +10,10 @@
  * that let a desktop user mount a disk without being root; a disk utility that
  * called mount(2) itself would have to run privileged to do the same job
  * worse, and would then be a privileged process taking a device path from a
- * GUI. "Eject" is `udisksctl power-off`, which is the safe-removal path:
- * flush, unmount every filesystem on the drive, then tell the hardware to
- * spin down. Yanking a stick that has only been unmounted is how the last
- * write gets lost.
+ * GUI. "Eject" ends in `udisksctl power-off`, which flushes the drive and
+ * tells the hardware to spin down — yanking a stick that has only been
+ * unmounted is how the last write gets lost. power-off does NOT unmount
+ * anything itself: see cmd_eject.
  *
  * ── format ─────────────────────────────────────────────────────────────────
  *
@@ -165,6 +165,161 @@ int cmd_unmount(int argc, char **argv)
 	return udisks_cmd(argc, argv, "unmount", "device (see: syn-disks parts <disk>)");
 }
 
+/* ── eject ──────────────────────────────────────────────────────────────────
+ *
+ * udisks' PowerOff does not unmount anything. It checks that nothing on the
+ * drive is in use and refuses if something is — "The drive in use: Device
+ * /dev/sdf1 is mounted" — and leaves safe removal to the client: unmount every
+ * filesystem, lock every encrypted volume, THEN power off. That is what GNOME's
+ * "Safely remove" does. This called power-off alone, so every mounted stick
+ * failed to eject, from here and from the window.
+ *
+ * The steps are worked out before any of them runs, deepest first: a
+ * filesystem inside an unlocked LUKS volume is unmounted before the volume is
+ * locked. The first step that fails stops the rest, and the drive is not
+ * powered off.
+ *
+ * Refused before anything is touched:
+ *   - the drive the running system is on;
+ *   - live swap — turning swap off is a decision, not a side effect;
+ *   - anything assembled on top that is not an encrypted volume (an LVM group,
+ *     a RAID array), which udisksctl has no verb to take down;
+ *   - a drive udisks says it cannot power off. Most internal disks cannot, and
+ *     unmounting everything on one only to fail at the last step would leave
+ *     it unmounted for nothing. */
+typedef struct {
+	const char *verb;   /* "unmount" or "lock" — udisksctl's own verbs */
+	char       *kname;
+} eject_step_t;
+
+static void eject_add(eject_step_t **v, size_t *n, const char *verb,
+                      const char *kname)
+{
+	*v = xrealloc(*v, (*n + 1) * sizeof **v);
+	(*v)[*n].verb = verb;
+	(*v)[*n].kname = xstrdup(kname);
+	(*n)++;
+}
+
+/* A dm-crypt mapping says so in its dm uuid: "CRYPT-LUKS2-<uuid>-<name>". */
+static bool is_crypt_mapping(const char *kname)
+{
+	char *u = sd_attr(kname, "dm/uuid");
+	bool yes = u && !strncmp(u, "CRYPT-", 6);
+	free(u);
+	return yes;
+}
+
+/* NULL when every step is planned, or the sentence for what stops it. */
+static char *eject_plan(const char *kname, int depth, eject_step_t **v,
+                        size_t *n, const char **fix)
+{
+	if (depth > 8)
+		return NULL;
+
+	char *why = NULL;
+	size_t nh = 0;
+	char **holders = sd_holders(kname, &nh);
+	for (size_t i = 0; i < nh && !why; i++) {
+		if (!is_crypt_mapping(holders[i])) {
+			char *dm = sd_attr(holders[i], "dm/name");
+			char *who = (dm && *dm) ? xasprintf("/dev/mapper/%s", dm)
+			                        : xasprintf("/dev/%s", holders[i]);
+			why = xasprintf(_("%s is unlocked on top of it"), who);
+			*fix = "lock";
+			free(who);
+			free(dm);
+			break;
+		}
+		why = eject_plan(holders[i], depth + 1, v, n, fix);
+	}
+	/* Locked once, after everything inside it is unmounted. A LUKS container
+	 * has one mapping; the lock is on the container, not the mapping. */
+	if (!why && nh > 0)
+		eject_add(v, n, "lock", kname);
+	sd_free_list(holders, nh);
+	if (why)
+		return why;
+
+	size_t np = 0;
+	char **parts = sd_partitions(kname, &np);
+	for (size_t i = 0; i < np && !why; i++)
+		why = eject_plan(parts[i], depth + 1, v, n, fix);
+	sd_free_list(parts, np);
+	if (why)
+		return why;
+
+	/* Every mount point at once: udisks unmounts the filesystem, not one
+	 * of its mount points, and a btrfs with subvolumes is one filesystem. */
+	if (mt_is_mounted(kname))
+		eject_add(v, n, "unmount", kname);
+	return NULL;
+}
+
+/* udisks' own answer to "can this drive be powered off", from the Drive object
+ * the block device belongs to. -1 when it cannot be read — then power-off is
+ * asked anyway and udisks has the last word. */
+static int udisks_can_power_off(const char *tool, const char *dev)
+{
+	char *argv1[] = { (char *)tool, (char *)"info", (char *)"-b", (char *)dev, NULL };
+	int st = 0;
+	char *out = run_capture(argv1, &st, true);
+	char *drive = NULL;
+	const char *d = (st == 0 && out) ? strstr(out, "/org/freedesktop/UDisks2/drives/") : NULL;
+	if (d) {
+		d += strlen("/org/freedesktop/UDisks2/drives/");
+		size_t len = strcspn(d, "'\" \t\n");
+		if (len)
+			drive = xstrndup(d, len);
+	}
+	free(out);
+	if (!drive)
+		return -1;
+
+	char *argv2[] = { (char *)tool, (char *)"info", (char *)"-d", drive, NULL };
+	out = run_capture(argv2, &st, true);
+	int can = -1;
+	const char *c = (st == 0 && out) ? strstr(out, "CanPowerOff:") : NULL;
+	if (c) {
+		c += strlen("CanPowerOff:");
+		c += strspn(c, " \t");
+		if (!strncmp(c, "true", 4))
+			can = 1;
+		else if (!strncmp(c, "false", 5))
+			can = 0;
+	}
+	free(out);
+	free(drive);
+	return can;
+}
+
+/* One result, in the same four columns a partitioning result uses, so the
+ * window reads an eject that failed half way exactly as it reads anything
+ * else that failed. */
+static void eject_report(const char *dev, const char *status,
+                         const char *detail, const char *fix)
+{
+	if (g_out == OUT_REC) {
+		rec_row(4, "device", "status", "detail", "fix");
+		rec_row(4, dev, status, detail, fix);
+	} else if (!strcmp(status, "ok")) {
+		printf("%s\n", detail);
+	} else {
+		fprintf(stderr, "%s%s%s\n", C_BAD(), detail, C_RESET());
+	}
+}
+
+static void eject_refuse(const char *dev, const char *why, const char *fix,
+                         const char *fix_dev)
+{
+	if (g_out == OUT_REC) {
+		eject_report(dev, "failed", why, fix);
+		return;
+	}
+	fprintf(stderr, _("%ssyn-disks: refusing — %s.%s\n"), C_BAD(), why, C_RESET());
+	guard_print_fix(fix_dev, fix);
+}
+
 int cmd_eject(int argc, char **argv)
 {
 	if (argc < 1)
@@ -186,8 +341,108 @@ int cmd_eject(int argc, char **argv)
 			k = parent;
 		}
 	}
+	char *dev = xasprintf("/dev/%s", k);
 
-	int rc = udisks_op(k, "power-off", "-b");
+	const char *tool = udisks_tool();
+	if (!have_cmd(tool))
+		die(_("%s is not installed — install udisks2 to mount from here"), tool);
+
+	char *sys = guard_shares_root_disk(k);
+	if (sys) {
+		eject_refuse(dev, _("the running system is on it"), "none", dev);
+		free(sys);
+		free(dev);
+		free(k);
+		return 1;
+	}
+	char *swap = guard_swap_under(k);
+	if (swap) {
+		char *why = xasprintf(_("%s is in use as swap"), swap);
+		eject_refuse(dev, why, "swapoff", swap);
+		free(why);
+		free(swap);
+		free(dev);
+		free(k);
+		return 1;
+	}
+
+	eject_step_t *steps = NULL;
+	size_t nsteps = 0;
+	const char *fix = "none";
+	char *why = eject_plan(k, 0, &steps, &nsteps, &fix);
+	if (!why && udisks_can_power_off(tool, dev) == 0) {
+		why = xstrdup(_("it cannot be powered off; unmount its partitions instead"));
+		fix = "none";
+	}
+	if (why) {
+		eject_refuse(dev, why, fix, dev);
+		free(why);
+		for (size_t i = 0; i < nsteps; i++)
+			free(steps[i].kname);
+		free(steps);
+		free(dev);
+		free(k);
+		return 1;
+	}
+
+	int rc = 0;
+	char *said = xstrdup("");
+	for (size_t i = 0; i <= nsteps && rc == 0; i++) {
+		bool last = i == nsteps;
+		char *target = last ? xstrdup(dev) : xasprintf("/dev/%s", steps[i].kname);
+		const char *verb = last ? "power-off" : steps[i].verb;
+		char *av[] = { (char *)tool, (char *)verb, (char *)"-b", target, NULL };
+		int st = 0;
+		char *out = run_capture(av, &st, false);
+		strip_trailing_newline(out);
+
+		if (st == 0) {
+			if (*out) {
+				char *grown = *said ? xasprintf("%s\n%s", said, out) : xstrdup(out);
+				free(said);
+				said = grown;
+				if (g_out != OUT_REC)
+					printf("%s\n", out);
+			}
+		} else {
+			/* A sentence per step, never one with the verb pasted in. */
+			char *head = last
+				? xasprintf(_("%s could not be powered off."), dev)
+				: !strcmp(verb, "lock")
+				? xasprintf(_("%s could not be locked, so %s was not powered off."),
+				            target, dev)
+				: xasprintf(_("%s could not be unmounted, so %s was not powered off."),
+				            target, dev);
+			char *ordered = reason_first(out);
+			char *detail = *ordered ? xasprintf("%s\n%s", head, ordered)
+			                        : xstrdup(head);
+			eject_report(dev, "failed", detail, "none");
+			free(detail);
+			free(ordered);
+			free(head);
+			rc = 1;
+		}
+		free(out);
+		free(target);
+	}
+
+	if (rc == 0) {
+		char *done = xasprintf(_("%s is safe to unplug."), dev);
+		if (g_out == OUT_REC) {
+			char *detail = *said ? xasprintf("%s\n%s", done, said) : xstrdup(done);
+			eject_report(dev, "ok", detail, "none");
+			free(detail);
+		} else {
+			printf("%s\n", done);
+		}
+		free(done);
+	}
+
+	free(said);
+	for (size_t i = 0; i < nsteps; i++)
+		free(steps[i].kname);
+	free(steps);
+	free(dev);
 	free(k);
 	return rc;
 }
