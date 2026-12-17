@@ -50,11 +50,16 @@ static void usage(FILE *f)
 "                          GROWS it into the free space that follows. It will\n"
 "                          not shrink one: the filesystem inside would still\n"
 "                          believe it owns the blocks past the new end\n"
-"  copypart <source> <destination> --yes\n"
+"  copypart <source> <destination> [--rescue] --yes\n"
 "                          copies one partition over another, byte for byte.\n"
 "                          Both must already exist; the destination must be\n"
 "                          at least as large, and everything on it is lost.\n"
-"                          The copy carries the source's filesystem UUID\n"
+"                          The copy carries the source's filesystem UUID.\n"
+"                          A copy that fails part way wipes the destination,\n"
+"                          so the unfinished copy cannot be mounted as a good\n"
+"                          one. --rescue is for a failing source: GNU ddrescue\n"
+"                          copies around what cannot be read, fills it with\n"
+"                          zeros and reports how much that was\n"
 "  mktable <disk> --type=gpt|dos --yes\n"
 "                          DESTROYS every partition on the drive at once\n"
 "\n"
@@ -97,7 +102,7 @@ static void usage(FILE *f)
 "a path. Decode for display only — the encoded form is what to hand back.\n"
 "\n"
 "Exit status: 0 success, 1 failure or refusal, 2 needed --yes, 3 unavailable,\n"
-"100 \"nothing to list\".\n", f);
+"4 copied with parts missing (copypart --rescue), 100 \"nothing to list\".\n", f);
 }
 
 /* The GUI is quickshell rendering data/syn-disks.qml in a separate process,

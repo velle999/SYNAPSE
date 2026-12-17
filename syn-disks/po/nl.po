@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "Bestandssysteem"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "Voor een station dat het begeeft. Kopieert om de delen heen die niet te lezen zijn, vult die met nullen en zegt hoeveel er verloren is. Het kan uren duren en heeft ddrescue nodig."
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "Iets formatteren op de schijf waarop dit draaiende systeem staat wordt geweigerd, en er is geen manier omheen."
@@ -156,6 +162,9 @@ msgstr "Vergroten"
 
 msgid "Health"
 msgstr "Gezondheid"
+
+msgid "How to copy"
+msgstr "Hoe kopiëren"
 
 msgid "Into the %1 of free space selected below."
 msgstr "In de %1 vrije ruimte die hieronder is gekozen."
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "Niets op dit station kan hem aan. Een bestemming moet een partitie zijn die al bestaat en minstens even groot is — maak er eerst een met Nieuw…."
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "Een deel van de bron is niet te lezen. Kopieer opnieuw met de reddingsmodus om alles te kopiëren wat nog wel te lezen is."
+
 msgid "Partition table on %1"
 msgstr "Partitietabel op %1"
 
@@ -225,6 +239,9 @@ msgstr "Leest de opslagboom uit de kernel. Aankoppelen en veilig verwijderen gaa
 msgid "Refresh"
 msgstr "Vernieuwen"
 
+msgid "Rescue mode"
+msgstr "Reddingsmodus"
+
 msgid "Resize…"
 msgstr "Formaat wijzigen…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "Grootte"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "Stopt bij het eerste deel dat niet te lezen is en wist daarna het doel, zodat de onvoltooide kopie niet per ongeluk gebruikt kan worden."
+
+msgid "Straight copy"
+msgstr "Gewone kopie"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "Steunen: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "%1 naar %2 kopiëren — dit kan even duren…"
 msgid "could not %1"
 msgstr "kon niet %1"
 
+msgid "could not copy %1 onto %2"
+msgstr "kon %1 niet naar %2 kopiëren"
+
 msgid "could not work out what that would do"
 msgstr "kon niet uitzoeken wat dat zou doen"
 
@@ -336,6 +364,9 @@ msgstr "%1 uitschakelen…"
 
 msgid "reading…"
 msgstr "lezen…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "%1 naar %2 redden — bij een station dat het begeeft kan dit uren duren…"
 
 msgid "select a partition"
 msgstr "kies een partitie"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: kon %s niet formatteren — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "Er is niets gekopieerd: de autorisatie is geweigerd of weggeklikt, en %s is zoals het was."
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s bevat nu een kopie van %s."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "De redding is gestopt voordat ze klaar was, na %s van %s uit %s te hebben gelezen. %s bevat wat er gelezen is en overal elders nullen. Controleer het bestandssysteem erop voordat je het vertrouwt, en kopieer eraf wat je nodig hebt."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "De redding is gestopt voordat ze klaar was. %s bevat wat er uit %s gelezen is en overal elders nullen. Controleer het bestandssysteem erop voordat je het vertrouwt, en kopieer eraf wat je nodig hebt."
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "De reddingskopie is klaar, maar het verslag van wat er gelezen is ontbreekt, dus er is niet te zeggen hoeveel van %s compleet is. Controleer het bestandssysteem erop voordat je het vertrouwt."
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s bevat nu een volledige kopie van %s: elke byte kon gelezen worden."
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%s bevat nu een kopie van %s waarin %s van de %s ontbreekt: die delen konden niet gelezen worden en zijn nullen op de kopie. Controleer het bestandssysteem erop voordat je het vertrouwt, en kopieer eraf wat je nodig hebt."
+
+msgid "The rescue copy did not finish."
+msgstr "De reddingskopie is niet afgemaakt."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "De kopie is gestopt na %s van %s, omdat %s niet gelezen kon worden."
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "De kopie kon niet beginnen, omdat %s niet gelezen kon worden."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "De kopie is gestopt na %s van %s, omdat er niet naar %s geschreven kon worden."
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "De kopie kon niet beginnen, omdat er niet naar %s geschreven kon worden."
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "De kopie is gestopt na %s van %s."
+
+msgid "The copy did not finish."
+msgstr "De kopie is niet afgemaakt."
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s is gewist, zodat de onvoltooide kopie niet meer als bestandssysteem wordt herkend."
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s kon niet gewist worden en bevat nog de onvoltooide kopie, die misschien aankoppelt en niet te vertrouwen is. Formatteer het voordat je het gebruikt."
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s bevat misschien een deel van de kopie, dat niet te vertrouwen is. Formatteer het voordat je het gebruikt."
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  Om alles te kopiëren wat nog te lezen is: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s is geen blokapparaat"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "%s · %s is %s en de kopie is %s, dus het bestandssysteem erin eindigt nog steeds waar dat van %s eindigt — vergroot het met het hulpprogramma dat erbij hoort"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "vernietigt alles op %s en vervangt het door zoveel van het %s van %s als te lezen is"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "vernietigt alles op %s en vervangt het door het %s van %s"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: het verslag van een eerdere redding zit in de weg en kan niet worden verwijderd: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

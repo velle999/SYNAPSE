@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "파일 시스템"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "고장 나는 드라이브용입니다. 읽을 수 없는 부분을 피해 복사하고, 그 부분을 0으로 채우고, 얼마나 잃었는지 알려 줍니다. 몇 시간이 걸릴 수 있고 ddrescue가 필요합니다."
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "이 실행 중인 시스템이 있는 디스크에서 무엇이든 포맷하는 것은 거부되며, 우회할 방법은 없습니다."
@@ -156,6 +162,9 @@ msgstr "늘리기"
 
 msgid "Health"
 msgstr "상태"
+
+msgid "How to copy"
+msgstr "복사 방법"
 
 msgid "Into the %1 of free space selected below."
 msgstr "아래에서 선택한 %1의 빈 공간에."
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "이 드라이브에는 그것을 받을 수 있는 것이 없습니다. 대상은 이미 존재하고 적어도 같은 크기인 파티션이어야 합니다 — 먼저 ‘새로…’로 하나 만드세요."
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "원본의 일부를 읽을 수 없습니다. 구조 모드로 다시 복사하면 아직 읽을 수 있는 것을 모두 복사합니다."
+
 msgid "Partition table on %1"
 msgstr "%1의 파티션 테이블"
 
@@ -225,6 +239,9 @@ msgstr "저장소 트리를 커널에서 읽습니다. 마운트와 안전 제�
 msgid "Refresh"
 msgstr "새로 고침"
 
+msgid "Rescue mode"
+msgstr "구조 모드"
+
 msgid "Resize…"
 msgstr "크기 변경…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "크기"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "처음으로 읽을 수 없는 부분에서 멈추고, 그다음 대상을 지워서 끝나지 않은 사본을 실수로 쓰지 못하게 합니다."
+
+msgid "Straight copy"
+msgstr "그대로 복사"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "후원: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "%1을(를) %2(으)로 복사 중 — 시간이 걸릴 수 있습니다�
 msgid "could not %1"
 msgstr "%1 할 수 없었습니다"
 
+msgid "could not copy %1 onto %2"
+msgstr "%1을(를) %2(으)로 복사할 수 없었습니다"
+
 msgid "could not work out what that would do"
 msgstr "그것이 무엇을 할지 알아낼 수 없었습니다"
 
@@ -336,6 +364,9 @@ msgstr "%1 전원 내리는 중…"
 
 msgid "reading…"
 msgstr "읽는 중…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "%1을(를) %2(으)로 구조 중 — 고장 나는 드라이브에서는 몇 시간이 걸릴 수 있습니다…"
 
 msgid "select a partition"
 msgstr "파티션을 고르세요"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: %s을(를) 포맷할 수 없었습니다 — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "아무것도 복사되지 않았습니다. 인증이 거부되었거나 취소되어 %s은(는) 그대로입니다."
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s에 이제 %s의 사본이 있습니다."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "구조가 끝나기 전에 멈췄습니다. %3$s에서 %2$s 중 %1$s을(를) 읽은 뒤입니다. %4$s에는 읽은 것이 들어 있고 나머지는 모두 0입니다. 믿기 전에 그 파일 시스템을 확인하고, 필요한 것은 복사해 두세요."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "구조가 끝나기 전에 멈췄습니다. %s에는 %s에서 읽은 것이 들어 있고 나머지는 모두 0입니다. 믿기 전에 그 파일 시스템을 확인하고, 필요한 것은 복사해 두세요."
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "구조 사본은 끝났지만 무엇을 읽었는지에 대한 기록이 없어서, %s 중 얼마나 완전한지 알 수 없습니다. 믿기 전에 그 파일 시스템을 확인하세요."
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s에 이제 %s의 완전한 사본이 있습니다. 모든 바이트를 읽었습니다."
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%1$s에 이제 %2$s의 사본이 있지만 %4$s 중 %3$s이(가) 빠져 있습니다. 그 부분은 읽을 수 없었고 사본에서는 0입니다. 믿기 전에 그 파일 시스템을 확인하고, 필요한 것은 복사해 두세요."
+
+msgid "The rescue copy did not finish."
+msgstr "구조 사본이 끝나지 않았습니다."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "%3$s을(를) 읽을 수 없어서 복사가 %2$s 중 %1$s에서 멈췄습니다."
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "%s을(를) 읽을 수 없어서 복사를 시작할 수 없었습니다."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "%3$s에 쓸 수 없어서 복사가 %2$s 중 %1$s에서 멈췄습니다."
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "%s에 쓸 수 없어서 복사를 시작할 수 없었습니다."
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "복사가 %2$s 중 %1$s에서 멈췄습니다."
+
+msgid "The copy did not finish."
+msgstr "복사가 끝나지 않았습니다."
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s을(를) 지웠으므로 끝나지 않은 사본은 더 이상 파일 시스템으로 인식되지 않습니다."
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s을(를) 지울 수 없었고 끝나지 않은 사본이 아직 남아 있습니다. 마운트될 수 있으며 믿을 수 없습니다. 쓰기 전에 포맷하세요."
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s에 사본의 일부가 남아 있을 수 있으며 믿을 수 없습니다. 쓰기 전에 포맷하세요."
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  아직 읽을 수 있는 것을 모두 복사하려면: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s은(는) 블록 장치가 아닙니다"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "%s · %s은(는) %s이고 사본은 %s이므로, 안의 파일 시스템은 여전히 %s의 끝에서 끝납니다 — 그에 맞는 도구로 늘리세요"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "%1$s의 모든 것을 파괴하고 %3$s의 %2$s 중 읽을 수 있는 만큼으로 바꿉니다"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "%s의 모든 것을 파괴하고 %s의 %s(으)로 바꿉니다"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: 이전 구조의 기록이 방해가 되어 지울 수 없습니다: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

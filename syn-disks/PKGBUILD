@@ -86,7 +86,33 @@ pkgver=0.1.0
 # and syn-edit. It is a manual page in one fputs, every line a flag spelling
 # with a column of text aligned to it. Whether that whole set moves is one
 # decision, taken once, for all of them — not one component going first.
-pkgrel=25
+#
+# ── 0.1.0-26: a copy that fails says so, and the half-copy is wiped ─────────
+#
+# A copy from a USB stick that was dying stopped 546 MB into 233 GB with a read
+# error. dd had by then written the source's boot sector, FATs and root
+# directory over a destination it never reached the body of, so the result
+# mounted, listed the right folders, and held old bytes everywhere else. The
+# window said "could not copypart /dev/sdd1 — 546045952 bytes (546 MB, 521 MiB)
+# copied, …": the SOURCE, a byte count that reads like progress, and that same
+# line twice. The half-copy was mounted and kept as the backup for a month.
+#
+# - A failed copy now WIPES the destination's signatures (wipefs -a) inside the
+#   same pkexec as the copy — a constant sh -c script taking every value as a
+#   positional argument — and says how far it got, which end failed, and what
+#   is on the destination now. A source that could not be read gets fix=rescue.
+# - `copypart --rescue` copies with GNU ddrescue instead, fills everything it
+#   could not read with zeros (ddrescue leaves the destination's old bytes
+#   there, and in a filesystem's tables those read back as garbage entries),
+#   and reports how much is missing: record status `partial`, exit 4. A rescue
+#   that stops early keeps what it read. The window has a Rescue mode button.
+# - reason_first() leads with the last `tool: message` line, not the last
+#   line, and MOVES it instead of copying it — every failure this program
+#   reported used to repeat its own last line.
+# - tests/i18n_test.sh: the German human-path check grepped for a msgid that is
+#   always written across two lines, so it had skipped since it was written.
+#   It runs now.
+pkgrel=26
 pkgdesc="SynapseOS disk utility: drives, partitions, health, mounting and formatting"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
@@ -138,6 +164,7 @@ optdepends=('quickshell: the graphical window (syn-disks gui)'
             'udisks2: mount, unmount and safely remove drives without root'
             'smartmontools: drive health (syn-disks smart)'
             'polkit: authorisation for formatting'
+            'ddrescue: copypart --rescue, for copying a failing drive'
             'ntfs-3g: mount NTFS volumes on a kernel without the ntfs3 driver')
 
 # ── Where the source comes from, here and everywhere else ──────────────────

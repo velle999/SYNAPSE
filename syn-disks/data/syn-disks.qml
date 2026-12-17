@@ -560,6 +560,11 @@ FloatingWindow {
     // than a second copy of it kept in step by hand.
     property string opVerb: ""
     property string opTarget: ""
+    // What to say when it fails, for an operation whose argv names the wrong
+    // thing: copypart's first argument is the SOURCE, so "could not copypart
+    // /dev/sdd1" named the drive that was fine to read from and not the one
+    // left holding half a copy.
+    property string opFailed: ""
 
     Process {
         id: actProc
@@ -593,6 +598,16 @@ FloatingWindow {
             root.status = root.opDone !== "" ? root.opDone : "done"
             return
         }
+        // Finished, with something missing — a rescue that could not read all
+        // of its source. That IS the result, not a failure of it: the binary's
+        // sentence says how much is missing and what to do, and it is the only
+        // thing that can.
+        if (r && r.status === "partial") {
+            const said = root.oneLine(r.detail)
+            const hint = (r.fix && r.fix !== "none") ? root.hintFor(r.fix, r.device) : ""
+            root.status = hint !== "" ? said + "\n" + hint : said
+            return
+        }
         // Failed. Keep the WHOLE detail: mkfs puts its reason on the last line
         // as often as the first, and picking one line is how "it is mounted"
         // arrived with its way out already thrown away. Newlines collapse so a
@@ -612,8 +627,9 @@ FloatingWindow {
         // ⚠ ONE msgid WITH THE VERB IN IT. `opVerb` is a phrase set beside
         // each runOp() call ("formatting", "unmounting"), and a language that
         // inflects the verb cannot build this from "could not " + a noun.
-        const what = I18n.tr("could not %1").arg(root.opVerb)
-                   + (root.opTarget !== "" ? " " + root.opTarget : "")
+        const what = root.opFailed !== "" ? root.opFailed
+                   : I18n.tr("could not %1").arg(root.opVerb)
+                     + (root.opTarget !== "" ? " " + root.opTarget : "")
         let said = why !== "" ? what + " — " + why
                  : (code !== 0 ? I18n.tr("%1 (exit %2)").arg(what).arg(code)
                                : I18n.tr("%1 — the tool reported nothing").arg(what))
@@ -632,13 +648,14 @@ FloatingWindow {
         return (s || "").replace(/\s*\n+\s*/g, " · ").trim()
     }
 
-    function runOp(args, note, done) {
+    function runOp(args, note, done, failed) {
         if (root.busy) return
         root.busy = true
         root.status = note
         root.opOut = ""
         root.opErr = ""
         root.opDone = done || ""
+        root.opFailed = failed || ""
         root.opVerb = args[0] || I18n.tr("do that")
         root.opTarget = (args.length > 1 && args[1].indexOf("-") !== 0) ? args[1] : ""
         actProc.command = [root.bin, "--rec"].concat(args)
@@ -716,6 +733,10 @@ FloatingWindow {
     property string opLabel: ""
     property string opSize: ""       // add/resize; "" on add means the whole gap
     property string copyDst: ""      // copy: the destination partition
+    // copy: ddrescue instead of dd. Off unless asked for — a straight copy is
+    // what a healthy drive wants, and it is the one that says when the source
+    // is NOT healthy, which is when this gets offered.
+    property bool copyRescue: false
     // mktable. GPT unless somebody says otherwise: a DOS table is for a BIOS
     // machine or a device with firmware that has never heard of anything else,
     // and it cannot hold a partition past 2TB.
@@ -758,6 +779,7 @@ FloatingWindow {
         case "delete": return ["rmpart", root.dlgDev]
         case "resize": return ["resize", root.dlgDev, "--size=" + root.opSize]
         case "copy":   return ["copypart", root.dlgDev, root.copyDst]
+                              .concat(root.copyRescue ? ["--rescue"] : [])
         case "table":  return ["mktable", root.dlgDev, "--type=" + root.opPtType]
         }
         return []
@@ -916,6 +938,10 @@ FloatingWindow {
                                      + "is a worn or over-reported flash chip, and "
                                      + "nothing in software undoes it.")
         case "mktable": return I18n.tr("There is no partition table to put a partition in.")
+        // The source could not be read and the copy stopped there. Rescue mode
+        // is the way through: it copies around what cannot be read.
+        case "rescue":  return I18n.tr("Part of the source cannot be read. Copy again "
+                                     + "with Rescue mode to copy everything that still can be.")
         case "reread":  return I18n.tr("The drive has changed since this was read — refresh it.")
         case "none":    return I18n.tr("There is nothing that overrides this.")
         default:        return ""
@@ -947,6 +973,7 @@ FloatingWindow {
         root.plan = ({})
         root.opLabel = ""
         root.copyDst = ""
+        root.copyRescue = false
         // Each dialogue opens on the answer that is almost always right, and
         // the field is the way to disagree with it. An empty size on `add`
         // means the whole gap, which is what the binary does with no --size.
@@ -1013,10 +1040,15 @@ FloatingWindow {
             // a copy of a large partition takes minutes. The status line says
             // what is happening and the window is busy until it is not.
             root.runOp(args.concat(["--yes"]),
-                       I18n.tr("copying %1 onto %2 — this can take a while…")
+                       root.copyRescue
+                       ? I18n.tr("rescuing %1 onto %2 — on a failing drive this can "
+                                 + "take hours…").arg(dev).arg(root.copyDst)
+                       : I18n.tr("copying %1 onto %2 — this can take a while…")
                            .arg(dev).arg(root.copyDst),
                        I18n.tr("%1 now holds a copy of %2")
-                           .arg(root.copyDst).arg(dev))
+                           .arg(root.copyDst).arg(dev),
+                       I18n.tr("could not copy %1 onto %2")
+                           .arg(dev).arg(root.copyDst))
             break
         case "table":
             root.runOp(args.concat(["--yes"]),
@@ -2108,6 +2140,67 @@ FloatingWindow {
                     text: I18n.tr("Nothing on this drive can take it. A destination has to be a "
                         + "partition that already exists and is at least as large — make one "
                         + "with New… first.")
+                    color: root.cDim
+                    font { family: root.uiFont; pixelSize: root.ui(10) }
+                }
+
+                // ── How: copypart ───────────────────────────────────────────
+                // Two named buttons rather than a checkbox: each says what it
+                // is, and the sentence under them says what it does.
+                Text {
+                    visible: root.dlg === "copy" && root.copyDst !== ""
+                    text: I18n.tr("How to copy")
+                    color: root.cDim
+                    font { family: root.uiFont; pixelSize: root.ui(10); bold: true }
+                }
+                Flow {
+                    width: dlgCol.width
+                    spacing: 6
+                    visible: root.dlg === "copy" && root.copyDst !== ""
+                    Repeater {
+                        model: [
+                            { rescue: false, name: I18n.tr("Straight copy") },
+                            { rescue: true,  name: I18n.tr("Rescue mode") }
+                        ]
+                        delegate: Rectangle {
+                            id: howChip
+                            required property var modelData
+                            width: howText.implicitWidth + 18
+                            height: 24
+                            radius: 4
+                            readonly property bool chosen: howChip.modelData.rescue === root.copyRescue
+                            color: howChip.chosen ? root.wash(0.30)
+                                 : howMa.containsMouse ? root.wash(0.14) : root.wash(0.06)
+                            border { width: 1; color: howChip.chosen ? root.cAccent : "transparent" }
+
+                            Text {
+                                id: howText
+                                anchors.centerIn: parent
+                                text: howChip.modelData.name
+                                color: root.cText
+                                font { family: root.uiFont; pixelSize: root.ui(11) }
+                            }
+                            MouseArea {
+                                id: howMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: { root.copyRescue = howChip.modelData.rescue; root.planNow() }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    width: dlgCol.width
+                    wrapMode: Text.WordWrap
+                    visible: root.dlg === "copy" && root.copyDst !== ""
+                    text: root.copyRescue
+                        ? I18n.tr("For a failing drive. Copies around the parts that cannot be "
+                                + "read, fills them with zeros, and says how much was lost. "
+                                + "It can take hours, and needs ddrescue.")
+                        : I18n.tr("Stops at the first part that cannot be read, and then wipes "
+                                + "the destination so the unfinished copy cannot be used by "
+                                + "mistake.")
                     color: root.cDim
                     font { family: root.uiFont; pixelSize: root.ui(10) }
                 }

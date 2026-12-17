@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr ""
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr ""
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr ""
@@ -155,6 +161,9 @@ msgid "Grow it"
 msgstr ""
 
 msgid "Health"
+msgstr ""
+
+msgid "How to copy"
 msgstr ""
 
 msgid "Into the %1 of free space selected below."
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr ""
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr ""
+
 msgid "Partition table on %1"
 msgstr ""
 
@@ -225,6 +239,9 @@ msgstr ""
 msgid "Refresh"
 msgstr ""
 
+msgid "Rescue mode"
+msgstr ""
+
 msgid "Resize…"
 msgstr ""
 
@@ -232,6 +249,14 @@ msgid "SYNAPSE Disks"
 msgstr ""
 
 msgid "Size"
+msgstr ""
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr ""
+
+msgid "Straight copy"
 msgstr ""
 
 msgid "Support: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr ""
 msgid "could not %1"
 msgstr ""
 
+msgid "could not copy %1 onto %2"
+msgstr ""
+
 msgid "could not work out what that would do"
 msgstr ""
 
@@ -335,6 +363,9 @@ msgid "powering down %1…"
 msgstr ""
 
 msgid "reading…"
+msgstr ""
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
 msgstr ""
 
 msgid "select a partition"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr ""
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr ""
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr ""
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr ""
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr ""
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr ""
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr ""
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr ""
+
+msgid "The rescue copy did not finish."
+msgstr ""
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr ""
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr ""
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr ""
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr ""
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr ""
+
+msgid "The copy did not finish."
+msgstr ""
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr ""
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr ""
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr ""
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr ""
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr ""
 
@@ -641,7 +764,19 @@ msgid ""
 msgstr ""
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr ""
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
+msgstr ""
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
 msgstr ""
 
 #, c-format

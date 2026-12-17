@@ -98,10 +98,30 @@ static const char *sfdisk_tool(void)
  * place for the description and the action to drift apart.
  *
  * Returns the exit status this command should give: 0 done, 1 refused by the
- * tool, 2 described but --yes was missing, 3 the tool is not installed. */
+ * tool, 2 described but --yes was missing, 3 the tool is not installed. A
+ * judged command may add its own (copypart --rescue exits 4 when something
+ * could not be read). */
+static int plan_do(char *const argv[], const char *script, const char *dev,
+                   const char *what, const char *tool, const char *warn,
+                   bool yes, bool dry, plan_judge_fn judge, void *ctx);
+
 int pt_plan_do(char *const argv[], const char *script, const char *dev,
                const char *what, const char *tool, const char *warn,
                bool yes, bool dry)
+{
+	return plan_do(argv, script, dev, what, tool, warn, yes, dry, NULL, NULL);
+}
+
+int pt_plan_do_judged(char *const argv[], const char *script, const char *dev,
+                      const char *what, const char *tool, const char *warn,
+                      bool yes, bool dry, plan_judge_fn judge, void *ctx)
+{
+	return plan_do(argv, script, dev, what, tool, warn, yes, dry, judge, ctx);
+}
+
+static int plan_do(char *const argv[], const char *script, const char *dev,
+                   const char *what, const char *tool, const char *warn,
+                   bool yes, bool dry, plan_judge_fn judge, void *ctx)
 {
 	char *line = cmd_display(argv);
 
@@ -153,6 +173,62 @@ int pt_plan_do(char *const argv[], const char *script, const char *dev,
 	const char *fix = "none";
 	char *late = NULL;
 	char *detail = NULL;
+
+	if (judge) {
+		struct plan_verdict v = {
+			.status = st == 0 ? "ok" : "failed",
+			.sentence = NULL, .hint = NULL, .fix = "none",
+			.exit_code = st == 0 ? 0 : 1,
+		};
+		judge(out, st, ctx, &v);
+		fix = v.fix;
+		/* The write-protect question still gets asked: a destination that
+		 * latched read-only half way through a copy is the same stick that
+		 * latched half way through a format, and its fix code says more than
+		 * any sentence about the copy can. */
+		if (!strcmp(v.status, "failed")) {
+			char *k = sd_kernel_name(dev);
+			if (k) {
+				const char *late_fix = fix;
+				late = guard_write_protected_now(k, &late_fix);
+				if (late)
+					fix = late_fix;
+				free(k);
+			}
+		}
+		char *ordered = reason_first(out);
+		char *said = late ? xasprintf("%s · %s", late, v.sentence ? v.sentence : "")
+		                  : xstrdup(v.sentence ? v.sentence : "");
+		detail = *ordered ? xasprintf("%s\n%s", said, ordered) : xstrdup(said);
+		free(ordered);
+
+		if (g_out == OUT_REC) {
+			rec_row(4, "device", "status", "detail", "fix");
+			rec_row(4, dev, v.status, detail, fix);
+		} else if (!strcmp(v.status, "ok")) {
+			printf("%s\n", said);
+		} else if (!strcmp(v.status, "partial")) {
+			printf("%s%s%s\n", C_WARN(), said, C_RESET());
+			if (v.hint)
+				printf("%s\n", v.hint);
+		} else {
+			fprintf(stderr, "%s%s%s\n", C_BAD(), said, C_RESET());
+			if (late)
+				guard_print_fix(dev, fix);
+			if (*out)
+				fprintf(stderr, "%s\n", out);
+			if (v.hint)
+				fprintf(stderr, "%s\n", v.hint);
+		}
+		free(said);
+		free(v.sentence);
+		free(v.hint);
+		free(late);
+		free(detail);
+		free(out);
+		return v.exit_code;
+	}
+
 	if (st != 0) {
 		char *k = sd_kernel_name(dev);
 		if (k) {

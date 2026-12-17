@@ -142,6 +142,12 @@ msgid "Filesystem"
 msgstr "Файловая система"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "Для умирающего накопителя. Копирует в обход нечитаемых мест, заполняет их нулями и сообщает, сколько потеряно. Это может занять часы и требует ddrescue."
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "Форматирование чего угодно на диске с этой работающей системой отклоняется, и обойти это нельзя."
@@ -157,6 +163,9 @@ msgstr "Увеличить её"
 
 msgid "Health"
 msgstr "Состояние"
+
+msgid "How to copy"
+msgstr "Как копировать"
 
 msgid "Into the %1 of free space selected below."
 msgstr "В выбранные ниже %1 свободного места."
@@ -211,6 +220,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "Ничто на этом диске её не примет. Назначение должно быть уже существующим разделом не меньшего размера — сначала создай его через «Создать…»."
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "Часть источника не читается. Скопируй снова в режиме спасения, чтобы скопировать всё, что ещё читается."
+
 msgid "Partition table on %1"
 msgstr "Таблица разделов на %1"
 
@@ -226,6 +240,9 @@ msgstr "Читает дерево накопителей из ядра. Монт
 msgid "Refresh"
 msgstr "Обновить"
 
+msgid "Rescue mode"
+msgstr "Режим спасения"
+
 msgid "Resize…"
 msgstr "Изменить размер…"
 
@@ -234,6 +251,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "Размер"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "Останавливается на первом нечитаемом месте, а затем стирает приёмник, чтобы незаконченной копией нельзя было воспользоваться по ошибке."
+
+msgid "Straight copy"
+msgstr "Обычная копия"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "Поддержать: buymeacoffee.com/velle999"
@@ -299,6 +324,9 @@ msgstr "копирую %1 на %2 — это может занять время�
 msgid "could not %1"
 msgstr "не удалось %1"
 
+msgid "could not copy %1 onto %2"
+msgstr "не удалось скопировать %1 на %2"
+
 msgid "could not work out what that would do"
 msgstr "не удалось выяснить, что это сделает"
 
@@ -337,6 +365,9 @@ msgstr "выключаю %1…"
 
 msgid "reading…"
 msgstr "читаю…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "спасаю %1 на %2 — на умирающем накопителе это может занять часы…"
 
 msgid "select a partition"
 msgstr "выбери раздел"
@@ -572,6 +603,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: не удалось отформатировать %s — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "Ничего не скопировано: в авторизации отказано или она отменена, и %s в прежнем состоянии."
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s теперь содержит копию %s."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "Спасение остановилось, не закончив, после чтения %s из %s с %s. %s содержит прочитанное, а всё остальное — нули. Проверь файловую систему на нём, прежде чем доверять ей, и скопируй то, что нужно."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "Спасение остановилось, не закончив. %s содержит прочитанное с %s, а всё остальное — нули. Проверь файловую систему на нём, прежде чем доверять ей, и скопируй то, что нужно."
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "Спасающая копия закончена, но её запись о прочитанном пропала, так что неизвестно, какая часть %s полная. Проверь файловую систему на нём, прежде чем доверять ей."
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s теперь содержит полную копию %s: прочитан каждый байт."
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%s теперь содержит копию %s, в которой не хватает %s из %s: эти части не читались и на копии — нули. Проверь файловую систему на нём, прежде чем доверять ей, и скопируй то, что нужно."
+
+msgid "The rescue copy did not finish."
+msgstr "Спасающая копия не закончена."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "Копирование остановилось после %s из %s, потому что %s не читается."
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "Копирование не смогло начаться, потому что %s не читается."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "Копирование остановилось после %s из %s, потому что на %s не удалось записать."
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "Копирование не смогло начаться, потому что на %s не удалось записать."
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "Копирование остановилось после %s из %s."
+
+msgid "The copy did not finish."
+msgstr "Копирование не закончено."
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s стёрт, так что незаконченная копия больше не распознаётся как файловая система."
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s не удалось стереть, и он всё ещё содержит незаконченную копию, которая может смонтироваться и которой нельзя доверять. Отформатируй его перед использованием."
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s может содержать часть копии, которой нельзя доверять. Отформатируй его перед использованием."
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  Чтобы скопировать всё, что ещё читается: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s не блочное устройство"
 
@@ -642,8 +765,20 @@ msgid ""
 msgstr "%s · %s это %s, а копия %s, поэтому файловая система внутри по-прежнему кончится там, где кончается у %s — увеличь её тем инструментом, которому она принадлежит"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "уничтожает всё на %s и заменяет это тем, что удастся прочитать из %s с %s"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "уничтожает всё на %s и заменяет это на %s с %s"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: запись прежнего спасения мешает, и её не удаётся удалить: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

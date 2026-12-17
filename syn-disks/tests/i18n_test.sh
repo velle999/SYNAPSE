@@ -184,8 +184,14 @@ if [ -x "$BIN" ] && command -v localedef >/dev/null 2>&1; then
         # full while the C half is empty, so a bare count is over the threshold
         # either way and this check would claim the CLI was translated when not
         # one of its strings was.
+        #
+        # The QUOTED TEXT, not `msgid "…`: that msgid holds a newline, so it is
+        # written `msgid ""` with the text on the line after, wrapped or not.
+        # Anchored on `msgid ` this never matched, and the check below skipped
+        # from the day it was written. Only translated entries reach the grep,
+        # and their msgstr is German, so the English text can only be a msgid.
         if msgattrib --translated --no-obsolete --no-fuzzy "$root/po/de.po" 2>/dev/null |
-           grep -qF 'msgid "syn-disks: unknown command'; then
+           grep -qF '"syn-disks: unknown command'; then
             h1=$(SYN_DISKS_LOCALEDIR=$mo LC_ALL=C.UTF-8 $BIN about 2>/dev/null | md5sum)
             h2=$(SYN_DISKS_LOCALEDIR=$mo LOCPATH=$loc LC_ALL=de_DE.UTF-8 \
                  $BIN about 2>/dev/null | md5sum)

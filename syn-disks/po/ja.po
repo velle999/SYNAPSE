@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "ファイルシステム"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "故障しかけたドライブ向けです。読めない部分を避けてコピーし、そこをゼロで埋め、どれだけ失われたかを伝えます。数時間かかることがあり、ddrescue が必要です。"
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "この動作中のシステムが載っているディスク上のものをフォーマットすることは拒否され、上書きする手段はありません。"
@@ -156,6 +162,9 @@ msgstr "拡張する"
 
 msgid "Health"
 msgstr "健康状態"
+
+msgid "How to copy"
+msgstr "コピーの方法"
 
 msgid "Into the %1 of free space selected below."
 msgstr "下で選んだ %1 の空き領域に。"
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "このドライブにはそれを受け取れるものがありません。コピー先はすでに存在し、少なくとも同じ大きさのパーティションである必要があります — まず「新規…」で作ってください。"
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "コピー元の一部が読めません。救出モードでもう一度コピーすると、まだ読めるものをすべてコピーできます。"
+
 msgid "Partition table on %1"
 msgstr "%1 のパーティションテーブル"
 
@@ -225,6 +239,9 @@ msgstr "ストレージのツリーをカーネルから読みます。マウン
 msgid "Refresh"
 msgstr "更新"
 
+msgid "Rescue mode"
+msgstr "救出モード"
+
 msgid "Resize…"
 msgstr "サイズ変更…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "サイズ"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "最初に読めない部分で止まり、そのあとコピー先を消去して、途中までのコピーを誤って使えないようにします。"
+
+msgid "Straight copy"
+msgstr "通常のコピー"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "支援: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "%1 を %2 にコピー中 — 少し時間がかかります…"
 msgid "could not %1"
 msgstr "%1 できませんでした"
 
+msgid "could not copy %1 onto %2"
+msgstr "%1 を %2 にコピーできませんでした"
+
 msgid "could not work out what that would do"
 msgstr "それが何をするか判断できませんでした"
 
@@ -336,6 +364,9 @@ msgstr "%1 の電源を切っています…"
 
 msgid "reading…"
 msgstr "読み込み中…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "%1 を %2 に救出中 — 故障しかけたドライブでは数時間かかることがあります…"
 
 msgid "select a partition"
 msgstr "パーティションを選んでください"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: %s をフォーマットできませんでした — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "何もコピーされていません。認証が拒否されたか取り消されたため、%s は元のままです。"
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s に %s のコピーが入りました。"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "救出は終わる前に止まりました。%3$s から %2$s のうち %1$s を読んだところです。%4$s には読めたものが入り、それ以外はすべてゼロです。信用する前にそのファイルシステムを確認し、必要なものはコピーしておいてください。"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "救出は終わる前に止まりました。%s には %s から読めたものが入り、それ以外はすべてゼロです。信用する前にそのファイルシステムを確認し、必要なものはコピーしておいてください。"
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "救出コピーは終わりましたが、何を読めたかの記録がないため、%s のどれだけが完全かは分かりません。信用する前にそのファイルシステムを確認してください。"
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s に %s の完全なコピーが入りました。すべてのバイトを読めました。"
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%1$s に %2$s のコピーが入りましたが、%4$s のうち %3$s が欠けています。その部分は読めず、コピー上ではゼロになっています。信用する前にそのファイルシステムを確認し、必要なものはコピーしておいてください。"
+
+msgid "The rescue copy did not finish."
+msgstr "救出コピーは完了しませんでした。"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "%3$s が読めなかったため、コピーは %2$s のうち %1$s で止まりました。"
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "%s が読めなかったため、コピーを始められませんでした。"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "%3$s に書き込めなかったため、コピーは %2$s のうち %1$s で止まりました。"
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "%s に書き込めなかったため、コピーを始められませんでした。"
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "コピーは %2$s のうち %1$s で止まりました。"
+
+msgid "The copy did not finish."
+msgstr "コピーは完了しませんでした。"
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s を消去したので、途中までのコピーはもうファイルシステムとして認識されません。"
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s を消去できず、途中までのコピーがまだ残っています。マウントできてしまう可能性があり、信用できません。使う前にフォーマットしてください。"
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s にはコピーの一部が残っている可能性があり、信用できません。使う前にフォーマットしてください。"
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  まだ読めるものをすべてコピーするには: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s はブロックデバイスではありません"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "%s · %s は %s、コピーは %s なので、中のファイルシステムは %s のものと同じ位置で終わったままです — それ専用のツールで広げてください"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "%1$s のすべてを破壊し、%3$s の %2$s のうち読めるだけのもので置き換えます"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "%s のすべてを破壊し、%s の %s に置き換えます"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: 以前の救出の記録が邪魔をしていて、削除できません: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

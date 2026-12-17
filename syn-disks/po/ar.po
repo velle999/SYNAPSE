@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "نظام الملفات"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "‏لمحرك يتعطّل. ينسخ متجاوزًا الأجزاء التي تتعذّر قراءتها، ويملؤها بالأصفار، ويخبرك بمقدار ما فُقد. قد يستغرق ساعات، ويحتاج إلى ddrescue."
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "‏يُرفض تهيئة أي شيء على القرص الذي يحمل هذا النظام العامل، ولا سبيل لتجاوز ذلك."
@@ -156,6 +162,9 @@ msgstr "كبّره"
 
 msgid "Health"
 msgstr "الصحة"
+
+msgid "How to copy"
+msgstr "طريقة النسخ"
 
 msgid "Into the %1 of free space selected below."
 msgstr "‏في %1 من المساحة الحرة المحددة أدناه."
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "‏لا شيء على هذا المحرك يسعه. لا بد أن يكون الوجهة قسمًا موجودًا أصلًا ولا يقل عنه حجمًا — أنشئ واحدًا بـ«جديد…» أولًا."
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "‏تتعذّر قراءة جزء من المصدر. انسخ مرة أخرى بوضع الإنقاذ لنسخ كل ما زال يمكن قراءته."
+
 msgid "Partition table on %1"
 msgstr "‏جدول أقسام على %1"
 
@@ -225,6 +239,9 @@ msgstr "‏يقرأ شجرة التخزين من النواة. ويمر التر
 msgid "Refresh"
 msgstr "تحديث"
 
+msgid "Rescue mode"
+msgstr "وضع الإنقاذ"
+
 msgid "Resize…"
 msgstr "تغيير الحجم…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "الحجم"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "‏يتوقف عند أول جزء تتعذّر قراءته، ثم يمسح الوجهة كي لا تُستخدم النسخة غير المكتملة خطأً."
+
+msgid "Straight copy"
+msgstr "نسخ مباشر"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "‏الدعم: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "‏جارٍ نسخ %1 إلى %2 — قد يستغرق هذا وقتًا�
 msgid "could not %1"
 msgstr "‏تعذّر %1"
 
+msgid "could not copy %1 onto %2"
+msgstr "‏تعذّر نسخ %1 إلى %2"
+
 msgid "could not work out what that would do"
 msgstr "تعذّر معرفة ما سيفعله ذلك"
 
@@ -336,6 +364,9 @@ msgstr "‏جارٍ إيقاف %1…"
 
 msgid "reading…"
 msgstr "جارٍ القراءة…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "‏جارٍ إنقاذ %1 إلى %2 — قد يستغرق هذا ساعات على محرك يتعطّل…"
 
 msgid "select a partition"
 msgstr "اختر قسمًا"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "‏%ssyn-disks: تعذّرت تهيئة %s — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "‏لم يُنسخ شيء: رُفض التفويض أو أُلغي، و%s كما كان."
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "‏يحوي %s الآن نسخة من %s."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "‏توقّف الإنقاذ قبل أن ينتهي، بعد قراءة %s من %s من %s. يحوي %s ما قُرئ وأصفارًا في كل مكان آخر. افحص نظام الملفات عليه قبل أن تثق به، وانسخ منه ما تحتاج."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "‏توقّف الإنقاذ قبل أن ينتهي. يحوي %s ما قُرئ من %s وأصفارًا في كل مكان آخر. افحص نظام الملفات عليه قبل أن تثق به، وانسخ منه ما تحتاج."
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "‏انتهت نسخة الإنقاذ، لكن سجلّها لما قرأته مفقود، فلا سبيل لمعرفة كم من %s مكتمل. افحص نظام الملفات عليه قبل أن تثق به."
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "‏يحوي %s الآن نسخة كاملة من %s: أمكنت قراءة كل بايت."
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "‏يحوي %s الآن نسخة من %s ينقصها %s من أصل %s: تعذّرت قراءة تلك الأجزاء وهي أصفار على النسخة. افحص نظام الملفات عليه قبل أن تثق به، وانسخ منه ما تحتاج."
+
+msgid "The rescue copy did not finish."
+msgstr "‏لم تكتمل نسخة الإنقاذ."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "‏توقّف النسخ بعد %s من %s، لأن %s تعذّرت قراءته."
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "‏تعذّر بدء النسخ، لأن %s تعذّرت قراءته."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "‏توقّف النسخ بعد %s من %s، لأن %s تعذّرت الكتابة عليه."
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "‏تعذّر بدء النسخ، لأن %s تعذّرت الكتابة عليه."
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "‏توقّف النسخ بعد %s من %s."
+
+msgid "The copy did not finish."
+msgstr "‏لم يكتمل النسخ."
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "‏مُسح %s، فلم تعد النسخة غير المكتملة تُعرف بوصفها نظام ملفات."
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "‏تعذّر مسح %s وما زال يحوي النسخة غير المكتملة، التي قد تُركَّب ولا يمكن الوثوق بها. هيّئه قبل استخدامه."
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "‏قد يحوي %s جزءًا من النسخة، لا يمكن الوثوق به. هيّئه قبل استخدامه."
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "‏  لنسخ كل ما زال يمكن قراءته: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "‏copypart: %s ليس جهاز كتل"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "‏%s · %s حجمه %s والنسخة %s، فسيظل نظام الملفات بداخلها ينتهي حيث ينتهي في %s — كبّره بالأداة التي تخصه"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "‏يدمّر كل ما على %s ويستبدله بكل ما أمكنت قراءته من %s من %s"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "‏يدمّر كل ما على %s ويستبدله بـ %s من %s"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "‏%ssyn-disks: سجلّ إنقاذ سابق يعترض الطريق ويتعذّر حذفه: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

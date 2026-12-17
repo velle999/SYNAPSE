@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "फ़ाइल सिस्टम"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "ख़राब होती ड्राइव के लिए। जो हिस्से पढ़े नहीं जा सकते उन्हें छोड़कर कॉपी करता है, उन्हें शून्यों से भरता है, और बताता है कि कितना खो गया। इसमें घंटों लग सकते हैं, और ddrescue चाहिए।"
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "इस चल रहे सिस्टम वाली डिस्क पर कुछ भी फ़ॉर्मैट करना अस्वीकार किया जाता है, और इसे टालने का कोई तरीका नहीं।"
@@ -156,6 +162,9 @@ msgstr "इसे बढ़ाएँ"
 
 msgid "Health"
 msgstr "स्वास्थ्य"
+
+msgid "How to copy"
+msgstr "कॉपी कैसे करें"
 
 msgid "Into the %1 of free space selected below."
 msgstr "नीचे चुने गए %1 खाली स्थान में।"
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "इस ड्राइव पर कुछ भी इसे नहीं ले सकता। गंतव्य ऐसा पार्टीशन होना चाहिए जो पहले से मौजूद हो और कम से कम उतना बड़ा हो — पहले “नया…” से एक बनाएँ।"
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "स्रोत का कुछ हिस्सा पढ़ा नहीं जा सकता। जो कुछ अब भी पढ़ा जा सकता है वह सब कॉपी करने के लिए बचाव मोड से फिर कॉपी करें।"
+
 msgid "Partition table on %1"
 msgstr "%1 पर पार्टीशन तालिका"
 
@@ -225,6 +239,9 @@ msgstr "स्टोरेज ट्री कर्नेल से पढ़�
 msgid "Refresh"
 msgstr "रीफ़्रेश"
 
+msgid "Rescue mode"
+msgstr "बचाव मोड"
+
 msgid "Resize…"
 msgstr "आकार बदलें…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "आकार"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "पहले न पढ़े जा सकने वाले हिस्से पर रुक जाता है, और फिर गंतव्य को मिटा देता है ताकि अधूरी प्रति ग़लती से इस्तेमाल न हो।"
+
+msgid "Straight copy"
+msgstr "सीधी कॉपी"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "सहयोग: buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "%1 को %2 पर कॉपी किया जा रहा है �
 msgid "could not %1"
 msgstr "%1 नहीं हो सका"
 
+msgid "could not copy %1 onto %2"
+msgstr "%1 को %2 पर कॉपी नहीं किया जा सका"
+
 msgid "could not work out what that would do"
 msgstr "पता नहीं चला कि इससे क्या होगा"
 
@@ -336,6 +364,9 @@ msgstr "%1 बंद किया जा रहा है…"
 
 msgid "reading…"
 msgstr "पढ़ा जा रहा है…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "%1 को %2 पर बचाया जा रहा है — ख़राब होती ड्राइव पर इसमें घंटों लग सकते हैं…"
 
 msgid "select a partition"
 msgstr "एक पार्टीशन चुनें"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: %s फ़ॉर्मैट नहीं हो सका — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "कुछ भी कॉपी नहीं हुआ: अनुमति मना कर दी गई या रद्द कर दी गई, और %s जैसा था वैसा ही है।"
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s में अब %s की प्रति है।"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "बचाव पूरा होने से पहले रुक गया, %3$s से %2$s में से %1$s पढ़ने के बाद। %4$s में जो पढ़ा गया वह है और बाक़ी हर जगह शून्य हैं। इस पर भरोसा करने से पहले इसका फ़ाइल सिस्टम जाँचें, और जो चाहिए उसे कॉपी कर लें।"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "बचाव पूरा होने से पहले रुक गया। %s में %s से जो पढ़ा गया वह है और बाक़ी हर जगह शून्य हैं। इस पर भरोसा करने से पहले इसका फ़ाइल सिस्टम जाँचें, और जो चाहिए उसे कॉपी कर लें।"
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "बचाव प्रति पूरी हो गई, पर उसने क्या पढ़ा इसका रिकॉर्ड ग़ायब है, इसलिए यह बताने का कोई तरीक़ा नहीं कि %s का कितना हिस्सा पूरा है। इस पर भरोसा करने से पहले इसका फ़ाइल सिस्टम जाँचें।"
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s में अब %s की पूरी प्रति है: हर बाइट पढ़ी जा सकी।"
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%1$s में अब %2$s की प्रति है जिसमें %4$s में से %3$s ग़ायब है: वे हिस्से पढ़े नहीं जा सके और प्रति पर शून्य हैं। इस पर भरोसा करने से पहले इसका फ़ाइल सिस्टम जाँचें, और जो चाहिए उसे कॉपी कर लें।"
+
+msgid "The rescue copy did not finish."
+msgstr "बचाव प्रति पूरी नहीं हुई।"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "कॉपी %2$s में से %1$s के बाद रुक गई, क्योंकि %3$s पढ़ा नहीं जा सका।"
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "कॉपी शुरू नहीं हो सकी, क्योंकि %s पढ़ा नहीं जा सका।"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "कॉपी %2$s में से %1$s के बाद रुक गई, क्योंकि %3$s पर लिखा नहीं जा सका।"
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "कॉपी शुरू नहीं हो सकी, क्योंकि %s पर लिखा नहीं जा सका।"
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "कॉपी %2$s में से %1$s के बाद रुक गई।"
+
+msgid "The copy did not finish."
+msgstr "कॉपी पूरी नहीं हुई।"
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s मिटा दिया गया है, इसलिए अधूरी प्रति अब फ़ाइल सिस्टम के रूप में नहीं पहचानी जाती।"
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s मिटाया नहीं जा सका और उसमें अब भी अधूरी प्रति है, जो माउंट हो सकती है और भरोसे लायक़ नहीं है। इस्तेमाल से पहले इसे फ़ॉर्मैट करें।"
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s में प्रति का कुछ हिस्सा हो सकता है, जो भरोसे लायक़ नहीं है। इस्तेमाल से पहले इसे फ़ॉर्मैट करें।"
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  जो कुछ अब भी पढ़ा जा सकता है वह सब कॉपी करने के लिए: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s कोई ब्लॉक डिवाइस नहीं"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "%s · %s %s है और प्रति %s है, इसलिए अंदर का फ़ाइल सिस्टम अब भी वहीं खत्म होगा जहाँ %s का — उसे उसी के अपने टूल से बढ़ाएँ"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "%1$s पर सब कुछ नष्ट करता है और उसे %3$s के %2$s में से जितना पढ़ा जा सके उससे बदल देता है"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "%s पर सब कुछ नष्ट करता है और उसे %s के %s से बदल देता है"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: पिछले बचाव का रिकॉर्ड रास्ते में है और हटाया नहीं जा सकता: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

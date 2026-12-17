@@ -407,13 +407,20 @@ void guard_print_fix(const char *dev, const char *fix);
 
 /* ── actions.c ──────────────────────────────────────────────────────────── */
 
-/* A failed tool's output with its LAST non-empty line moved to the front, the
- * rest following in the order it was printed. malloc'd, nothing dropped.
+/* A failed tool's output with its reason moved to the front: the last line in
+ * the `tool: message` form, or the last non-empty line when there is none. The
+ * rest follows in the order it was printed, without the line that moved.
+ * malloc'd; nothing dropped and nothing repeated.
  *
  * For the front-end that has one line to show: mkfs and sfdisk both narrate at
  * length and then fail on the last line, so the first line of their output is
- * a version banner and the reason is the part an elided label cuts off. */
+ * a version banner and the reason is the part an elided label cuts off. dd
+ * states its reason and then prints a byte count, which is why the shape of the
+ * line matters more than its position. */
 char *reason_first(const char *out);
+
+/* True for a line shaped `tool: message` — see reason_first. */
+bool tool_line(const char *s, size_t len);
 
 int cmd_mount(int argc, char **argv);
 int cmd_unmount(int argc, char **argv);
@@ -561,6 +568,32 @@ int cmd_mktable(int argc, char **argv);
 int pt_plan_do(char *const argv[], const char *script, const char *dev,
                const char *what, const char *tool, const char *warn,
                bool yes, bool dry);
+
+/* The verdict on a finished run, for a command whose tool's own words are not
+ * one: dd's last line is a byte count whether it copied everything or a fifth
+ * of it, and ddrescue reports what it could not read in a mapfile rather than
+ * in its exit status.
+ *
+ * `status` is a RECORD value and is never translated: "ok", "partial" (it
+ * finished, and something is missing — still the device's new contents) or
+ * "failed". `sentence` is ours, translated, and leads the detail; the tool's
+ * own output follows it there. `hint` is the next command, for the terminal
+ * only — a front-end gets the `fix` code and words it for itself. */
+struct plan_verdict {
+	const char *status;
+	char       *sentence;   /* malloc'd */
+	char       *hint;       /* malloc'd, or NULL */
+	const char *fix;
+	int         exit_code;
+};
+typedef void (*plan_judge_fn)(const char *out, int st, void *ctx,
+                              struct plan_verdict *v);
+
+/* pt_plan_do, with the report decided by `judge` once the tool has exited.
+ * Dry runs and the --yes gate are pt_plan_do's, unchanged. */
+int pt_plan_do_judged(char *const argv[], const char *script, const char *dev,
+                      const char *what, const char *tool, const char *warn,
+                      bool yes, bool dry, plan_judge_fn judge, void *ctx);
 
 /* ── copy.c ─────────────────────────────────────────────────────────────────
  * DESTRUCTIVE to the destination, which is an existing partition it overwrites

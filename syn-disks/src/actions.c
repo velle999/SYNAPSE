@@ -382,19 +382,32 @@ bool fs_kernel_can_mount(const fs_kind_t *fs, char **why)
  * entire report of a write-protected stick. The banner is not a verdict, and
  * the verdict was the part that got cut.
  *
+ * What leads is the LAST line in the `tool: message` form, because that is the
+ * shape a tool states its verdict in; failing that, the last line. The last
+ * line on its own was wrong for dd, which states its verdict and THEN prints a
+ * byte count: a copy that died 546 MB into 233 GB was reported as "could not
+ * copypart /dev/sdd1 — 546045952 bytes (546 MB, 521 MiB) copied, 25 s", which
+ * reads like progress, and the half-copy it left was mounted as a good one.
+ *
  * Nothing is dropped, because a tool that puts its reason somewhere else must
- * still be quoted in full: the last line leads and the rest follows in the
- * order it was printed. */
+ * still be quoted in full — and nothing is said twice. The line that leads is
+ * taken OUT of its place; this used to prepend it and keep it, so every failure
+ * this program reported repeated its own last line. */
 char *reason_first(const char *out)
 {
 	if (!out || !*out)
 		return xstrdup("");
 
-	const char *last = NULL;
-	size_t last_len = 0;
+	/* Each candidate is kept twice: the trimmed text, which is what leads, and
+	 * the raw line with its newline, which is what is cut from the rest. */
+	const char *last = NULL, *last_raw = NULL;
+	const char *tool = NULL, *tool_raw = NULL;
+	size_t last_len = 0, last_raw_len = 0, tool_len = 0, tool_raw_len = 0;
+	size_t lines = 0;
 	for (const char *p = out; *p; ) {
 		const char *nl = strchr(p, '\n');
 		size_t len = nl ? (size_t)(nl - p) : strlen(p);
+		size_t raw_len = nl ? len + 1 : len;
 		size_t trimmed = len;
 		while (trimmed && (p[trimmed - 1] == ' ' || p[trimmed - 1] == '\t' ||
 		                   p[trimmed - 1] == '\r'))
@@ -405,8 +418,17 @@ char *reason_first(const char *out)
 			trimmed--;
 		}
 		if (trimmed) {
+			lines++;
 			last = start;
 			last_len = trimmed;
+			last_raw = p;
+			last_raw_len = raw_len;
+			if (tool_line(start, trimmed)) {
+				tool = start;
+				tool_len = trimmed;
+				tool_raw = p;
+				tool_raw_len = raw_len;
+			}
 		}
 		if (!nl)
 			break;
@@ -414,13 +436,33 @@ char *reason_first(const char *out)
 	}
 
 	/* One line, or none worth naming: it is already in front of itself. */
-	if (!last || (last == out && last_len == strlen(out)))
+	if (lines < 2)
 		return xstrdup(out);
 
-	char *head = xstrndup(last, last_len);
-	char *all = xasprintf("%s\n%s", head, out);
-	free(head);
+	const char *lead = tool ? tool : last;
+	size_t lead_len = tool ? tool_len : last_len;
+	const char *cut = tool ? tool_raw : last_raw;
+	size_t cut_len = tool ? tool_raw_len : last_raw_len;
+
+	char *rest = xasprintf("%.*s%s", (int)(cut - out), out, cut + cut_len);
+	size_t n = strlen(rest);
+	while (n && (rest[n - 1] == '\n' || rest[n - 1] == '\r'))
+		rest[--n] = '\0';
+	char *all = xasprintf("%.*s\n%s", (int)lead_len, lead, rest);
+	free(rest);
 	return all;
+}
+
+/* `tool: message` — a token with no space in it, then a colon and a space. dd,
+ * mke2fs, mkfs.fat, sfdisk, ddrescue and wipefs all state a failure in that
+ * shape, and none of their narration is: "Filesystem UUID: …" has a space
+ * before its colon, and dd's byte count has no colon at all. */
+bool tool_line(const char *s, size_t len)
+{
+	size_t i = 0;
+	while (i < len && s[i] != ':' && s[i] != ' ' && s[i] != '\t')
+		i++;
+	return i > 0 && i + 1 < len && s[i] == ':' && s[i + 1] == ' ';
 }
 
 const char *priv_prefix(void)

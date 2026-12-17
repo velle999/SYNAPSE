@@ -142,6 +142,12 @@ msgid "Filesystem"
 msgstr "System plików"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "Dla psującego się dysku. Kopiuje z pominięciem miejsc, których nie da się odczytać, wypełnia je zerami i mówi, ile przepadło. Może to trwać godzinami i wymaga ddrescue."
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "Formatowanie czegokolwiek na dysku, na którym stoi ten działający system, jest odrzucane i nie ma sposobu, by to wymusić."
@@ -157,6 +163,9 @@ msgstr "Powiększ ją"
 
 msgid "Health"
 msgstr "Kondycja"
+
+msgid "How to copy"
+msgstr "Sposób kopiowania"
 
 msgid "Into the %1 of free space selected below."
 msgstr "W %1 wolnego miejsca wybranego poniżej."
@@ -211,6 +220,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "Nic na tym dysku jej nie przyjmie. Cel musi być partycją, która już istnieje i jest co najmniej tak duża — utwórz jedną przez Nowa… najpierw."
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "Części źródła nie da się odczytać. Skopiuj ponownie w trybie ratunkowym, aby skopiować wszystko, co jeszcze da się odczytać."
+
 msgid "Partition table on %1"
 msgstr "Tablica partycji na %1"
 
@@ -226,6 +240,9 @@ msgstr "Czyta drzewo pamięci masowej z jądra. Montowanie i bezpieczne usuwanie
 msgid "Refresh"
 msgstr "Odśwież"
 
+msgid "Rescue mode"
+msgstr "Tryb ratunkowy"
+
 msgid "Resize…"
 msgstr "Zmień rozmiar…"
 
@@ -234,6 +251,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "Rozmiar"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "Zatrzymuje się na pierwszym miejscu, którego nie da się odczytać, a potem czyści cel, żeby niedokończonej kopii nie dało się użyć przez pomyłkę."
+
+msgid "Straight copy"
+msgstr "Zwykła kopia"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "Wsparcie: buymeacoffee.com/velle999"
@@ -299,6 +324,9 @@ msgstr "kopiowanie %1 na %2 — to może chwilę potrwać…"
 msgid "could not %1"
 msgstr "nie udało się %1"
 
+msgid "could not copy %1 onto %2"
+msgstr "nie udało się skopiować %1 na %2"
+
 msgid "could not work out what that would do"
 msgstr "nie udało się ustalić, co to zrobi"
 
@@ -337,6 +365,9 @@ msgstr "wyłączanie %1…"
 
 msgid "reading…"
 msgstr "odczyt…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "ratowanie %1 na %2 — na psującym się dysku może to trwać godzinami…"
 
 msgid "select a partition"
 msgstr "wybierz partycję"
@@ -572,6 +603,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks: nie udało się sformatować %s — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "Nic nie zostało skopiowane: autoryzacji odmówiono lub ją anulowano, a %s jest taki, jak był."
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s zawiera teraz kopię %s."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "Ratowanie zatrzymało się przed końcem, po odczytaniu %s z %s (źródło: %s). %s zawiera to, co odczytano, a wszędzie indziej zera. Sprawdź system plików na nim, zanim mu zaufasz, i skopiuj to, czego potrzebujesz."
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "Ratowanie zatrzymało się przed końcem. %s zawiera to, co odczytano z %s, a wszędzie indziej zera. Sprawdź system plików na nim, zanim mu zaufasz, i skopiuj to, czego potrzebujesz."
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "Kopia ratunkowa się skończyła, ale brakuje jej zapisu tego, co odczytała, więc nie da się powiedzieć, ile z %s jest kompletne. Sprawdź system plików na nim, zanim mu zaufasz."
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s zawiera teraz pełną kopię %s: każdy bajt dało się odczytać."
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%s zawiera teraz kopię %s, w której brakuje %s z %s: tych części nie dało się odczytać i na kopii są zerami. Sprawdź system plików na nim, zanim mu zaufasz, i skopiuj to, czego potrzebujesz."
+
+msgid "The rescue copy did not finish."
+msgstr "Kopia ratunkowa się nie skończyła."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "Kopiowanie zatrzymało się po %s z %s, bo nie dało się odczytać %s."
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "Kopiowanie nie mogło się zacząć, bo nie dało się odczytać %s."
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "Kopiowanie zatrzymało się po %s z %s, bo nie dało się zapisać na %s."
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "Kopiowanie nie mogło się zacząć, bo nie dało się zapisać na %s."
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "Kopiowanie zatrzymało się po %s z %s."
+
+msgid "The copy did not finish."
+msgstr "Kopiowanie się nie skończyło."
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s został wyczyszczony, więc niedokończona kopia nie jest już rozpoznawana jako system plików."
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "Nie dało się wyczyścić %s i nadal zawiera on niedokończoną kopię, która może się zamontować i której nie można ufać. Sformatuj go przed użyciem."
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s może zawierać część kopii, której nie można ufać. Sformatuj go przed użyciem."
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  Aby skopiować wszystko, co jeszcze da się odczytać: syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart: %s to nie urządzenie blokowe"
 
@@ -642,8 +765,20 @@ msgid ""
 msgstr "%s · %s ma %s, a kopia %s, więc system plików w środku nadal skończy się tam, gdzie kończy się ten z %s — powiększ go narzędziem, które do niego należy"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "niszczy wszystko na %s i zastępuje to tym, co da się odczytać z %s na %s"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "niszczy wszystko na %s i zastępuje to przez %s z %s"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks: zapis wcześniejszego ratowania przeszkadza i nie da się go usunąć: %s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"

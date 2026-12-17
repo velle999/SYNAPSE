@@ -488,6 +488,13 @@ esac
 echo "$r" | grep -q 'mke2fs%201.47.4'
 check "...and the tool's whole output is still there behind it" $?
 
+# ...once. The line that leads is MOVED, not copied: every failure reported
+# before this repeated its own last line, so a status bar that could hold two
+# lines held the same one twice.
+n=$(echo "$r" | grep -o 'mke2fs%3A%20Input/output%20error' | wc -l)
+[ "$n" -eq 1 ] && ok "...and its reason is said once, not twice" \
+               || bad "...and its reason is said once, not twice (x$n)"
+
 # A device that fails for its OWN reasons must not be told it is
 # write-protected. `ro` stays 0 here and the sentence must not appear.
 cat > "$MKB/mkfs.ext4" <<'EOF'
@@ -1258,8 +1265,20 @@ echo "2048+0 records out"
 EOF
 chmod +x "$T/bin/dd-fake"
 
+# ⛔ wipefs is faked for EVERY call here, not only the ones that expect it: a
+# failed copy wipes its destination, and a real wipefs handed a fixture's
+# /dev/sdz10 must never be one typo away.
+cat > "$T/bin/wipefs-fake" <<EOF
+#!/bin/sh
+printf 'wipe:%s\n' " \$*" >> "$T/wipe.log"
+EOF
+chmod +x "$T/bin/wipefs-fake"
+
+# DDF and WPF swap in a different fake for one call. Names of the suite's own,
+# so nothing exported in the shell that runs it can reach the real tools.
 sdc()   { PATH="$T/bin:$PATH" SYN_DISKS_LSBLK=lsblk-fake \
-          SYN_DISKS_DD=dd-fake SYN_DISKS_NO_PKEXEC=1 "$SD" "$@"; }
+          SYN_DISKS_DD="${DDF:-dd-fake}" SYN_DISKS_WIPEFS="${WPF:-wipefs-fake}" \
+          SYN_DISKS_NO_PKEXEC=1 "$SD" "$@"; }
 saysc() { local out; out=$(sdc "$@" 2>&1); printf '%s\n' "$out"; }
 
 sdc copypart sdz9 sdz10 -n >/dev/null 2>&1
@@ -1367,6 +1386,204 @@ check "copypart runs when it is allowed to" $?
 
 grep -q '^argv: if=/dev/sdz9 of=/dev/sdz10 bs=4M conv=fsync$' "$T/dd.log"
 check "...with exactly the arguments the dry run showed" $?
+
+# ── copypart that FAILS ─────────────────────────────────────────────────────
+#
+# The Wii stick, 2026-11-16: dd stopped 546 MB into 233 GB with a read error,
+# after writing the boot sector, the FATs and the root directory over a body it
+# never reached. The window said "could not copypart /dev/sdd1 — 546045952
+# bytes … copied" — the SOURCE, a byte count that reads like progress, and the
+# last line twice — and the half-copy was mounted and kept as the backup.
+
+: > "$T/wipe.log"
+: > "$T/dd.log"
+r=$(sdc --rec copypart sdz9 sdz10 --yes 2>/dev/null)
+echo "$r" | awk -F'\t' 'NR > 1 && $2 == "ok" { f = 1 } END { exit !f }'
+check "a copy that worked reports ok" $?
+[ ! -s "$T/wipe.log" ] && ok "...and its destination is NOT wiped" \
+                       || bad "...and its destination is NOT wiped"
+
+saysc copypart sdz9 sdz10 --yes | grep -q '/dev/sdz10 now holds a copy of /dev/sdz9'
+check "...and says so in words, not with dd's record counts" $?
+
+cat > "$T/bin/dd-readfail" <<'EOF'
+#!/bin/sh
+echo "dd: error reading '/dev/sdz9': Input/output error" >&2
+echo "1+1 records in" >&2
+echo "1+1 records out" >&2
+echo "524288 bytes (524 kB, 512 KiB) copied, 0.25 s, 2.1 MB/s" >&2
+exit 1
+EOF
+cat > "$T/bin/dd-writefail" <<'EOF'
+#!/bin/sh
+echo "dd: error writing '/dev/sdz10': No space left on device" >&2
+echo "1+0 records in" >&2
+echo "0+0 records out" >&2
+echo "0 bytes copied, 0.01 s, 0.0 kB/s" >&2
+exit 1
+EOF
+cat > "$T/bin/wipefs-broken" <<'EOF'
+#!/bin/sh
+echo "wipefs: error: /dev/sdz10: probing initialization failed: Read-only file system" >&2
+exit 1
+EOF
+chmod +x "$T/bin/dd-readfail" "$T/bin/dd-writefail" "$T/bin/wipefs-broken"
+
+sdf() { DDF=dd-readfail sdc "$@"; }
+
+: > "$T/wipe.log"
+sdf copypart sdz9 sdz10 --yes >/dev/null 2>&1
+[ $? -eq 1 ] && ok "a copy whose source cannot be read exits 1" \
+             || bad "a copy whose source cannot be read exits 1"
+
+grep -q '^wipe: -a -q -- /dev/sdz10$' "$T/wipe.log"
+check "...and the half-copy on the DESTINATION is wiped" $?
+
+r=$(sdf --rec copypart sdz9 sdz10 --yes 2>/dev/null)
+echo "$r" | awk -F'\t' 'NR > 1 && $1 == "/dev/sdz10" && $2 == "failed" { f = 1 } END { exit !f }'
+check "...reported against the destination, as failed" $?
+
+d=$(echo "$r" | awk -F'\t' 'NR > 1 { print $3 }')
+case "$d" in
+    The%20copy%20stopped%20after%20512.0%20KiB%20of%201.0%20MiB%2C%20because%20/dev/sdz9%20could%20not%20be%20read.*)
+        ok "...leading with how far it got and which end failed" ;;
+    *)  bad "...leading with how far it got and which end failed (got: ${d%%%0A*})" ;;
+esac
+echo "$d" | grep -q '/dev/sdz10%20has%20been%20wiped'
+check "...and saying the destination was wiped" $?
+
+# Under the sentence, dd's own words — its REASON first, not its byte count,
+# and each of its lines exactly once. Every failure this program reported used
+# to repeat its own last line.
+echo "$d" | grep -q "%0Add%3A%20error%20reading%20%27/dev/sdz9%27"
+check "...then dd's reason, ahead of its byte count" $?
+n=$(echo "$d" | grep -o '524288%20bytes' | wc -l)
+[ "$n" -eq 1 ] && ok "...and no line of dd's output is said twice" \
+               || bad "...and no line of dd's output is said twice (byte count x$n)"
+
+echo "$r" | awk -F'\t' 'NR > 1 && $4 == "rescue" { f = 1 } END { exit !f }'
+check "...with a fix code pointing at rescue mode" $?
+# Captured first: under pipefail the copy's own exit 1 would be the pipe's.
+r=$(sdf --no-color copypart sdz9 sdz10 --yes 2>&1)
+echo "$r" | grep -q 'syn-disks copypart sdz9 sdz10 --rescue --yes'
+check "...and the command for it, on a terminal" $?
+
+# A destination that will not take the copy is not a source to rescue.
+r=$(DDF=dd-writefail sdc --rec copypart sdz9 sdz10 --yes 2>/dev/null)
+echo "$r" | grep -q 'because%20/dev/sdz10%20could%20not%20be%20written'
+check "a copy the DESTINATION refused says so" $?
+echo "$r" | awk -F'\t' 'NR > 1 && $4 == "rescue" { f = 1 } END { exit f }'
+check "...and does not offer rescue mode for it" $?
+
+# The wipe itself can fail — a stick that latched read-only refuses it too —
+# and then the half-copy is still there, and the report must not say otherwise.
+r=$(WPF=wipefs-broken sdf --rec copypart sdz9 sdz10 --yes 2>/dev/null)
+echo "$r" | grep -q '/dev/sdz10%20could%20not%20be%20wiped%20and%20still%20holds'
+check "a wipe that fails says the half-copy is still there" $?
+echo "$r" | grep -q 'because%20/dev/sdz9%20could%20not%20be%20read'
+check "...and still blames the source, not wipefs's complaint about the destination" $?
+
+# Authorisation dismissed: nothing ran, so nothing was copied or wiped.
+cat > "$T/bin/pkexec-dismissed" <<'EOF'
+#!/bin/sh
+exit 126
+EOF
+chmod +x "$T/bin/pkexec-dismissed"
+: > "$T/wipe.log"
+r=$(PATH="$T/bin:$PATH" SYN_DISKS_LSBLK=lsblk-fake SYN_DISKS_DD=dd-fake \
+    SYN_DISKS_WIPEFS=wipefs-fake SYN_DISKS_PKEXEC=pkexec-dismissed \
+    "$SD" --rec copypart sdz9 sdz10 --yes 2>/dev/null)
+echo "$r" | grep -q 'Nothing%20was%20copied'
+check "a dismissed authorisation says nothing was copied" $?
+[ ! -s "$T/wipe.log" ] && ok "...and wipes nothing" || bad "...and wipes nothing"
+
+# ── copypart --rescue ───────────────────────────────────────────────────────
+#
+# A fake ddrescue: the copying run writes a mapfile with one 128 KiB bad area,
+# the fill run (zeros over everything not rescued) only logs itself. Each run
+# notes whether a mapfile was already there, because ddrescue CONTINUES one —
+# an old rescue's record would make this one skip what that one had read.
+
+export XDG_RUNTIME_DIR="$T/run"
+mkdir -p "$T/run" && chmod 700 "$T/run"
+MAP="$T/run/syn-disks-rescue-sdz10.map"
+
+cat > "$T/bin/ddrescue-fake" <<EOF
+#!/bin/sh
+eval m=\\\${\$#}
+[ -e "\$m" ] && stale=" (map existed)" || stale=""
+printf 'ddrescue:%s%s\n' " \$*" "\$stale" >> "$T/ddr.log"
+case "\$*" in *--fill-mode*) exit 0 ;; esac
+[ -n "\$DDR_NOMAP" ] && { echo "ddrescue: /dev/sdz9: Can't open input file: No medium found" >&2; exit 1; }
+cat > "\$m" <<MAP
+# Mapfile. Created by GNU ddrescue version 1.30
+# current_pos  current_status  current_pass
+0x00080000     +               1
+#      pos        size  status
+0x00000000  0x00080000  +
+0x00080000  0x00020000  \${DDR_BAD:--}
+0x000A0000  0x00060000  +
+MAP
+exit \${DDR_RC:-0}
+EOF
+chmod +x "$T/bin/ddrescue-fake"
+sdr() { SYN_DISKS_DDRESCUE=ddrescue-fake sdc "$@"; }
+
+r=$(sdr --no-color copypart sdz9 sdz10 --rescue -n 2>&1)
+echo "$r" | grep -q 'ddrescue-fake /dev/sdz9 '"$MAP"
+check "rescue mode describes a ddrescue of the source, with its mapfile" $?
+echo "$r" | grep -q 'as much of the 1.0 MiB on /dev/sdz9 as can be read'
+check "...and says it copies as much as can be read" $?
+
+r=$(SYN_DISKS_DDRESCUE=ddrescue-not-installed sdc --rec copypart sdz9 sdz10 --rescue -n 2>/dev/null)
+echo "$r" | grep -q '^blocked	ddrescue-not-installed%20is%20not%20installed$'
+check "...and is blocked, not attempted, with no ddrescue" $?
+
+: > "$T/ddr.log"; : > "$T/wipe.log"
+echo "stale" > "$MAP"
+r=$(sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
+[ $rc -eq 4 ] && ok "a rescue that lost something exits 4" \
+              || bad "a rescue that lost something exits 4 (got $rc)"
+echo "$r" | awk -F'\t' 'NR > 1 && $1 == "/dev/sdz10" && $2 == "partial" { f = 1 } END { exit !f }'
+check "...and reports partial, not ok and not failed" $?
+echo "$r" | grep -q 'with%20128.0%20KiB%20of%20its%201.0%20MiB%20missing'
+check "...saying exactly how much is missing" $?
+grep -q 'ddrescue: -f --fill-mode=?\*/- -- /dev/zero /dev/sdz10 ' "$T/ddr.log"
+check "...after filling what it could not read with zeros" $?
+grep -v -- '--fill-mode' "$T/ddr.log" | grep -q '(map existed)'
+[ $? -ne 0 ] && ok "...with an earlier rescue's mapfile cleared first, not continued" \
+             || bad "...with an earlier rescue's mapfile cleared first, not continued"
+[ ! -e "$MAP" ] && ok "...and its own mapfile removed afterwards" \
+                || bad "...and its own mapfile removed afterwards"
+[ ! -s "$T/wipe.log" ] && ok "...and the rescued copy is NOT wiped" \
+                       || bad "...and the rescued copy is NOT wiped"
+
+r=$(DDR_BAD=+ sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null)
+[ $? -eq 0 ] && ok "a rescue that read everything exits 0" \
+             || bad "a rescue that read everything exits 0"
+echo "$r" | grep -q 'complete%20copy'
+check "...and says the copy is complete" $?
+
+# The source dropping off the bus is how a dying stick usually ends a rescue.
+# What was read by then is kept, and the rest is zeros — not wiped.
+: > "$T/wipe.log"
+r=$(DDR_RC=1 sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
+[ $rc -eq 4 ] && ok "a rescue that stopped early keeps what it read (exit 4)" \
+              || bad "a rescue that stopped early keeps what it read (exit 4, got $rc)"
+echo "$r" | grep -q 'stopped%20before%20it%20finished%2C%20after%20reading%20896.0%20KiB'
+check "...and says how much it read before it stopped" $?
+[ ! -s "$T/wipe.log" ] && ok "...without wiping it" || bad "...without wiping it"
+
+# With no mapfile there is nothing to say what is real, so it IS wiped.
+: > "$T/wipe.log"
+r=$(DDR_NOMAP=1 sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
+[ $rc -eq 1 ] && ok "a rescue that never started fails" \
+              || bad "a rescue that never started fails (got $rc)"
+grep -q '^wipe: -a -q -- /dev/sdz10$' "$T/wipe.log"
+check "...and wipes the destination" $?
+echo "$r" | grep -q "Can%27t%20open%20input%20file"
+check "...quoting ddrescue's reason" $?
+unset XDG_RUNTIME_DIR
 
 # ── mktable ─────────────────────────────────────────────────────────────────
 

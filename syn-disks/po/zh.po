@@ -141,6 +141,12 @@ msgid "Filesystem"
 msgstr "文件系统"
 
 msgid ""
+"For a failing drive. Copies around the parts that cannot be read, fills them "
+"with zeros, and says how much was lost. It can take hours, and needs "
+"ddrescue."
+msgstr "用于正在损坏的驱动器。绕开读不出的部分复制，用零填充这些部分，并告诉你丢失了多少。可能要好几个小时，需要 ddrescue。"
+
+msgid ""
 "Formatting anything on the disk holding this running system is refused, and "
 "there is no override."
 msgstr "在承载这个正在运行的系统的那块磁盘上格式化任何东西都会被拒绝，而且没有办法绕过。"
@@ -156,6 +162,9 @@ msgstr "扩大它"
 
 msgid "Health"
 msgstr "健康"
+
+msgid "How to copy"
+msgstr "复制方式"
 
 msgid "Into the %1 of free space selected below."
 msgstr "放进下面选中的 %1 空闲空间。"
@@ -210,6 +219,11 @@ msgid ""
 "already exists and is at least as large — make one with New… first."
 msgstr "这个驱动器上没有能装下它的地方。目标必须是一个已经存在、并且至少一样大的分区 — 请先用“新建…”做一个。"
 
+msgid ""
+"Part of the source cannot be read. Copy again with Rescue mode to copy "
+"everything that still can be."
+msgstr "源的一部分读不出来。请用救援模式再复制一次，把还能读的全部复制过去。"
+
 msgid "Partition table on %1"
 msgstr "%1 上的分区表"
 
@@ -225,6 +239,9 @@ msgstr "从内核读取存储树。挂载和安全移除走 udisks2，健康走 
 msgid "Refresh"
 msgstr "刷新"
 
+msgid "Rescue mode"
+msgstr "救援模式"
+
 msgid "Resize…"
 msgstr "调整大小…"
 
@@ -233,6 +250,14 @@ msgstr "SYNAPSE Disks"
 
 msgid "Size"
 msgstr "大小"
+
+msgid ""
+"Stops at the first part that cannot be read, and then wipes the destination "
+"so the unfinished copy cannot be used by mistake."
+msgstr "在第一处读不出的地方停下，然后擦除目标，免得这份没复制完的拷贝被误用。"
+
+msgid "Straight copy"
+msgstr "直接复制"
 
 msgid "Support: buymeacoffee.com/velle999"
 msgstr "支持：buymeacoffee.com/velle999"
@@ -298,6 +323,9 @@ msgstr "正在把 %1 复制到 %2 — 这可能要一会儿…"
 msgid "could not %1"
 msgstr "无法%1"
 
+msgid "could not copy %1 onto %2"
+msgstr "无法把 %1 复制到 %2"
+
 msgid "could not work out what that would do"
 msgstr "没能弄清那样做会发生什么"
 
@@ -336,6 +364,9 @@ msgstr "正在给 %1 断电…"
 
 msgid "reading…"
 msgstr "读取中…"
+
+msgid "rescuing %1 onto %2 — on a failing drive this can take hours…"
+msgstr "正在把 %1 救援到 %2 — 在正在损坏的驱动器上这可能要好几个小时…"
 
 msgid "select a partition"
 msgstr "选一个分区"
@@ -571,6 +602,98 @@ msgid "%ssyn-disks: could not format %s — %s.%s\n"
 msgstr "%ssyn-disks：无法格式化 %s — %s.%s\n"
 
 #, c-format
+msgid ""
+"Nothing was copied: the authorisation was refused or dismissed, and %s is as "
+"it was."
+msgstr "什么都没有复制：授权被拒绝或被取消，%s 保持原样。"
+
+#, c-format
+msgid "%s now holds a copy of %s."
+msgstr "%s 现在装着 %s 的一份拷贝。"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished, after reading %s of %s from %s. %s "
+"holds what was read and zeros everywhere else. Check the filesystem on it "
+"before trusting it, and copy off what you need."
+msgstr "救援在完成前停止了，此时已从 %3$s 读出 %2$s 中的 %1$s。%4$s 装着读出的内容，其余各处都是零。信任它之前请先检查上面的文件系统，并把需要的东西复制出来。"
+
+#, c-format
+msgid ""
+"The rescue stopped before it finished. %s holds what was read from %s and "
+"zeros everywhere else. Check the filesystem on it before trusting it, and "
+"copy off what you need."
+msgstr "救援在完成前停止了。%s 装着从 %s 读出的内容，其余各处都是零。信任它之前请先检查上面的文件系统，并把需要的东西复制出来。"
+
+#, c-format
+msgid ""
+"The rescue copy finished, but its record of what it read is missing, so "
+"there is no telling how much of %s is complete. Check the filesystem on it "
+"before trusting it."
+msgstr "救援拷贝已完成，但它读取内容的记录不见了，所以无法知道 %s 有多少是完整的。信任它之前请先检查上面的文件系统。"
+
+#, c-format
+msgid "%s now holds a complete copy of %s: every byte could be read."
+msgstr "%s 现在装着 %s 的一份完整拷贝：每个字节都读出来了。"
+
+#, c-format
+msgid ""
+"%s now holds a copy of %s with %s of its %s missing: those parts could not "
+"be read and are zeros on the copy. Check the filesystem on it before "
+"trusting it, and copy off what you need."
+msgstr "%1$s 现在装着 %2$s 的一份拷贝，但 %4$s 中缺了 %3$s：这些部分读不出来，在拷贝上是零。信任它之前请先检查上面的文件系统，并把需要的东西复制出来。"
+
+msgid "The rescue copy did not finish."
+msgstr "救援拷贝没有完成。"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be read."
+msgstr "复制在 %2$s 中的 %1$s 处停止了，因为 %3$s 读不出来。"
+
+#, c-format
+msgid "The copy could not start, because %s could not be read."
+msgstr "复制无法开始，因为 %s 读不出来。"
+
+#, c-format
+msgid "The copy stopped after %s of %s, because %s could not be written."
+msgstr "复制在 %2$s 中的 %1$s 处停止了，因为 %3$s 写不进去。"
+
+#, c-format
+msgid "The copy could not start, because %s could not be written."
+msgstr "复制无法开始，因为 %s 写不进去。"
+
+#, c-format
+msgid "The copy stopped after %s of %s."
+msgstr "复制在 %2$s 中的 %1$s 处停止了。"
+
+msgid "The copy did not finish."
+msgstr "复制没有完成。"
+
+#, c-format
+msgid ""
+"%s has been wiped, so the unfinished copy is no longer recognised as a "
+"filesystem."
+msgstr "%s 已被擦除，这份没复制完的拷贝不会再被识别为文件系统。"
+
+#, c-format
+msgid ""
+"%s could not be wiped and still holds the unfinished copy, which may mount "
+"and cannot be trusted. Format it before using it."
+msgstr "%s 无法擦除，上面仍有没复制完的拷贝，它可能会被挂载，而且不可信。使用前请先格式化。"
+
+#, c-format
+msgid ""
+"%s may hold part of the copy, which cannot be trusted. Format it before "
+"using it."
+msgstr "%s 上可能有一部分拷贝，不可信。使用前请先格式化。"
+
+#, c-format
+msgid ""
+"  To copy everything that can still be read: syn-disks copypart %s %s --"
+"rescue --yes"
+msgstr "  要复制所有还能读的内容：syn-disks copypart %s %s --rescue --yes"
+
+#, c-format
 msgid "copypart: %s is not a block device"
 msgstr "copypart：%s 不是块设备"
 
@@ -641,8 +764,20 @@ msgid ""
 msgstr "%s · %s 是 %s，而拷贝是 %s，所以里面的文件系统仍然会在 %s 的位置结束 — 请用属于它的工具去扩"
 
 #, c-format
+msgid ""
+"destroys everything on %s and replaces it with as much of the %s on %s as "
+"can be read"
+msgstr "销毁 %1$s 上的一切，并用 %3$s 上的 %2$s 中能读出的部分取而代之"
+
+#, c-format
 msgid "destroys everything on %s and replaces it with the %s on %s"
 msgstr "销毁 %s 上的一切，并用 %s 上的 %s 取而代之"
+
+#, c-format
+msgid ""
+"%ssyn-disks: an earlier rescue's record is in the way and cannot be removed: "
+"%s%s\n"
+msgstr "%ssyn-disks：之前一次救援的记录挡在那里，无法删除：%s%s\n"
 
 #, c-format
 msgid "list: unknown option '%s'"
