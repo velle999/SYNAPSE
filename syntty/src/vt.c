@@ -508,6 +508,9 @@ static void sgr(st_vt_t *vt)
 
 /* ── mode setting ───────────────────────────────────────────────────────── */
 
+static void save_cursor(st_vt_t *vt);
+static void restore_cursor(st_vt_t *vt);
+
 static void set_mode(st_vt_t *vt, bool on)
 {
 	st_grid_t *g = vt->g;
@@ -556,16 +559,37 @@ static void set_mode(st_vt_t *vt, bool on)
 			case 1049:
 			case 1047:
 			case 47: {
-				/* The pending wrap on the way out. 1049 restores the one
-				 * saved with the cursor (st_grid_alt_screen). 1047 leaves
-				 * through a clear of the alternate screen, which resets it
-				 * — xterm's ClearScreen calls ResetWrap, and foot measures
-				 * the same — so the program's last write cannot make the
-				 * shell's first character wrap. 47 switches only and keeps
-				 * it, as xterm does (foot drops it there too). Only on an
-				 * actual switch: `?1047l` on the primary changes nothing. */
+				/* ⚠ 1049'S CURSOR IS THE PRIMARY'S DECSC CURSOR, since
+				 * 0.1.0-51: ?1049h is ESC 7 on the primary, then the switch;
+				 * ?1049l is the switch, then ESC 8 there. xterm does exactly
+				 * that (charproc.c, CursorSave then ToAlternate; FromAlternate
+				 * then CursorRestore) and so does foot (csi.c, term_save_cursor
+				 * into the normal grid). Until 51 it was a cursor of its own,
+				 * so an ESC 7 made before ?1049h survived it — ESC 7 at 2;3,
+				 * a move to 5;5, ?1049h, ?1049l, ESC 8 answered 2;3 where foot
+				 * answers 5;5 — and it restored the style INDEX but not the
+				 * parser's own copy of the style, so the program's colour came
+				 * back at the shell's next SGR: `?1049h ESC[31m ?1049l
+				 * ESC[1m X` drew X red and bold, not bold.
+				 *
+				 * The restore carries the PENDING WRAP, as ESC 8 does (only
+				 * where the cursor is back on the last column): until 47 the
+				 * shell got the full-screen program's wrap instead, and its
+				 * next character went to the row below.
+				 *
+				 * 1047 leaves through a clear of the alternate screen, which
+				 * resets the wrap — xterm's ClearScreen calls ResetWrap, and
+				 * foot measures the same — so the program's last write cannot
+				 * make the shell's first character wrap. 47 switches only and
+				 * keeps it, as xterm does (foot drops it there too). Only on
+				 * an actual switch: `?1049l` or `?1047l` on the primary
+				 * changes nothing, as in foot. */
 				bool was_alt = g->on_alt;
-				st_grid_alt_screen(g, on, p == 1049);
+				if (p == 1049 && on && !was_alt)
+					save_cursor(vt);
+				st_grid_alt_screen(g, on);
+				if (p == 1049 && !on && was_alt)
+					restore_cursor(vt);
 				if (p == 1047 && was_alt && !on)
 					g->wrap_next = false;
 				break;
@@ -707,8 +731,7 @@ static void xtversion(st_vt_t *vt)
  * starting the next line. Measured in a real window, `CSI 5;999 H` `x` `ESC 7`
  * `CSI H` `abc` `ESC 8` `Y`: foot reports 6;2, syntty reported 5;<width>.
  *
- * It comes back only if the cursor came back to the LAST COLUMN, the same rule
- * as the alternate screen's restore (grid.c, st_grid_alt_screen): a pending
+ * It comes back only if the cursor came back to the LAST COLUMN: a pending
  * wrap means the cursor is parked there, and the print path relies on it.
  *
  * ⚠ THE POSITION AND THE WRAP ARE KEPT IN THE GRID, not here, since 0.1.0-49.
@@ -727,9 +750,8 @@ static void xtversion(st_vt_t *vt)
  * program's ESC 7 replaced the shell's, and an ESC 8 on the alternate
  * screen with nothing saved there went to wherever the shell had saved.
  * xterm keeps `sc[whichBuf]` and foot a `saved_cursor` per grid; a slot
- * never saved to restores home and plain, as both do. The 1049 cursor is
- * still its own (grid.c, alt_cx): xterm and foot save 1049 into the
- * primary's slot, which this does not. */
+ * never saved to restores home and plain, as both do. 1049 saves into and
+ * restores from the primary's, as both do (since 0.1.0-51; set_mode). */
 static void save_cursor(st_vt_t *vt)
 {
 	st_grid_t *g = vt->g;
@@ -939,7 +961,7 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 		 * everything it would restore is reset below. The alternate screen
 		 * is cleared on its next entry, so nothing of the editor survives. */
 		if (g->on_alt)
-			st_grid_alt_screen(g, false, false);
+			st_grid_alt_screen(g, false);
 		/* ⚠ AND THE COLOUR BEFORE THE ERASE. The erase paints with the
 		 * current style, as every erase must (BCE); with the reset after
 		 * it, as until 0.1.0-50, a program that died with a background set

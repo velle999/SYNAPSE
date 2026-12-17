@@ -636,23 +636,55 @@ got=$(altwrap '\033[2;3H\x1b7\033[?1049h\033[4;5H\x1b8X' 1)
     && ok "...and ESC 8 on a screen with nothing saved goes home, not to the other's" \
     || bad "...and ESC 8 on a screen with nothing saved goes home, not to the other's (got '$got')"
 
-# Each slot keeps its own colour: red saved on the primary, green on the
-# alternate; back on the primary, B must take A's style index.
-got=$(printf '\033[41mA\x1b7\033[0m\033[?1049h\033[42m\x1b7\033[0m\033[?1049l\033[2;1H\x1b8B' \
+# Each slot keeps its own colour: green saved on the alternate screen, then
+# red on the primary (and ?1049h saving the primary's again, plain); back on
+# the alternate, ESC 8 must give B the green, the first style interned.
+got=$(printf '\033[?1049h\033[42m\x1b7\033[0m\033[?1049l\033[41m\x1b7\033[0m\033[?1049h\x1b8B' \
       | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null | sed -n 2p | sed 's/^  | //')
-[ "$got" = "11" ] \
+[ "$got" = "1" ] \
     && ok "...and each screen's saved colour is its own" \
     || bad "...and each screen's saved colour is its own (style row '$got')"
 
-got=$(rz 'abcdefghijklmno\033[1;12H\x1b7\033[3;1H\033[?1049h' '\033[?1049l\x1b8Y' 20x4 10x4 2)
+got=$(rz 'abcdefghijklmno\033[1;12H\033[?1049h' '\033[?1049lY' 20x4 10x4 2)
 [ "$got" = "2,1|abcdefghij|kYmno" ] \
-    && ok "the primary's saved cursor follows its text through a resize made on the alternate" \
-    || bad "the primary's saved cursor follows its text through a resize made on the alternate (got '$got')"
+    && ok "the cursor ?1049h saved follows its text through a resize made on the alternate" \
+    || bad "the cursor ?1049h saved follows its text through a resize made on the alternate (got '$got')"
 
 got=$(altwrap '\033[?1049h\033[4;5H\x1b7\x1bc\033[?1049h\x1b8X' 1)
 [ "$got" = "1,0|X" ] \
     && ok "ESC c resets the alternate screen's saved cursor as well as the primary's" \
     || bad "ESC c resets the alternate screen's saved cursor as well as the primary's (got '$got')"
+
+# ── 1049's cursor is the primary's DECSC cursor ─────────────────────────────
+#
+# ⛔ UNTIL 51 IT WAS A CURSOR OF ITS OWN. xterm's ?1049h is ESC 7 on the
+# primary and then the switch, and ?1049l the switch and then ESC 8 (CursorSave
+# / CursorRestore); foot's is the same (term_save_cursor into the normal
+# grid). So an ESC 7 made before ?1049h is replaced by it: foot, in a window,
+# answers 5;5 to the first case here, where syntty answered 2;3. And leaving
+# restored the style INDEX but not the parser's own copy of the style, so the
+# full-screen program's colour came back at the shell's next SGR.
+got=$(altwrap '\033[2;3H\x1b7\033[5;5H\033[?1049h\033[?1049l\x1b8X' 5)
+[ "$got" = "5,4|    X" ] \
+    && ok "?1049h saves into the primary's ESC 7 slot, replacing what was there" \
+    || bad "?1049h saves into the primary's ESC 7 slot, replacing what was there (got '$got')"
+
+# X and Y must share a style: both bold and nothing else. With the program's
+# red left in the parser, X came out red and bold, a style of its own.
+got=$(printf '\033[?1049h\033[31m\033[?1049l\033[1mX\033[0m\033[1mY' \
+      | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null | sed -n 2p | sed 's/^  | //')
+if [ "${#got}" = 2 ] && [ "${got:0:1}" = "${got:1:1}" ] && [ "${got:0:1}" != 0 ]; then
+    ok "...and ?1049l restores the shell's colour, not the program's, for the next SGR"
+else
+    bad "...and ?1049l restores the shell's colour, not the program's, for the next SGR (style row '$got')"
+fi
+
+# Only on an actual switch, as foot (5;5 to this in a window): ?1049l on the
+# primary restores nothing. xterm's would act as ESC 8 there.
+got=$(altwrap '\033[2;3H\x1b7\033[5;5H\033[?1049lX' 5)
+[ "$got" = "5,4|    X" ] \
+    && ok "...and ?1049l on the primary screen restores nothing" \
+    || bad "...and ?1049l on the primary screen restores nothing (got '$got')"
 
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \

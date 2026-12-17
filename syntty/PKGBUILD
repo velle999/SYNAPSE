@@ -651,13 +651,52 @@
 # one slot only (1), reflow tracking the shown screen's slot (2). 50: 407
 # ok, meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-51: 1049's cursor is the primary's DECSC cursor ───────────────────
+#
+# ?1049h is now ESC 7 on the primary and then the switch; ?1049l is the
+# switch and then ESC 8 there. xterm does exactly that (CursorSave then
+# ToAlternate; FromAlternate then CursorRestore), and so does foot (csi.c,
+# term_save_cursor into the normal grid). Until 51 the 1049 cursor was its
+# own (st_grid_t.alt_cx, alt_cy, alt_style, alt_wrap, from 47), so an ESC 7
+# made before ?1049h survived it: ESC 7 at 2;3, a move to 5;5, ?1049h,
+# ?1049l, ESC 8 answers 5;5 now, as foot (was 2;3). The four fields are
+# gone: the 1049 save is saved[0], its style the parser's saved_style[0],
+# and its wrap rule ESC 8's. Only on an actual switch, as before and as
+# foot: ?1049l on the primary restores nothing.
+#
+# Fixed with it: leaving 1049 restored the grid's style INDEX but not the
+# parser's own copy of the style, so the program's colour came back at the
+# shell's next SGR — `?1049h ESC[31m ?1049l ESC[1m X` drew X red and bold.
+# The restore now goes through ESC 8's, which restores both. Screenshots
+# after it: 50 a red X (204,85,85), 51 and foot the default text colour.
+#
+# The resize keeps the cursor it reflows straight in the grid: on the
+# primary the live one and saved[0], on the alternate saved[0] alone (the
+# cursor ?1049l will restore). The style table no longer pins a 1049 style
+# index; nothing outside the cells holds one now. A 100-step drag over
+# 10,000 lines times the same as 50 and leaves identical screen and history.
+# 47's window answers are unchanged (1;2, 6;2, and 1047's last column).
+#
+# Not fixed here, older than 51: entering the alternate screen (47, 1047 or
+# 1049) homes the cursor, where xterm (SwitchBufs leaves it) and foot ("Cursor
+# retains its position from the normal grid") keep it: CSI 5;5 H, ?1049h,
+# CPR answers 1;1 here, 5;5 in foot. Raised, not changed.
+#
+# Test: 3 new, 2 failing on 50 (the third, ?1049l on the primary, holds
+# what 50 already did); 2 of 50's rewritten for the fold, since an ESC 7
+# before ?1049h is now replaced by it. Six mutations caught: no save on
+# ?1049h (6 fail), no restore on ?1049l (6), saving after the switch (7),
+# restoring on 47 and 1047 too (2), restoring without a switch (1), the
+# live alternate cursor reflowed with the primary (2). 51: 410 ok, meson
+# test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=50
+pkgrel=51
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

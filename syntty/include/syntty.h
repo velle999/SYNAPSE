@@ -256,15 +256,13 @@ typedef struct {
 	 * pointer swap rather than a copy. */
 	st_row_t *alt;
 	bool      on_alt;
-	uint16_t  alt_cx, alt_cy, alt_style;   /* the cursor saved across 1049 */
-	bool      alt_wrap;                    /* ...and its pending wrap */
 
 	/* The DECSC/DECRC cursor (`ESC 7`, `CSI s`), ONE PER SCREEN: [0] the
 	 * primary's, [1] the alternate's, as xterm (`sc[whichBuf]`) and foot
-	 * (`grid->saved_cursor`) keep it. Its POSITION lives here, beside the
-	 * 1049 one, because a resize has to carry [0] with the text it was
-	 * saved on — the parser cannot see a reflow. Its style is the parser's
-	 * (st_vt_t.saved_style[]). */
+	 * (`grid->saved_cursor`) keep it. ?1049h saves into [0] and ?1049l
+	 * restores from it, as both do. Its POSITION lives here because a resize
+	 * has to carry [0] with the text it was saved on — the parser cannot see
+	 * a reflow. Its style is the parser's (st_vt_t.saved_style[]). */
 	struct {
 		uint16_t cx, cy;
 		bool     wrap;                     /* the wrap owed after that cell */
@@ -337,7 +335,7 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows);
  *
  * ⚠ Nothing scrolled off the alternate screen reaches the scrollback — see the
  * definition. That is what the feature is FOR. */
-void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor);
+void st_grid_alt_screen(st_grid_t *g, bool enable);
 
 /* Intern a style, returning its index. Identical styles always return the
  * same index, which is what makes a 16-bit field in the cell enough. */

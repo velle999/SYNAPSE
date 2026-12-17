@@ -116,12 +116,13 @@ static uint32_t style_hash(const st_style_t *s)
  *
  *   COLLECT, if one is paid for (style_collect_due). Mark every index that
  *   something can still hold — every cell of the screen, of the alternate
- *   screen and of the scrollback, plus the current style and the one saved
- *   across 1049 — compact the survivors to the front IN ORDER (so index 0
+ *   screen and of the scrollback, plus the current style — compact the
+ *   survivors to the front IN ORDER (so index 0
  *   stays the default), rewrite every cell through the remap, and rehash.
  *   Nothing outside the grid holds an index: the renderer resolves
- *   cell->style at draw time, the parser's saved cursor keeps a STYLE (not an
- *   index), and pooled row buffers are zeroed when reused. A remapped cell
+ *   cell->style at draw time, the parser's saved cursors (DECSC and 1049
+ *   alike) keep a STYLE (not an index), and pooled row buffers are zeroed
+ *   when reused. A remapped cell
  *   draws exactly what it drew, so no row needs repainting.
  *
  *   GROW, if more than half the limit is still live after collecting, or if
@@ -230,8 +231,8 @@ static void each_row(st_grid_t *g, void (*fn)(st_row_t *, void *), void *ctx)
 
 /* Marking records, for every style, the NEWEST row that still uses it — an
  * ordinal: 1 for the oldest scrollback row, `count` for the newest, `count+1`
- * for either screen, and UINT32_MAX for what is never given up (the default,
- * the current style, the one saved across 1049). 0 means unused. */
+ * for either screen, and UINT32_MAX for what is never given up (the default
+ * and the current style). 0 means unused. */
 #define STYLE_KEEP UINT32_MAX
 
 static void mark_row(uint32_t *last, uint32_t n, const st_row_t *r, uint32_t ord)
@@ -270,7 +271,6 @@ static void style_collect(st_grid_t *g, uint32_t keep_max)
 	uint32_t *last = xcalloc(n, sizeof *last);
 	last[0] = STYLE_KEEP;
 	if (g->cur_style < n) last[g->cur_style] = STYLE_KEEP;
-	if (g->alt_style < n) last[g->alt_style] = STYLE_KEEP;
 	uint32_t screens = g->count + 1;
 	for (uint16_t y = 0; y < g->rows; y++)
 		mark_row(last, n, &g->screen[y], screens);
@@ -313,7 +313,6 @@ static void style_collect(st_grid_t *g, uint32_t keep_max)
 	style_remap_t rm = { remap, n };
 	each_row(g, remap_row, &rm);
 	g->cur_style = g->cur_style < n ? remap[g->cur_style] : 0;
-	g->alt_style = g->alt_style < n ? remap[g->alt_style] : 0;
 	g->nstyles = k;
 	g->style_collections++;
 	g->styles_dropped += dropped;
@@ -991,7 +990,11 @@ char *st_sel_text(const st_grid_t *g)
  * Allocated LAZILY. A session that never opens a full-screen program never
  * pays for a second screen, and most of the startup budget this project is
  * built around is spent on exactly this kind of "just in case". */
-void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
+/* The switch alone. The cursor 1049 saves and restores is the primary's
+ * DECSC one, which the parser owns the style of (vt.c, set_mode); leaving
+ * by itself keeps the cursor where the alternate screen had it, as xterm
+ * and foot do for 47 and 1047. */
+void st_grid_alt_screen(st_grid_t *g, bool enable)
 {
 	if (enable == g->on_alt)
 		return;
@@ -1003,12 +1006,6 @@ void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
 	}
 
 	g->style_released = true;   /* see style_collect_due() */
-	if (enable && save_cursor) {
-		g->alt_cx = g->cx;
-		g->alt_cy = g->cy;
-		g->alt_style = g->cur_style;
-		g->alt_wrap = g->wrap_next;
-	}
 
 	/* A pointer swap, not a copy: `alt` always holds whichever screen is not
 	 * being shown. */
@@ -1024,21 +1021,6 @@ void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
 		for (uint16_t y = 0; y < g->rows; y++)
 			clear_row(&g->screen[y], g->cols, 0);
 		st_move_to(g, 0, 0);
-	} else if (save_cursor) {
-		g->cx = g->alt_cx < g->cols ? g->alt_cx : 0;
-		g->cy = g->alt_cy < g->rows ? g->alt_cy : 0;
-		g->cur_style = g->alt_style;
-		/* ⛔ AND THE PENDING WRAP, WHICH UNTIL 0.1.0-47 WAS NOT TOUCHED. The
-		 * cursor came back by assignment, so `wrap_next` stayed whatever the
-		 * FULL-SCREEN PROGRAM left it: a program whose last write ended on
-		 * the last column made the shell's next character wrap to the row
-		 * below the restored cursor. And a wrap pending when the program
-		 * started was lost the other way — the next character overwrote the
-		 * last column. The pending wrap is part of the saved cursor (xterm's
-		 * CursorRestore sets do_wrap from it; foot measures the same), so it
-		 * comes back with it — and only at the last column, the one place a
-		 * wrap can be pending, in case the saved column no longer is. */
-		g->wrap_next = g->alt_wrap && g->cx == g->cols - 1;
 	}
 
 	/* The whole surface is different now — including anything that was
@@ -1632,8 +1614,8 @@ static int em_cell(emit_t *e, const st_row_t *r, int x, int n)
 	return x + 1;
 }
 
-/* A cursor the reflow carries across: the live one, the one saved across
- * 1049, the DECSC one. It is followed by the CELL it is on, which moves with
+/* A cursor the reflow carries across: the live one, the primary's saved one
+ * (DECSC and 1049 both). It is followed by the CELL it is on, which moves with
  * its text, and comes out at that cell's new place. */
 typedef struct {
 	uint16_t *cx, *cy;   /* the old screen cell in, the new one out */
@@ -1877,17 +1859,17 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	 * history and truncates the shell's text instead. */
 	st_row_t **prim  = g->on_alt ? &g->alt    : &g->screen;
 	st_row_t **other = g->on_alt ? &g->screen : &g->alt;
-	uint16_t   pcx   = g->on_alt ? g->alt_cx   : g->cx;
-	uint16_t   pcy   = g->on_alt ? g->alt_cy   : g->cy;
-	bool       pwrap = g->on_alt ? g->alt_wrap : g->wrap_next;
-
-	/* The primary's cursor first — the screen keeps it in view — then the
-	 * primary's DECSC cursor, which moves with its text whichever screen is
-	 * on show. The alternate's is on a screen that is not reflowed: below. */
-	track_t t[2] = {
-		{ &pcx, &pcy, &pwrap, -1, 0 },
-		{ &g->saved[0].cx, &g->saved[0].cy, &g->saved[0].wrap, -1, 0 },
-	};
+	/* The cursor the screen keeps in view goes first. On the primary that
+	 * is the live one, and the primary's saved cursor follows its text too.
+	 * On the alternate screen the live cursor is not on the primary at all,
+	 * and the one that matters there is the saved one ?1049l will restore.
+	 * The alternate's own saved cursor is on a screen that is not reflowed:
+	 * below. */
+	track_t t[2];
+	int nt = 0;
+	if (!g->on_alt)
+		t[nt++] = (track_t){ &g->cx, &g->cy, &g->wrap_next, -1, 0 };
+	t[nt++] = (track_t){ &g->saved[0].cx, &g->saved[0].cy, &g->saved[0].wrap, -1, 0 };
 
 	/* The pool holds buffers of the OLD width; a row_alloc that handed one
 	 * out now would return a buffer too short for a row. */
@@ -1896,7 +1878,7 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	g->npool = 0;
 	g->pool_cols = cols;
 
-	reflow_primary(g, prim, oldrows, cols, rows, t, 2);
+	reflow_primary(g, prim, oldrows, cols, rows, t, nt);
 
 	/* ⚠ AND THE SCREEN THAT IS NOT ON SHOW. After this ran on one screen
 	 * alone, the other was left at the OLD row count while g->rows described
@@ -1918,16 +1900,9 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	 * a wrap pending on its alternate screen, the next character overwrote
 	 * the last. */
 	if (g->on_alt) {
-		g->alt_cx = pcx;
-		g->alt_cy = pcy;
-		g->alt_wrap = pwrap;
 		if (g->cx > cols - 1) g->cx = (uint16_t)(cols - 1);
 		if (g->cy > rows - 1) g->cy = (uint16_t)(rows - 1);
 		g->wrap_next = false;
-	} else {
-		g->cx = pcx;
-		g->cy = pcy;
-		g->wrap_next = pwrap;
 	}
 	/* ...and so is the cursor saved on it, whichever screen is on show. */
 	if (g->saved[1].cx > cols - 1) g->saved[1].cx = (uint16_t)(cols - 1);
