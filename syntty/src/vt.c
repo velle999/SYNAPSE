@@ -555,9 +555,21 @@ static void set_mode(st_vt_t *vt, bool on)
 			 * are still emitted in the wild by different programs. */
 			case 1049:
 			case 1047:
-			case 47:
+			case 47: {
+				/* The pending wrap on the way out. 1049 restores the one
+				 * saved with the cursor (st_grid_alt_screen). 1047 leaves
+				 * through a clear of the alternate screen, which resets it
+				 * — xterm's ClearScreen calls ResetWrap, and foot measures
+				 * the same — so the program's last write cannot make the
+				 * shell's first character wrap. 47 switches only and keeps
+				 * it, as xterm does (foot drops it there too). Only on an
+				 * actual switch: `?1047l` on the primary changes nothing. */
+				bool was_alt = g->on_alt;
 				st_grid_alt_screen(g, on, p == 1049);
+				if (p == 1047 && was_alt && !on)
+					g->wrap_next = false;
 				break;
+			}
 
 			default: vt->unhandled_csi++; break;
 			}

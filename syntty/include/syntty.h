@@ -257,6 +257,7 @@ typedef struct {
 	st_row_t *alt;
 	bool      on_alt;
 	uint16_t  alt_cx, alt_cy, alt_style;   /* the cursor saved across 1049 */
+	bool      alt_wrap;                    /* ...and its pending wrap */
 
 	/* Modes a program turns on that only the renderer and the input layer
 	 * care about. Kept here because the parser is what is told about them. */

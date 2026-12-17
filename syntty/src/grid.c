@@ -1007,6 +1007,7 @@ void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
 		g->alt_cx = g->cx;
 		g->alt_cy = g->cy;
 		g->alt_style = g->cur_style;
+		g->alt_wrap = g->wrap_next;
 	}
 
 	/* A pointer swap, not a copy: `alt` always holds whichever screen is not
@@ -1027,6 +1028,17 @@ void st_grid_alt_screen(st_grid_t *g, bool enable, bool save_cursor)
 		g->cx = g->alt_cx < g->cols ? g->alt_cx : 0;
 		g->cy = g->alt_cy < g->rows ? g->alt_cy : 0;
 		g->cur_style = g->alt_style;
+		/* ⛔ AND THE PENDING WRAP, WHICH UNTIL 0.1.0-47 WAS NOT TOUCHED. The
+		 * cursor came back by assignment, so `wrap_next` stayed whatever the
+		 * FULL-SCREEN PROGRAM left it: a program whose last write ended on
+		 * the last column made the shell's next character wrap to the row
+		 * below the restored cursor. And a wrap pending when the program
+		 * started was lost the other way — the next character overwrote the
+		 * last column. The pending wrap is part of the saved cursor (xterm's
+		 * CursorRestore sets do_wrap from it; foot measures the same), so it
+		 * comes back with it — and only at the last column, the one place a
+		 * wrap can be pending, in case the saved column no longer is. */
+		g->wrap_next = g->alt_wrap && g->cx == g->cols - 1;
 	}
 
 	/* The whole surface is different now — including anything that was
@@ -1830,6 +1842,7 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	if (g->on_alt) {
 		g->alt_cx = pcx;
 		g->alt_cy = pcy;
+		g->alt_wrap = false;   /* as the live one is, just below */
 		if (g->cx > cols - 1) g->cx = (uint16_t)(cols - 1);
 		if (g->cy > rows - 1) g->cy = (uint16_t)(rows - 1);
 	} else {

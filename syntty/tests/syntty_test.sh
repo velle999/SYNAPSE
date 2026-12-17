@@ -407,6 +407,54 @@ else
         || bad "...and so do the older ?47 and ?1047 forms (got '$back47')"
 fi
 
+# ── the pending wrap across the alternate screen ────────────────────────────
+#
+# ⛔ UNTIL 47, LEAVING 1049 KEPT THE FULL-SCREEN PROGRAM'S PENDING WRAP: the
+# cursor came back by assignment and `wrap_next` was never touched, so a
+# program whose last write ended on the last column made the shell's next
+# character wrap to the row below — and a wrap pending when the program
+# STARTED was lost, the next character overwriting the last column. The
+# pending wrap is part of the saved cursor (xterm's CursorRestore; foot, in
+# a window, answers CPR the same for every case here except 47).
+# altwrap STREAM ROW — the cursor ("CX,CY", 0-based) and screen row ROW
+# (1-based), 20x6, as "CX,CY|ROW TEXT".
+altwrap() {
+    local c r
+    c=$(printf "$1" | "$ST" dump - --cols=20 --rows=6 --stats 2>&1 >/dev/null | awk '/^cursor/{print $2}')
+    r=$(printf "$1" | "$ST" dump - --cols=20 --rows=6 2>/dev/null | sed -n "$2p")
+    printf '%s|%s' "$c" "$r"
+}
+pad19='                   '
+
+got=$(altwrap '\033[H\033[?1049h\033[5;999Hx\033[?1049lX' 1)
+[ "$got" = "1,0|X" ] \
+    && ok "leaving 1049 does not keep the full-screen program's pending wrap" \
+    || bad "leaving 1049 does not keep the full-screen program's pending wrap (got '$got')"
+
+got=$(altwrap '\033[5;999Hx\033[?1049habc\033[?1049lY' 6)
+[ "$got" = "1,5|Y" ] \
+    && ok "...and a wrap pending when it was entered comes back with the cursor" \
+    || bad "...and a wrap pending when it was entered comes back with the cursor (got '$got')"
+
+# 1047 leaves through a clear of the alternate screen, which resets the wrap
+# in xterm (ClearScreen -> ResetWrap) and in foot.
+got=$(altwrap '\033[?1047h\033[1;999Hx\033[?1047lQ' 1)
+[ "$got" = "19,0|${pad19}Q" ] \
+    && ok "leaving 1047 drops the alternate screen's pending wrap" \
+    || bad "leaving 1047 drops the alternate screen's pending wrap (got '$got')"
+
+# 47 switches and nothing else, and xterm keeps the wrap there. foot drops
+# it; this follows xterm, which is where the mode comes from.
+got=$(altwrap '\033[?47h\033[1;999Hx\033[?47lQ' 2)
+[ "$got" = "1,1|Q" ] \
+    && ok "...and 47, which only switches, keeps it as xterm does" \
+    || bad "...and 47, which only switches, keeps it as xterm does (got '$got')"
+
+got=$(altwrap '\033[1;999Hx\033[?1047lQ' 2)
+[ "$got" = "1,1|Q" ] \
+    && ok "...and ?1047l on the primary screen changes nothing" \
+    || bad "...and ?1047l on the primary screen changes nothing (got '$got')"
+
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \
         | "$ST" --cols=10 --rows=2 dump - --stats 2>&1)
@@ -2509,12 +2557,9 @@ else
         || bad "...the screen hidden behind a full-screen program keeps its colours (got $c)"
 
     # And the style SAVED across 1049, which is an index held by no cell.
-    # ⚠ 2,999 and not 3,000: a flood that ends ON the last column leaves a
-    # wrap pending, and leaving the alternate screen keeps it — restoring the
-    # cursor assigns cx/cy and never clears wrap_next. foot clears it. A
-    # separate bug, open as of 46; with 3,000 X would land on row 1 and this
-    # would be testing that instead.
-    { dead; printf '\033[48;2;7;7;7m\033[?1049h'; flood 2999; printf '\033[?1049lX'; } > "$T/st5"
+    # (3,000 cells end ON the last column, leaving a wrap pending; 46 kept it
+    # on leaving, and this flood was 2,999 to dodge that. Fixed in 47.)
+    { dead; printf '\033[48;2;7;7;7m\033[?1049h'; flood 3000; printf '\033[?1049lX'; } > "$T/st5"
     c=$(bgat "$T/st5" 0,0 --cols=100 --rows=40)
     [ "$c" = "070707" ] \
         && ok "...and the style saved across the alternate screen comes back intact" \

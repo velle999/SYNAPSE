@@ -479,13 +479,42 @@
 # remapped, oldest not given up, no starvation guard. 46: 374 ok, meson test
 # 2/2, ASan build 2/2, damage-check identical across the ceiling stream.
 
+# ── 0.1.0-47: the pending wrap across the alternate screen ─────────────────
+#
+# Leaving 1049 restored the cursor by assignment and never touched
+# wrap_next, so it kept whatever the full-screen program left: if its last
+# write ended on the last column, the shell's next character wrapped to the
+# row below the restored cursor. And a wrap pending when the program started
+# was lost — the next character overwrote the last column instead.
+#
+# The pending wrap is now saved with the cursor on entering 1049 and
+# restored with it (xterm's CursorRestore sets do_wrap from the saved
+# cursor), only where the cursor is back at the last column; a resize while
+# on the alternate screen drops it, as it already dropped the live one.
+# Leaving 1047 resets it, as xterm's ClearScreen does on that path; 47
+# keeps it, as xterm does. In a window, CPR now matches foot 1.28 for both
+# 1049 cases (1;2 and 6;2, was 2;2 and 5;160) and for 1047 (1;128); foot
+# also drops it on 47, where this follows xterm.
+#
+# Not fixed here: DECSC/DECRC (ESC 7 / ESC 8) do not save the pending wrap
+# either — ESC 8 goes through st_move_to_abs, which clears it — so a wrap
+# pending at ESC 7 is lost at ESC 8. xterm saves it there too and foot
+# answers 6;2 where this answers 5;160. Older than 47.
+#
+# Test: 5 new; 3 fail on 46, the other 2 hold 47 and a ?1047l sent on the
+# primary to what they were (the second shown to fail without the was_alt
+# check). The 46 style test's flood goes back to 3,000 cells, which ends on
+# the last column and failed on 46 for this reason. The resize path is
+# covered by code only: `dump --resize` runs after the stream, so nothing
+# can be printed after it. 47: 379 ok, meson test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=46
+pkgrel=47
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
