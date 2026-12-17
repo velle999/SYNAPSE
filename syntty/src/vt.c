@@ -690,6 +690,53 @@ static void xtversion(st_vt_t *vt)
 		vt->unhandled_csi++;
 }
 
+/* ── the saved cursor: DECSC/DECRC (`ESC 7`/`ESC 8`) and `CSI s`/`CSI u` ──
+ *
+ * ONE PAIR, called from both dispatchers. They were two copies that matched
+ * each other, and both lacked the same field.
+ *
+ * ⚠ THE PENDING WRAP IS PART OF WHAT IS SAVED. A line that exactly fills the
+ * width leaves the cursor on the last column with the wrap still owed to the
+ * next character. A program that saves there, draws somewhere else and
+ * restores has to get that owed wrap back. xterm keeps it in the saved cursor
+ * (`sc->wrap_flag`, cursor.c CursorSave2, put back "after CursorSet/ResetWrap"
+ * in CursorRestoreFlags) on the word of Mattias Engdegård's wraptest, which it
+ * quotes — the VT420 manual's "wrap flag" is the DECAWM mode, which DECSC does
+ * not save — and foot 1.28 measured the same. Until 0.1.0-48 the restore went through st_move_to_abs(), which
+ * clears the flag, so the next character overwrote the last cell instead of
+ * starting the next line. Measured in a real window, `CSI 5;999 H` `x` `ESC 7`
+ * `CSI H` `abc` `ESC 8` `Y`: foot reports 6;2, syntty reported 5;<width>.
+ *
+ * It comes back only if the cursor came back to the LAST COLUMN, the same rule
+ * as the alternate screen's restore (grid.c, st_grid_alt_screen): a pending
+ * wrap means the cursor is parked there, and the print path relies on it. A
+ * window made wider since the save brings the cursor back short of the
+ * margin, where an owed wrap would start the next character on a new line
+ * and mark this row as wrapped into it — which the next reflow would join.
+ *
+ * What a RESIZE should do with an owed wrap is the resize's question, not
+ * this one's. Today it drops the live cursor's, so the next character
+ * overwrites the last one written; foot 1.28 moves the cursor to the next
+ * cell instead, for the live and the saved cursor alike, and moves the saved
+ * one with the reflowed text — which this saved cursor does not follow. */
+static void save_cursor(st_vt_t *vt)
+{
+	st_grid_t *g = vt->g;
+	vt->saved_cx    = g->cx;
+	vt->saved_cy    = g->cy;
+	vt->saved_style = vt->style;
+	vt->saved_wrap  = g->wrap_next;
+}
+
+static void restore_cursor(st_vt_t *vt)
+{
+	st_grid_t *g = vt->g;
+	vt->style = vt->saved_style;
+	g->cur_style = st_style_intern(g, &vt->style);
+	st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
+	g->wrap_next = vt->saved_wrap && g->cx == g->cols - 1;
+}
+
 /* ── CSI dispatch ───────────────────────────────────────────────────────── */
 
 static void csi_dispatch(st_vt_t *vt, uint8_t final)
@@ -832,15 +879,8 @@ static void csi_dispatch(st_vt_t *vt, uint8_t final)
 			vt->unhandled_csi++;
 		break;
 	}
-	case 's':
-		vt->saved_cx = g->cx; vt->saved_cy = g->cy;
-		vt->saved_style = vt->style;
-		break;
-	case 'u':
-		vt->style = vt->saved_style;
-		g->cur_style = st_style_intern(g, &vt->style);
-		st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
-		break;
+	case 's': save_cursor(vt);    break;
+	case 'u': restore_cursor(vt); break;
 	case 'c': device_attributes(vt); break;
 	case 'q': xtversion(vt); break;
 	default:
@@ -856,15 +896,8 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 {
 	st_grid_t *g = vt->g;
 	switch (b) {
-	case '7':
-		vt->saved_cx = g->cx; vt->saved_cy = g->cy;
-		vt->saved_style = vt->style;
-		break;
-	case '8':
-		vt->style = vt->saved_style;
-		g->cur_style = st_style_intern(g, &vt->style);
-		st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
-		break;
+	case '7': save_cursor(vt);    break;
+	case '8': restore_cursor(vt); break;
 	case 'D': st_newline(g); break;
 	case 'E': st_carriage_return(g); st_newline(g); break;
 	case 'M':

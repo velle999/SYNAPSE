@@ -455,6 +455,74 @@ got=$(altwrap '\033[1;999Hx\033[?1047lQ' 2)
     && ok "...and ?1047l on the primary screen changes nothing" \
     || bad "...and ?1047l on the primary screen changes nothing (got '$got')"
 
+# ── the pending wrap in the saved cursor: ESC 7 / ESC 8, CSI s / CSI u ──────
+#
+# ⛔ UNTIL 48, A RESTORE DROPPED THE PENDING WRAP. ESC 8 and CSI u moved the
+# cursor back with the move that clears it, so a cursor saved on the last
+# column after a full line came back owing nothing, and the next character
+# overwrote the last cell instead of starting the next line. xterm keeps the
+# wrap in the saved cursor (cursor.c, CursorSave2 and CursorRestoreFlags);
+# foot, in a window, answers CPR the same as each of the first five here.
+# \x1b, not \033: printf may read `\0337` as the one octal byte 0337.
+pad9='         '
+
+got=$(altwrap '\033[5;999Hx\x1b7\033[Habc\x1b8Y' 6)
+[ "$got" = "1,5|Y" ] \
+    && ok "ESC 8 brings back a wrap that was pending at ESC 7" \
+    || bad "ESC 8 brings back a wrap that was pending at ESC 7 (got '$got')"
+
+got=$(altwrap '\033[5;999Hx\033[s\033[Habc\033[uY' 6)
+[ "$got" = "1,5|Y" ] \
+    && ok "...and so does CSI u, from CSI s" \
+    || bad "...and so does CSI u, from CSI s (got '$got')"
+
+got=$(altwrap '\033[5;999Hx\x1b7\033[H\x1b8\033[H\x1b8Y' 6)
+[ "$got" = "1,5|Y" ] \
+    && ok "...and a second restore of the same save brings it back again" \
+    || bad "...and a second restore of the same save brings it back again (got '$got')"
+
+got=$(altwrap '\033[5;999H\x1b7\033[Habc\x1b8Y' 5)
+[ "$got" = "19,4|${pad19}Y" ] \
+    && ok "a cursor saved on the last column with no wrap owed comes back owing none" \
+    || bad "a cursor saved on the last column with no wrap owed comes back owing none (got '$got')"
+
+got=$(altwrap '\033[5;10H\x1b7\033[1;999Hx\x1b8Y' 5)
+[ "$got" = "10,4|${pad9}Y" ] \
+    && ok "a wrap owed when ESC 8 arrives, and not at ESC 7, is dropped" \
+    || bad "a wrap owed when ESC 8 arrives, and not at ESC 7, is dropped (got '$got')"
+
+# A window made WIDER between the save and the restore brings the cursor back
+# short of the margin, where a wrap cannot be pending: the next character
+# stays on that row and the row is not marked as wrapped into the next. Only
+# the row is asserted. WHERE on it is the resize's rule, and that differs:
+# syntty's resize drops an owed wrap, so Y lands on the x; foot's moves the
+# cursor one cell on, so Y lands after it.
+printf '\x1b8Y' > "$T/restore"
+c=$(printf '\033[1;999Hx\x1b7' \
+    | "$ST" dump - --cols=10 --rows=3 --resize=20x3 --then="$T/restore" --stats 2>&1 >/dev/null \
+    | awk '/^cursor/{print $2}')
+scr=$(printf '\033[1;999Hx\x1b7' \
+      | "$ST" dump - --cols=10 --rows=3 --resize=20x3 --then="$T/restore" 2>/dev/null)
+r1=$(printf '%s\n' "$scr" | sed -n 1p); r2=$(printf '%s\n' "$scr" | sed -n 2p)
+if [ "${c#*,}" = 0 ] && [ "${r1%Y}" != "$r1" ] && [ -z "$r2" ]; then
+    ok "...but not into a window made wider since, where it is short of the margin"
+else
+    bad "...but not into a window made wider since, where it is short of the margin (cursor '$c', rows '$r1' '$r2')"
+fi
+
+# The STYLE comes back too. Nothing asserted it while the two restores were
+# separate copies; 48 made them one, and removing the line from it passed
+# every test above. A on a red background, saved after it, reset, B written
+# below, restored: C must share A's style index, not the plain 0.
+for pair in '\x1b7:\x1b8:ESC 8' '\033[s:\033[u:CSI u'; do
+    sv=${pair%%:*}; rest=${pair#*:}; rs=${rest%%:*}; name=${rest#*:}
+    got=$(printf "\033[41mA${sv}\033[0m\033[2;1HB${rs}C" \
+          | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null | sed -n 2p | sed 's/^  | //')
+    [ "$got" = "11" ] \
+        && ok "$name restores the saved colour with the position" \
+        || bad "$name restores the saved colour with the position (style row '$got')"
+done
+
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \
         | "$ST" --cols=10 --rows=2 dump - --stats 2>&1)

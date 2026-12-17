@@ -508,13 +508,56 @@
 # covered by code only: `dump --resize` runs after the stream, so nothing
 # can be printed after it. 47: 379 ok, meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-48: the pending wrap in the saved cursor ──────────────────────────
+#
+# DECSC/DECRC (ESC 7 / ESC 8) and CSI s / CSI u saved the position and the
+# style but not the pending wrap, and the restore went through
+# st_move_to_abs, which clears it. A cursor saved on the last column after a
+# full line came back owing nothing, so the next character overwrote the
+# last cell instead of starting the next line.
+#
+# The two copies of save and restore are now one pair (vt.c, save_cursor and
+# restore_cursor), and the saved cursor carries the wrap, as xterm's does
+# (cursor.c, CursorSave2 and CursorRestoreFlags). It comes back only where
+# the cursor is back at the last column, the rule 47 uses for the alternate
+# screen. In a window, CPR now matches foot 1.28 for ESC 7/8 and CSI s/u
+# (6;2, was 5;160), for a second restore of the same save (6;2), with no
+# wrap owed at the save (5;<width>), and with a wrap owed only when the
+# restore arrives (5;11).
+#
+# `syntty dump --then=FILE` feeds a second stream after the resizes, so the
+# suite can print into a window that has just changed size.
+#
+# Not fixed here, all older than 48, measured against foot 1.28 in a headless
+# window resized while the program ran:
+#  - RIS (ESC c) leaves the saved cursor as it was, so ESC 8 after a reset
+#    restores the old position and colour. xterm's reset saves the home
+#    cursor; foot answers 1;1 where this answers 5;10.
+#  - The ESC 7 position does not follow the reflow, where the alternate
+#    screen's saved cursor and the live one do. Narrowed from 237 columns to
+#    125, ESC 8 then a character answers 2;2; foot, from 190 to 100, 2;92,
+#    the cell after the reflowed text.
+#  - A resize drops an owed wrap, live or saved, so the next character
+#    overwrites the last one written. foot moves the cursor one cell on
+#    instead: widened from 100 columns it answers 1;102, this, widened from
+#    125, 1;126.
+#
+# Test: 8 new. 3 fail on 47; 2 hold what 47 already did (no wrap owed at the
+# save; one owed only at the restore); 1 checks that a window widened between
+# save and restore keeps the next character on the row, and fails without
+# the last-column check (47 has no --then to run it); 2 check that ESC 8 and
+# CSI u restore the colour, which nothing asserted: dropping that line passed
+# all 385 other tests. Mutations caught: wrap not saved (3 fail), no
+# last-column check (1), colour not restored (2), CSI u bypassing the helper
+# (1). 48: 387 ok, meson test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=47
+pkgrel=48
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

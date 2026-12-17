@@ -584,9 +584,11 @@ typedef struct {
 
 	/* DECSC/DECRC and CSI s/u. The saved cursor carries the STYLE too —
 	 * restoring the position and not the colour is how a full-screen program
-	 * leaves the rest of the session painted in its last attribute. */
+	 * leaves the rest of the session painted in its last attribute — and the
+	 * pending wrap (vt.c, save_cursor). */
 	uint16_t   saved_cx, saved_cy;
 	st_style_t saved_style;
+	bool       saved_wrap;
 
 	/* What the program asked for that this stage does not draw. Counted, not
 	 * ignored silently — "it rendered nothing" and "it was never sent" are

@@ -87,6 +87,8 @@ static const char *usage_opts =
 "                            thing, where the output is the point\n"
 "  --resize=COLSxROWS        resize the grid after the stream, before dumping\n"
 "                            — repeatable, in order, so a DRAG can be tested\n"
+"  --then=FILE               dump: feed FILE after the resizes, as a program\n"
+"                            writing to a window that has just changed size\n"
 "\n"
 "fit WxH [--bar=PX] [--cell=WxH]   the cells a window that many pixels across\n"
 "                            holds, floor included — the arithmetic a\n"
@@ -149,6 +151,11 @@ typedef struct {
 	 * express that, so the suite could not express it either. */
 	const char *resize[512];
 	int         nresize;
+	/* --then=FILE: a second stream, fed AFTER the resizes. A program keeps
+	 * writing once its window has changed size, and anything it saved before
+	 * — the DECSC cursor, the alternate screen's — is restored into the new
+	 * size. Without this the suite could resize only after the last byte. */
+	const char *then;
 	const char *config;      /* --config=FILE, or NULL for the usual place */
 	bool        no_config;   /* ignore the file entirely — what tests use */
 	const st_config_t *cfg;  /* what was read, for whatever paints */
@@ -375,6 +382,12 @@ static int cmd_dump(const opts_t *o, const char *path)
 	 * A parser is only stream-safe if something proves it. */
 	st_vt_feed(&vt, buf, len);
 	apply_resize(o, &g);
+	if (o->then) {
+		size_t tlen = 0;
+		uint8_t *tbuf = slurp(o->then, &tlen);
+		st_vt_feed(&vt, tbuf, tlen);
+		free(tbuf);
+	}
 	if (o->view)
 		st_grid_view_scroll(&g, o->view);
 	for (int j = 0; j < o->jump; j++) {
@@ -1591,6 +1604,7 @@ int main(int argc, char **argv)
 				die(_("--resize: too many"));
 			o.resize[o.nresize++] = a + 9;
 		}
+		else if (!strncmp(a, "--then=", 7))        o.then = a + 7;
 		else if (!strncmp(a, "--config=", 9))      o.config = a + 9;
 		else if (!strcmp(a, "--no-config"))        o.no_config = true;
 		else if (!strncmp(a, "--click=", 8))       o.click = a + 8;
