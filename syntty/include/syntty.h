@@ -259,6 +259,15 @@ typedef struct {
 	uint16_t  alt_cx, alt_cy, alt_style;   /* the cursor saved across 1049 */
 	bool      alt_wrap;                    /* ...and its pending wrap */
 
+	/* The DECSC/DECRC cursor (`ESC 7`, `CSI s`). Its POSITION lives here,
+	 * beside the 1049 one, because a resize has to carry it with the text it
+	 * was saved on — the parser cannot see a reflow. Its style is the
+	 * parser's (st_vt_t.saved_style). One slot for both screens; it
+	 * remembers which one it was saved on, since only the primary reflows. */
+	uint16_t  saved_cx, saved_cy;
+	bool      saved_wrap;                  /* the wrap owed after that cell */
+	bool      saved_on_alt;
+
 	/* Modes a program turns on that only the renderer and the input layer
 	 * care about. Kept here because the parser is what is told about them. */
 	bool     cursor_visible;   /* DECTCEM, ?25 */
@@ -584,11 +593,10 @@ typedef struct {
 
 	/* DECSC/DECRC and CSI s/u. The saved cursor carries the STYLE too —
 	 * restoring the position and not the colour is how a full-screen program
-	 * leaves the rest of the session painted in its last attribute — and the
-	 * pending wrap (vt.c, save_cursor). */
-	uint16_t   saved_cx, saved_cy;
+	 * leaves the rest of the session painted in its last attribute. The
+	 * position and the pending wrap are the grid's (st_grid_t.saved_cx), so
+	 * that a resize can move them; see vt.c, save_cursor. */
 	st_style_t saved_style;
-	bool       saved_wrap;
 
 	/* What the program asked for that this stage does not draw. Counted, not
 	 * ignored silently — "it rendered nothing" and "it was never sent" are

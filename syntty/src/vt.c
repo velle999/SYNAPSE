@@ -709,23 +709,26 @@ static void xtversion(st_vt_t *vt)
  *
  * It comes back only if the cursor came back to the LAST COLUMN, the same rule
  * as the alternate screen's restore (grid.c, st_grid_alt_screen): a pending
- * wrap means the cursor is parked there, and the print path relies on it. A
- * window made wider since the save brings the cursor back short of the
- * margin, where an owed wrap would start the next character on a new line
- * and mark this row as wrapped into it — which the next reflow would join.
+ * wrap means the cursor is parked there, and the print path relies on it.
  *
- * What a RESIZE should do with an owed wrap is the resize's question, not
- * this one's. Today it drops the live cursor's, so the next character
- * overwrites the last one written; foot 1.28 moves the cursor to the next
- * cell instead, for the live and the saved cursor alike, and moves the saved
- * one with the reflowed text — which this saved cursor does not follow. */
+ * ⚠ THE POSITION AND THE WRAP ARE KEPT IN THE GRID, not here, since 0.1.0-49.
+ * A resize reflows the primary screen, and a saved cursor left behind at its
+ * old coordinates restores onto whatever text has moved there since:
+ * narrowed from 237 columns to 125, a cursor saved just after the last
+ * character of a line went back to the OLD row, and the next character
+ * landed at the start of the row below; foot writes it in the cell after
+ * that character, where the line now ends. st_grid_resize carries it with
+ * the text, as it carries the live one, and settles the owed wrap the way
+ * foot does. The style stays here; it is the parser's, and a resize does
+ * not change it. */
 static void save_cursor(st_vt_t *vt)
 {
 	st_grid_t *g = vt->g;
-	vt->saved_cx    = g->cx;
-	vt->saved_cy    = g->cy;
+	g->saved_cx     = g->cx;
+	g->saved_cy     = g->cy;
+	g->saved_wrap   = g->wrap_next;
+	g->saved_on_alt = g->on_alt;
 	vt->saved_style = vt->style;
-	vt->saved_wrap  = g->wrap_next;
 }
 
 static void restore_cursor(st_vt_t *vt)
@@ -733,8 +736,8 @@ static void restore_cursor(st_vt_t *vt)
 	st_grid_t *g = vt->g;
 	vt->style = vt->saved_style;
 	g->cur_style = st_style_intern(g, &vt->style);
-	st_move_to_abs(g, vt->saved_cx, vt->saved_cy);
-	g->wrap_next = vt->saved_wrap && g->cx == g->cols - 1;
+	st_move_to_abs(g, g->saved_cx, g->saved_cy);
+	g->wrap_next = g->saved_wrap && g->cx == g->cols - 1;
 }
 
 /* ── CSI dispatch ───────────────────────────────────────────────────────── */
@@ -929,6 +932,13 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 		g->mouse_sgr       = false;
 		g->bracketed_paste = false;
 		g->origin          = false;
+		/* ⚠ AND THE SAVED CURSOR, which until 0.1.0-49 outlived the reset:
+		 * ESC 8 after `reset` went back to where the dead program had saved
+		 * it, in its colour. xterm's reset ends by saving the cursor it has
+		 * just homed (charproc.c, ReallyReset: CursorSet(0,0), CursorSave),
+		 * and foot measured the same: 1;1 where this answered 5;10. Last,
+		 * so what it saves is the reset state: home, plain, no wrap owed. */
+		save_cursor(vt);
 		break;
 	default:
 		vt->unhandled_esc++;

@@ -491,25 +491,6 @@ got=$(altwrap '\033[5;10H\x1b7\033[1;999Hx\x1b8Y' 5)
     && ok "a wrap owed when ESC 8 arrives, and not at ESC 7, is dropped" \
     || bad "a wrap owed when ESC 8 arrives, and not at ESC 7, is dropped (got '$got')"
 
-# A window made WIDER between the save and the restore brings the cursor back
-# short of the margin, where a wrap cannot be pending: the next character
-# stays on that row and the row is not marked as wrapped into the next. Only
-# the row is asserted. WHERE on it is the resize's rule, and that differs:
-# syntty's resize drops an owed wrap, so Y lands on the x; foot's moves the
-# cursor one cell on, so Y lands after it.
-printf '\x1b8Y' > "$T/restore"
-c=$(printf '\033[1;999Hx\x1b7' \
-    | "$ST" dump - --cols=10 --rows=3 --resize=20x3 --then="$T/restore" --stats 2>&1 >/dev/null \
-    | awk '/^cursor/{print $2}')
-scr=$(printf '\033[1;999Hx\x1b7' \
-      | "$ST" dump - --cols=10 --rows=3 --resize=20x3 --then="$T/restore" 2>/dev/null)
-r1=$(printf '%s\n' "$scr" | sed -n 1p); r2=$(printf '%s\n' "$scr" | sed -n 2p)
-if [ "${c#*,}" = 0 ] && [ "${r1%Y}" != "$r1" ] && [ -z "$r2" ]; then
-    ok "...but not into a window made wider since, where it is short of the margin"
-else
-    bad "...but not into a window made wider since, where it is short of the margin (cursor '$c', rows '$r1' '$r2')"
-fi
-
 # The STYLE comes back too. Nothing asserted it while the two restores were
 # separate copies; 48 made them one, and removing the line from it passed
 # every test above. A on a red background, saved after it, reset, B written
@@ -522,6 +503,106 @@ for pair in '\x1b7:\x1b8:ESC 8' '\033[s:\033[u:CSI u'; do
         && ok "$name restores the saved colour with the position" \
         || bad "$name restores the saved colour with the position (style row '$got')"
 done
+
+# ── the saved cursor across a reset and a resize ────────────────────────────
+#
+# ⛔ UNTIL 49, THREE THINGS. A reset (ESC c) left the saved cursor alone, so
+# ESC 8 after `reset` went back to the dead program's position and colour;
+# xterm's reset saves the cursor it has just homed, and foot answers 1;1.
+# The ESC 7 position stayed at its old coordinates through a reflow, where
+# the text it was saved on had moved. And every resize dropped an owed wrap,
+# so the next character overwrote the last one written; foot moves the
+# cursor to the cell after that character when the new row has room for
+# one, and keeps the wrap owed when it does not. foot, in a window resized
+# while the program ran, agrees with each case below that it can be put to.
+#
+# rz STREAM THEN GEOMETRY RESIZE N — STREAM into COLSxROWS, the resize, then
+# THEN: "CX,CY|row 1|...|row N".
+rz() {
+    local c scr
+    printf "$2" > "$T/then"
+    c=$(printf "$1" | "$ST" dump - --cols="${3%x*}" --rows="${3#*x}" --resize="$4" \
+            --then="$T/then" --stats 2>&1 >/dev/null | awk '/^cursor/{print $2}')
+    scr=$(printf "$1" | "$ST" dump - --cols="${3%x*}" --rows="${3#*x}" --resize="$4" \
+              --then="$T/then" 2>/dev/null | sed -n "1,${5}p" | paste -sd'|')
+    printf '%s|%s' "$c" "$scr"
+}
+
+got=$(altwrap '\033[5;10H\x1b7\x1bc\x1b8X' 1)
+[ "$got" = "1,0|X" ] \
+    && ok "ESC c resets the saved cursor: ESC 8 after it goes home" \
+    || bad "ESC c resets the saved cursor: ESC 8 after it goes home (got '$got')"
+
+# Back to plain BEFORE the reset: the reset's own erase is not what this asks.
+got=$(printf '\033[41m\x1b7\033[0m\x1bc\x1b8X' \
+      | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null | sed -n 2p | sed 's/^  | //')
+[ "$got" = "0" ] \
+    && ok "...and to the plain style, not the one saved before it" \
+    || bad "...and to the plain style, not the one saved before it (style row '$got')"
+
+got=$(rz 'abcdefghijklmno\033[1;12H\x1b7\033[3;1H' '\x1b8Y' 20x4 10x4 2)
+[ "$got" = "2,1|abcdefghij|kYmno" ] \
+    && ok "ESC 7 on a character follows it when the line re-wraps" \
+    || bad "ESC 7 on a character follows it when the line re-wraps (got '$got')"
+
+got=$(rz 'abcdefghijklmno\033[5;5H\x1b7\033[1;1H' '\x1b8Y' 20x6 10x6 6)
+[ "$got" = "5,5|abcdefghij|klmno||||    Y" ] \
+    && ok "...and on a blank row below the text, stays as far below it" \
+    || bad "...and on a blank row below the text, stays as far below it (got '$got')"
+
+# The tracking itself, on the LIVE cursor: the cell is placed before the
+# cursor is, so one that moves to the next row takes the cursor with it.
+got=$(rz 'abcdefghijklmno\033[1;11H' 'Y' 20x4 10x4 2)
+[ "$got" = "1,1|abcdefghij|Ylmno" ] \
+    && ok "a cursor on the first character to move to the next row goes with it" \
+    || bad "a cursor on the first character to move to the next row goes with it (got '$got')"
+
+got=$(rz 'ab\xe6\x97\xa5cd\033[1;4H' '' 20x3 10x3 1)
+[ "$got" = "3,0|ab日cd" ] \
+    && ok "...and one on the right half of a wide glyph stays on the glyph" \
+    || bad "...and one on the right half of a wide glyph stays on the glyph (got '$got')"
+
+got=$(rz '\033[1;10Hx' 'Y' 10x3 20x3 1)
+[ "$got" = "11,0|         xY" ] \
+    && ok "a wrap owed at the edge of a widened window: the next character follows the last" \
+    || bad "a wrap owed at the edge of a widened window: the next character follows the last (got '$got')"
+
+got=$(rz 'abcdefghijklmnopqrst' 'Y' 20x4 15x4 2)
+[ "$got" = "6,1|abcdefghijklmno|pqrstY" ] \
+    && ok "...and in a narrowed one, where the line now ends mid-row" \
+    || bad "...and in a narrowed one, where the line now ends mid-row (got '$got')"
+
+got=$(rz '\033[1;20Hx' 'Y' 20x4 10x4 3)
+[ "$got" = "1,2||         x|Y" ] \
+    && ok "...and stays owed where the character still ends a row" \
+    || bad "...and stays owed where the character still ends a row (got '$got')"
+
+got=$(rz '\033[1;10Hx\x1b7' '\x1b8Y' 10x3 20x3 1)
+[ "$got" = "11,0|         xY" ] \
+    && ok "...and a wrap owed at ESC 7 is settled the same way before ESC 8" \
+    || bad "...and a wrap owed at ESC 7 is settled the same way before ESC 8 (got '$got')"
+
+got=$(rz 'abcdefghijklmnopqrst\x1b7\033[3;1H' '\x1b8Y' 20x4 15x4 2)
+[ "$got" = "6,1|abcdefghijklmno|pqrstY" ] \
+    && ok "...narrowed as well as widened" \
+    || bad "...narrowed as well as widened (got '$got')"
+
+got=$(rz '\033[1;10Hx\033[?1049h' '\033[?1049lY' 10x3 20x3 1)
+[ "$got" = "11,0|         xY" ] \
+    && ok "...and so is one owed when 1049 was entered" \
+    || bad "...and so is one owed when 1049 was entered (got '$got')"
+
+# The alternate screen is cut to size, not reflowed: a wrap owed there is
+# dropped, as foot drops it (widened from 100 columns, it answered 1;101).
+got=$(rz '\033[?1049h\033[1;10Hx' 'Y' 10x3 20x3 1)
+[ "$got" = "10,0|         Y" ] \
+    && ok "on the alternate screen a resize drops the owed wrap, as foot does" \
+    || bad "on the alternate screen a resize drops the owed wrap, as foot does (got '$got')"
+
+got=$(rz '\033[?1049h\033[1;10Hx\x1b7\033[3;1H' '\x1b8Y' 10x3 20x3 1)
+[ "$got" = "10,0|         Y" ] \
+    && ok "...and for an ESC 7 made there, which the primary's reflow leaves alone" \
+    || bad "...and for an ESC 7 made there, which the primary's reflow leaves alone (got '$got')"
 
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \

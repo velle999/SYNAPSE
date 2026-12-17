@@ -1632,16 +1632,45 @@ static int em_cell(emit_t *e, const st_row_t *r, int x, int n)
 	return x + 1;
 }
 
+/* A cursor the reflow carries across: the live one, the one saved across
+ * 1049, the DECSC one. It is followed by the CELL it is on, which moves with
+ * its text, and comes out at that cell's new place. */
+typedef struct {
+	uint16_t *cx, *cy;   /* the old screen cell in, the new one out */
+	bool     *wrap;      /* the wrap owed after that cell, in and out */
+	int       row, col;  /* where the cell landed among the emitted rows */
+} track_t;
+
 /* Re-wrap the primary screen AND the scrollback at the new width, then decide
  * which of the result is on screen and which is history.
  *
- * The cursor is carried in and out: it is on a row of TEXT, that row has just
- * moved and may have become two rows, and clamping it instead — which is what
- * this did before — leaves it pointing at whatever text now happens to be at
- * that index. */
+ * The cursors are carried in and out: each is on a row of TEXT, that row has
+ * just moved and may have become two rows, and clamping one instead — which
+ * is what this did before — leaves it pointing at whatever text now happens
+ * to be at that index. t[0] is the cursor the screen keeps in view; the rest
+ * go wherever their text went.
+ *
+ * ⚠ A CURSOR IS PLACED WHERE ITS CELL LANDED, which is known only once the
+ * cell is down. Until 0.1.0-49 it was placed where the cell was ABOUT to go:
+ * a cell that did not fit on the row moved to the next one, and the cursor
+ * stayed behind on the row it left, one cell short — narrowed from 20
+ * columns to 10, a cursor on the 11th character came out on the 10th. And
+ * a cursor on the right half of a wide glyph matched no cell at all (the
+ * walk steps over the half) and was put at the end of the line.
+ *
+ * ⚠ AND A WRAP OWED AFTER THE CELL IS SETTLED, NOT DROPPED. A line that
+ * filled the old width parks the cursor on its last character with the wrap
+ * still owed. At the new width that character may no longer end a row: then
+ * the cursor moves to the cell after it and owes nothing; where it still
+ * ends one, the wrap stays owed. This is foot's rule (grid.c,
+ * grid_resize_and_reflow, the `lcf` tests). Until 0.1.0-49 every resize
+ * dropped the wrap, so the next character overwrote the last one written:
+ * after a line that filled the width and a wider window, foot put the next
+ * character in the column after the line (101, for 100 columns), and this
+ * put it in the line's own last column (125, for 125), over its end. */
 static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
                            uint16_t oldrows, uint16_t cols, uint16_t rows,
-                           uint16_t *cx_io, uint16_t *cy_io)
+                           track_t *t, int nt)
 {
 	st_row_t *prim = *prim_p;
 
@@ -1663,7 +1692,7 @@ static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
 	g->scrolled = 0;
 
 	/* ── how much of the screen is real ─────────────────────────────────── */
-	int last_sig = *cy_io;              /* the cursor's row always counts */
+	int last_sig = *t[0].cy;            /* the cursor's row always counts */
 	for (int y = oldrows - 1; y >= 0; y--)
 		if (row_used(&prim[y]) > 0) {
 			if (y > last_sig)
@@ -1678,13 +1707,15 @@ static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
 	/* ── re-wrap ────────────────────────────────────────────────────────── */
 	emit_t e = { g, NULL, 0, 0, cols, 0 };
 	int screen_first = -1;    /* the emitted row the screen's first row is on */
-	int cur_row = -1, cur_col = 0;
 	int total = (int)nsb + nscr;
 	bool prev_wrapped = false;
 
+	for (int k = 0; k < nt; k++)
+		t[k].row = -1;
+
 	for (int i = 0; i < total; i++) {
 		st_row_t *r = (i < (int)nsb) ? &sb[i] : &prim[i - (int)nsb];
-		bool on_cursor_row = i >= (int)nsb && i - (int)nsb == (int)*cy_io;
+		int sy = i - (int)nsb;    /* the screen row; negative in the history */
 
 		if (!prev_wrapped) {
 			em_row(&e, false);
@@ -1712,29 +1743,59 @@ static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
 		if (r->wrapped && n > 0 &&
 		    r->cells[n - 1].cp == 0 && r->cells[n - 1].width == 0)
 			n--;
+		/* Decided once per ROW, and an unwatched row takes the plain loop:
+		 * the history is nearly every row a drag re-wraps, and no cursor is
+		 * on any of it. Testing each cell instead made a 100-step drag over
+		 * 10,000 lines 40% slower; this way it times the same as 0.1.0-48. */
+		bool watched = false;
+		for (int k = 0; k < nt; k++)
+			if (t[k].row < 0 && sy == (int)*t[k].cy)
+				watched = true;
+
 		int x = 0;
-		while (x < n) {
-			if (on_cursor_row && x == (int)*cx_io && cur_row < 0) {
-				cur_row = e.n - 1;
-				cur_col = e.col;
-			}
+		while (!watched && x < n)
 			x = em_cell(&e, r, x, n);
+		while (x < n) {
+			int pn = e.n, pc = e.col;
+			int nx = em_cell(&e, r, x, n);
+			/* em_cell starts at most one row, and only to put the cell at
+			 * its start. [x, nx) is the cell with any wide-glyph half. */
+			int at_row = e.n - 1, at_col = (e.n != pn) ? 0 : pc;
+			for (int k = 0; k < nt; k++)
+				if (t[k].row < 0 && sy == (int)*t[k].cy &&
+				    (int)*t[k].cx >= x && (int)*t[k].cx < nx) {
+					t[k].row = at_row;
+					t[k].col = at_col + ((int)*t[k].cx - x);
+				}
+			x = nx;
 		}
-		if (on_cursor_row && cur_row < 0) {
+		for (int k = 0; k < nt; k++) {
+			if (t[k].row >= 0 || sy != (int)*t[k].cy)
+				continue;
 			/* Past the text on its own row — a cursor on a blank line, or
 			 * parked at the end of a prompt whose padding was dropped. */
-			int over = (int)*cx_io - n;
+			int over = (int)*t[k].cx - n;
 			if (over < 0)
 				over = 0;
-			cur_row = e.n - 1;
-			cur_col = e.col + over;
-			while (cur_col >= cols) {
-				cur_col -= cols;
-				cur_row++;
+			t[k].row = e.n - 1;
+			t[k].col = e.col + over;
+			while (t[k].col >= cols) {
+				t[k].col -= cols;
+				t[k].row++;
 			}
 		}
 		prev_wrapped = r->wrapped;
 	}
+
+	/* A saved cursor below the last line of output is on a row of the blank
+	 * tail, which is not re-wrapped: it stays as far below the text as it
+	 * was. foot moves it the same (5;5 became 6;5 when a line above it
+	 * became two rows). t[0] never gets here; its row always counts. */
+	for (int k = 0; k < nt; k++)
+		if (t[k].row < 0) {
+			t[k].row = e.n - 1 + ((int)*t[k].cy - last_sig);
+			t[k].col = *t[k].cx;
+		}
 
 	for (uint32_t i = 0; i < nsb; i++)
 		free(sb[i].cells);
@@ -1756,8 +1817,8 @@ static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
 		start = screen_first;  /* the blank tail takes it; the text stays put */
 	if (start < 0)
 		start = 0;
-	if (cur_row >= 0 && cur_row - start > rows - 1)
-		start = cur_row - (rows - 1);
+	if (t[0].row - start > rows - 1)
+		start = t[0].row - (rows - 1);
 	if (start < 0)
 		start = 0;
 
@@ -1778,16 +1839,18 @@ static void reflow_primary(st_grid_t *g, st_row_t **prim_p,
 	free(e.v);
 	*prim_p = ns;
 
-	if (cur_row < 0) {
-		*cx_io = 0;
-		*cy_io = 0;
-	} else {
-		int cy = cur_row - start;
+	for (int k = 0; k < nt; k++) {
+		int cy = t[k].row - start;
+		int cx = t[k].col;
 		if (cy < 0)        cy = 0;
 		if (cy > rows - 1) cy = rows - 1;
-		if (cur_col > cols - 1) cur_col = cols - 1;
-		*cx_io = (uint16_t)cur_col;
-		*cy_io = (uint16_t)cy;
+		if (cx > cols - 1) cx = cols - 1;
+		if (*t[k].wrap && cx + 1 < cols) {
+			cx++;
+			*t[k].wrap = false;
+		}
+		*t[k].cx = (uint16_t)cx;
+		*t[k].cy = (uint16_t)cy;
 	}
 }
 
@@ -1814,8 +1877,17 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	 * history and truncates the shell's text instead. */
 	st_row_t **prim  = g->on_alt ? &g->alt    : &g->screen;
 	st_row_t **other = g->on_alt ? &g->screen : &g->alt;
-	uint16_t   pcx   = g->on_alt ? g->alt_cx  : g->cx;
-	uint16_t   pcy   = g->on_alt ? g->alt_cy  : g->cy;
+	uint16_t   pcx   = g->on_alt ? g->alt_cx   : g->cx;
+	uint16_t   pcy   = g->on_alt ? g->alt_cy   : g->cy;
+	bool       pwrap = g->on_alt ? g->alt_wrap : g->wrap_next;
+
+	/* The primary's cursor first — the screen keeps it in view — then the
+	 * DECSC one, if it was saved on the primary. Saved on the alternate
+	 * screen, it is on a screen that is not reflowed: see below. */
+	track_t t[2] = { { &pcx, &pcy, &pwrap, -1, 0 } };
+	int nt = 1;
+	if (!g->saved_on_alt)
+		t[nt++] = (track_t){ &g->saved_cx, &g->saved_cy, &g->saved_wrap, -1, 0 };
 
 	/* The pool holds buffers of the OLD width; a row_alloc that handed one
 	 * out now would return a buffer too short for a row. */
@@ -1824,7 +1896,7 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	g->npool = 0;
 	g->pool_cols = cols;
 
-	reflow_primary(g, prim, oldrows, cols, rows, &pcx, &pcy);
+	reflow_primary(g, prim, oldrows, cols, rows, t, nt);
 
 	/* ⚠ AND THE SCREEN THAT IS NOT ON SHOW. After this ran on one screen
 	 * alone, the other was left at the OLD row count while g->rows described
@@ -1839,17 +1911,29 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	g->top  = 0;
 	g->bot  = (uint16_t)(rows - 1);
 
+	/* The ALTERNATE screen is cut to size, not reflowed, so a cursor on it
+	 * is clamped and owes no wrap: the character it was owed after may be
+	 * gone, and the program redraws on SIGWINCH anyway. foot does the same
+	 * (grid.c, grid_resize_without_reflow) — widened from 100 columns with
+	 * a wrap pending on its alternate screen, the next character overwrote
+	 * the last. */
 	if (g->on_alt) {
 		g->alt_cx = pcx;
 		g->alt_cy = pcy;
-		g->alt_wrap = false;   /* as the live one is, just below */
+		g->alt_wrap = pwrap;
 		if (g->cx > cols - 1) g->cx = (uint16_t)(cols - 1);
 		if (g->cy > rows - 1) g->cy = (uint16_t)(rows - 1);
+		g->wrap_next = false;
 	} else {
 		g->cx = pcx;
 		g->cy = pcy;
+		g->wrap_next = pwrap;
 	}
-	g->wrap_next = false;
+	if (g->saved_on_alt) {
+		if (g->saved_cx > cols - 1) g->saved_cx = (uint16_t)(cols - 1);
+		if (g->saved_cy > rows - 1) g->saved_cy = (uint16_t)(rows - 1);
+		g->saved_wrap = false;
+	}
 	/* Reading history while the window changes shape: the row that offset
 	 * named is not that row any more. Snap to live rather than to a
 	 * neighbour of what they were looking at. */

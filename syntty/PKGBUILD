@@ -551,13 +551,72 @@
 # last-column check (1), colour not restored (2), CSI u bypassing the helper
 # (1). 48: 387 ok, meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-49: the saved cursor across a reset and a resize ──────────────────
+#
+# Three faults older than 48, found while making it, each measured against
+# foot 1.28 in a headless window resized while the program ran (wlr-randr
+# against cage's headless output; syntty 237/125 columns, foot 190/100).
+#
+# A reset (ESC c) left the DECSC cursor alone, so ESC 8 after `reset` went
+# back to the dead program's position and colour. The reset now ends by
+# saving the cursor it has just homed, as xterm's ReallyReset does: 1;1, as
+# foot (was 5;10).
+#
+# The ESC 7 position stayed at its old coordinates through a reflow, so it
+# restored onto whatever text had moved there. Its position and pending wrap
+# now live in the grid (st_grid_t.saved_*), beside the 1049 cursor, with the
+# screen it was saved on; the reflow carries a primary-screen save with its
+# text as it carries the live cursor (2;1 on the character that moved, as
+# foot). A save on a blank row below the text stays as far below it (6;5, as
+# foot). A save on the alternate screen, which is cut rather than reflowed,
+# is clamped.
+#
+# Every resize dropped an owed wrap, so the next character overwrote the last
+# one written. The reflow now settles it as foot does (grid.c,
+# grid_resize_and_reflow): where the line's last character no longer ends a
+# row the cursor moves to the cell after it; where it still does, the wrap
+# stays owed. For the live, the 1049 and the ESC 7 cursor alike (47 dropped
+# the 1049 one). On the alternate screen it is dropped, as foot drops it
+# there (1;126 here, 1;101 foot). CPR after the next character: widened
+# 1;127 (foot 1;102), narrowed 2;114 (foot 2;92), the cell after the
+# character in both; was 1;126 and 2;113, on it.
+#
+# Fixed with them, in the tracking the reflow had to be rewritten for: a
+# cursor was placed where its cell was ABOUT to go, so a cell that moved to
+# the next row left the cursor one short (on the 10th character of 20
+# narrowed to 10, not the 11th; 2;1 now, as foot), and a cursor on the right
+# half of a wide glyph was put at the end of the line. Rows no cursor is on
+# take the plain loop: a 100-step drag over 10,000 lines times the same as
+# 48 (0.6 s; testing every cell made it 0.87 s), and the screen and history
+# it leaves are byte-identical to 48's.
+#
+# Not fixed here, found while making it, older than 49:
+#  - ESC c erases the screen BEFORE it resets the colour, so a program that
+#    died with a background set leaves the whole screen painted in it (47
+#    and 48 the same). xterm resets the colours first (ReallyReset).
+#  - ESC c stays on the alternate screen: a later ?1049l brings back the
+#    shell's old text. xterm (FromAlternate) and foot (DECRQM ?1049 answers
+#    2 after it) leave it.
+#  - One DECSC slot serves both screens, so ESC 8 on the primary can restore
+#    a cursor saved on the alternate. xterm (sc[whichBuf]) and foot
+#    (grid->saved_cursor) keep one per screen.
+#
+# Test: 14 new, 12 failing on 48; the other 2 hold foot's alternate-screen
+# rule, which 48 already followed, and catch a save there being reflowed.
+# 48's widened-window test now asserts the exact cell. Ten mutations caught:
+# reset not saving (2 fail), ESC 7 not tracked (4), tracked on the alternate
+# screen (1), cursor placed before its cell (1), wide-glyph half unmatched
+# (1), wrap dropped (6), wrap kept without moving on (5), blank-tail save
+# flattened (1), alternate-screen wrap kept (1), no row ever watched (9).
+# 49: 400 ok, meson test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=48
+pkgrel=49
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
