@@ -1882,12 +1882,12 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	bool       pwrap = g->on_alt ? g->alt_wrap : g->wrap_next;
 
 	/* The primary's cursor first — the screen keeps it in view — then the
-	 * DECSC one, if it was saved on the primary. Saved on the alternate
-	 * screen, it is on a screen that is not reflowed: see below. */
-	track_t t[2] = { { &pcx, &pcy, &pwrap, -1, 0 } };
-	int nt = 1;
-	if (!g->saved_on_alt)
-		t[nt++] = (track_t){ &g->saved_cx, &g->saved_cy, &g->saved_wrap, -1, 0 };
+	 * primary's DECSC cursor, which moves with its text whichever screen is
+	 * on show. The alternate's is on a screen that is not reflowed: below. */
+	track_t t[2] = {
+		{ &pcx, &pcy, &pwrap, -1, 0 },
+		{ &g->saved[0].cx, &g->saved[0].cy, &g->saved[0].wrap, -1, 0 },
+	};
 
 	/* The pool holds buffers of the OLD width; a row_alloc that handed one
 	 * out now would return a buffer too short for a row. */
@@ -1896,7 +1896,7 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 	g->npool = 0;
 	g->pool_cols = cols;
 
-	reflow_primary(g, prim, oldrows, cols, rows, t, nt);
+	reflow_primary(g, prim, oldrows, cols, rows, t, 2);
 
 	/* ⚠ AND THE SCREEN THAT IS NOT ON SHOW. After this ran on one screen
 	 * alone, the other was left at the OLD row count while g->rows described
@@ -1929,11 +1929,10 @@ void st_grid_resize(st_grid_t *g, uint16_t cols, uint16_t rows)
 		g->cy = pcy;
 		g->wrap_next = pwrap;
 	}
-	if (g->saved_on_alt) {
-		if (g->saved_cx > cols - 1) g->saved_cx = (uint16_t)(cols - 1);
-		if (g->saved_cy > rows - 1) g->saved_cy = (uint16_t)(rows - 1);
-		g->saved_wrap = false;
-	}
+	/* ...and so is the cursor saved on it, whichever screen is on show. */
+	if (g->saved[1].cx > cols - 1) g->saved[1].cx = (uint16_t)(cols - 1);
+	if (g->saved[1].cy > rows - 1) g->saved[1].cy = (uint16_t)(rows - 1);
+	g->saved[1].wrap = false;
 	/* Reading history while the window changes shape: the row that offset
 	 * named is not that row any more. Snap to live rather than to a
 	 * neighbour of what they were looking at. */

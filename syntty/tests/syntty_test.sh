@@ -604,6 +604,56 @@ got=$(rz '\033[?1049h\033[1;10Hx\x1b7\033[3;1H' '\x1b8Y' 10x3 20x3 1)
     && ok "...and for an ESC 7 made there, which the primary's reflow leaves alone" \
     || bad "...and for an ESC 7 made there, which the primary's reflow leaves alone (got '$got')"
 
+# ── a reset, and a saved cursor for each screen ─────────────────────────────
+#
+# ⛔ UNTIL 50, THREE MORE. A reset (ESC c) erased the screen BEFORE it reset
+# the colour, so the erase painted with the dead program's background: a
+# whole window of red after `ESC [41m ESC c`. It stayed on the alternate
+# screen, so the next ?1049l brought back the shell's old text. And one
+# saved cursor served both screens, so a full-screen program's ESC 7
+# replaced the shell's. xterm resets the colours before ClearScreen, leaves
+# the alternate screen (FromAlternate) and keeps `sc[whichBuf]`; foot, in a
+# window, answers CPR the same as each case here, and a screenshot of it
+# after `ESC [41m ESC c` shows its default background.
+got=$(printf '\033[41mRED\x1bc' | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null \
+      | grep -c '^  |.*[1-9]')
+[ "$got" = 0 ] \
+    && ok "ESC c erases in the default colour, not the one it is resetting" \
+    || bad "ESC c erases in the default colour, not the one it is resetting ($got style rows not plain)"
+
+got=$(printf 'shell\033[?1049hVIM\x1bcZ\033[?1049l' | "$ST" dump - --cols=10 --rows=2 2>/dev/null | sed -n 1p)
+[ "$got" = "Z" ] \
+    && ok "ESC c leaves the alternate screen, and clears the primary" \
+    || bad "ESC c leaves the alternate screen, and clears the primary (row 1 '$got')"
+
+got=$(altwrap '\033[2;3H\x1b7\033[?1049h\033[4;5H\x1b7\033[?1049l\x1b8X' 2)
+[ "$got" = "3,1|  X" ] \
+    && ok "an ESC 7 on the alternate screen does not replace the primary's" \
+    || bad "an ESC 7 on the alternate screen does not replace the primary's (got '$got')"
+
+got=$(altwrap '\033[2;3H\x1b7\033[?1049h\033[4;5H\x1b8X' 1)
+[ "$got" = "1,0|X" ] \
+    && ok "...and ESC 8 on a screen with nothing saved goes home, not to the other's" \
+    || bad "...and ESC 8 on a screen with nothing saved goes home, not to the other's (got '$got')"
+
+# Each slot keeps its own colour: red saved on the primary, green on the
+# alternate; back on the primary, B must take A's style index.
+got=$(printf '\033[41mA\x1b7\033[0m\033[?1049h\033[42m\x1b7\033[0m\033[?1049l\033[2;1H\x1b8B' \
+      | "$ST" dump - --cols=6 --rows=2 --styled 2>/dev/null | sed -n 2p | sed 's/^  | //')
+[ "$got" = "11" ] \
+    && ok "...and each screen's saved colour is its own" \
+    || bad "...and each screen's saved colour is its own (style row '$got')"
+
+got=$(rz 'abcdefghijklmno\033[1;12H\x1b7\033[3;1H\033[?1049h' '\033[?1049l\x1b8Y' 20x4 10x4 2)
+[ "$got" = "2,1|abcdefghij|kYmno" ] \
+    && ok "the primary's saved cursor follows its text through a resize made on the alternate" \
+    || bad "the primary's saved cursor follows its text through a resize made on the alternate (got '$got')"
+
+got=$(altwrap '\033[?1049h\033[4;5H\x1b7\x1bc\033[?1049h\x1b8X' 1)
+[ "$got" = "1,0|X" ] \
+    && ok "ESC c resets the alternate screen's saved cursor as well as the primary's" \
+    || bad "ESC c resets the alternate screen's saved cursor as well as the primary's (got '$got')"
+
 # ── modes a program turns on that the input layer must obey ─────────────────
 modes=$(printf '\033[?1000h\033[?1006h\033[?2004h\033[?25l' \
         | "$ST" --cols=10 --rows=2 dump - --stats 2>&1)

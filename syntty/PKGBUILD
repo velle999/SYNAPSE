@@ -610,13 +610,54 @@
 # flattened (1), alternate-screen wrap kept (1), no row ever watched (9).
 # 49: 400 ok, meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-50: a reset, and a saved cursor for each screen ───────────────────
+#
+# Three faults older than 49, found while making it.
+#
+# ESC c erased the screen BEFORE it reset the colour, and an erase paints
+# with the current style, so a program that died with a background set left
+# the whole window in it. The colour is now reset first, as xterm's
+# ReallyReset resets it ahead of its ClearScreen. Screenshots of a headless
+# window after `ESC [41m RED ESC c`: 49 solid red, 50 and foot 1.28 the
+# default background.
+#
+# ESC c stayed on the alternate screen, so the next ?1049l brought back the
+# shell's old text over the new session. It now leaves it first, as xterm
+# (FromAlternate) and foot do; foot's DECRQM ?1049 answers set before the
+# reset and reset after. Window CPR for `shell`, ?1049h, ESC c, ?1049l:
+# 1;1 as foot (was 1;6, the cursor after "shell").
+#
+# One DECSC slot served both screens, so a full-screen program's ESC 7
+# replaced the shell's, and an ESC 8 on a screen with nothing saved went to
+# the other screen's save. Each screen now has its own, as xterm
+# (sc[whichBuf]) and foot (grid->saved_cursor) keep them: st_grid_t.saved[2]
+# and st_vt_t.saved_style[2]. A slot never saved to restores home and plain.
+# The primary's is carried through every reflow, whichever screen is up;
+# the alternate's is clamped and drops its wrap. 49's saved_on_alt is gone.
+# Window CPR as foot: an ESC 7 on each screen then ESC 8 on the primary
+# 2;3 (was 4;5); ESC 8 on the alternate with nothing saved there 1;1 (was
+# 2;3). ESC c resets both slots: home and plain, as xterm's save after its
+# reset is (foot homes both but keeps the saved colour).
+#
+# Not fixed here: xterm and foot save the 1049 cursor INTO the primary's
+# DECSC slot, so ?1049h replaces an earlier ESC 7 there; syntty keeps the
+# 1049 cursor separate (alt_cx). ESC 7 at 2;3, move to 5;5, ?1049h,
+# ?1049l, ESC 8: foot 5;5, syntty 2;3. Raised, not changed.
+#
+# Test: 7 new, 5 failing on 49; the other 2 catch the primary's slot not
+# being reflowed while the alternate is up, and a reset clearing only one
+# slot. Six mutations caught: reset staying on the alternate (1 fail), erase
+# before the colour reset (1), one slot (4), one saved colour (1), reset of
+# one slot only (1), reflow tracking the shown screen's slot (2). 50: 407
+# ok, meson test 2/2, ASan build 2/2.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=49
+pkgrel=50
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

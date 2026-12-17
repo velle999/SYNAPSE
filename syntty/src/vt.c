@@ -720,24 +720,34 @@ static void xtversion(st_vt_t *vt)
  * that character, where the line now ends. st_grid_resize carries it with
  * the text, as it carries the live one, and settles the owed wrap the way
  * foot does. The style stays here; it is the parser's, and a resize does
- * not change it. */
+ * not change it.
+ *
+ * ⚠ ONE SAVED CURSOR PER SCREEN, since 0.1.0-50: each screen saves to and
+ * restores from its own. Until then one slot served both, so a full-screen
+ * program's ESC 7 replaced the shell's, and an ESC 8 on the alternate
+ * screen with nothing saved there went to wherever the shell had saved.
+ * xterm keeps `sc[whichBuf]` and foot a `saved_cursor` per grid; a slot
+ * never saved to restores home and plain, as both do. The 1049 cursor is
+ * still its own (grid.c, alt_cx): xterm and foot save 1049 into the
+ * primary's slot, which this does not. */
 static void save_cursor(st_vt_t *vt)
 {
 	st_grid_t *g = vt->g;
-	g->saved_cx     = g->cx;
-	g->saved_cy     = g->cy;
-	g->saved_wrap   = g->wrap_next;
-	g->saved_on_alt = g->on_alt;
-	vt->saved_style = vt->style;
+	int s = g->on_alt;
+	g->saved[s].cx     = g->cx;
+	g->saved[s].cy     = g->cy;
+	g->saved[s].wrap   = g->wrap_next;
+	vt->saved_style[s] = vt->style;
 }
 
 static void restore_cursor(st_vt_t *vt)
 {
 	st_grid_t *g = vt->g;
-	vt->style = vt->saved_style;
+	int s = g->on_alt;
+	vt->style = vt->saved_style[s];
 	g->cur_style = st_style_intern(g, &vt->style);
-	st_move_to_abs(g, g->saved_cx, g->saved_cy);
-	g->wrap_next = g->saved_wrap && g->cx == g->cols - 1;
+	st_move_to_abs(g, g->saved[s].cx, g->saved[s].cy);
+	g->wrap_next = g->saved[s].wrap && g->cx == g->cols - 1;
 }
 
 /* ── CSI dispatch ───────────────────────────────────────────────────────── */
@@ -920,10 +930,26 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 	 * the attributes — which is all this did — fixes neither, and `reset`
 	 * appearing not to work is how somebody ends up closing the window. */
 	case 'c':
-		st_erase_display(g, 2);
-		st_move_to(g, 0, 0);
+		/* ⚠ OFF THE ALTERNATE SCREEN FIRST, which until 0.1.0-50 this
+		 * stayed on: `reset` after an editor died left the terminal on the
+		 * editor's screen, and the next ?1049l brought back the shell's old
+		 * text over the new session. xterm's reset leaves it (charproc.c,
+		 * ReallyReset: FromAlternate) and so does foot (DECRQM ?1049 answers
+		 * set before the reset, reset after). Not through the 1049 restore:
+		 * everything it would restore is reset below. The alternate screen
+		 * is cleared on its next entry, so nothing of the editor survives. */
+		if (g->on_alt)
+			st_grid_alt_screen(g, false, false);
+		/* ⚠ AND THE COLOUR BEFORE THE ERASE. The erase paints with the
+		 * current style, as every erase must (BCE); with the reset after
+		 * it, as until 0.1.0-50, a program that died with a background set
+		 * left the whole screen in it — `ESC [41m ESC c` gave a red
+		 * window. xterm resets the colours first (reset_SGR_Colors, ahead
+		 * of the ClearScreen). */
 		memset(&vt->style, 0, sizeof vt->style);
 		g->cur_style = st_style_intern(g, &vt->style);
+		st_erase_display(g, 2);
+		st_move_to(g, 0, 0);
 		g->autowrap = true;
 		st_set_region(g, 0, g->rows - 1);
 		g->app_cursor      = false;
@@ -936,9 +962,12 @@ static void esc_dispatch(st_vt_t *vt, uint8_t b)
 		 * ESC 8 after `reset` went back to where the dead program had saved
 		 * it, in its colour. xterm's reset ends by saving the cursor it has
 		 * just homed (charproc.c, ReallyReset: CursorSet(0,0), CursorSave),
-		 * and foot measured the same: 1;1 where this answered 5;10. Last,
-		 * so what it saves is the reset state: home, plain, no wrap owed. */
-		save_cursor(vt);
+		 * and foot measured the same: 1;1 where this answered 5;10. Both
+		 * screens' slots (foot homes both), to what a new terminal starts
+		 * with: home, plain, no wrap owed — all zeroes. Plain as xterm's
+		 * save is; foot keeps the old colour in the slot. */
+		memset(g->saved, 0, sizeof g->saved);
+		memset(vt->saved_style, 0, sizeof vt->saved_style);
 		break;
 	default:
 		vt->unhandled_esc++;
