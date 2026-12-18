@@ -322,6 +322,27 @@ def declined(job: str) -> list[dict]:
     return out
 
 
+def pictures(job: str) -> list[dict]:
+    """The pictures a job drew or showed — its own and its crew's or steps' —
+    oldest first, as vibe/pictures.py keeps them; one that has since been
+    cleared away is left out. From the `picture` events runner.py writes."""
+    from vibe import pictures as pics
+    with _db() as con:
+        rows = con.execute(
+            "SELECT detail FROM job_events WHERE kind = 'picture' AND"
+            " (job = ? OR substr(job, 1, ?) = ?) ORDER BY id",
+            (job, len(job) + 1, job + ".")).fetchall()
+    out, seen = [], set()
+    for (pid,) in rows:
+        if pid in seen:
+            continue
+        seen.add(pid)
+        meta = pics.get(pid or "")
+        if meta is not None:
+            out.append(meta)
+    return out
+
+
 def declined_line(items: list[dict], *, keep: int = 5, bullet: str = "• ") -> str:
     """The declined actions as lines, the first `keep` of them and how many
     more."""

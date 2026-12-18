@@ -25,6 +25,16 @@ arguments under it, and counts down: with no answer in 5 minutes it is
 declined, and the chat says so. The bar under it drains, and turns red in the
 last half minute.
 
+**It can answer with a picture.** When numbers compare or change, it draws a
+chart under its answer: bars, a line over time, or how one whole splits up
+(`draw_chart`). It can also show an image file from this machine
+(`show_image`). In the chat window the picture sits in the conversation, in the
+window's theme. **Numbers** lists the chart's values as text, and **Open**
+opens it full size. At the `vibe ❯` prompt the chart is printed as text, with
+the path of its file. Neither tool asks first, since neither changes anything.
+The newest 300 pictures are kept in `~/.local/share/vibe/pictures`, and `vibe
+jobs show` lists a run's pictures.
+
 **Everyday requests never reach a model.** "what time is it", "open youtube",
 "is firefox installed" are answered by `synsh`, which already answers them from
 a table in milliseconds. synsh is asked whether it claims a line — the list
@@ -693,7 +703,13 @@ account that sends the code becomes an owner. The bot answers its owners in a
 private chat and nobody else, and ignores group chats and server channels.
 Give each computer a bot of its own.
 
-Send the bot a task in plain words; the answer comes back as a reply. Each task
+Send the bot a task in plain words; the answer comes back as a reply. A chart
+or picture in the answer comes first, as a photo; a routine's report sends its
+pictures after the report. A chart needs `librsvg` to become a photo, and is
+sent as text without it. In Slack a picture needs the `files:write` scope,
+which apps made from the manifest before vibe 63 lack: add it under **OAuth &
+Permissions ▸ Scopes** and reinstall the app. Until then, charts arrive as
+text. Each task
 is a job of its own (`vibe jobs` lists it as `chat`), in Agent mode, under the
 same spending limits. A task carries on from the last six in the chat; `/new`
 starts afresh, and so do six hours without a message. `@researcher <task>`
@@ -846,6 +862,7 @@ is written down.
 
 - Agentic tool-call loop: reads files, writes files, edits files, runs bash commands, globs, greps
 - Reports what this machine actually is — CPU, memory, GPUs, drives — read off the machine, never guessed
+- Answers with a chart or a picture: drawn in the chat window, as text in the terminal, a photo in the chat app
 - System control: GPU stats, process management, systemd services, network info
 - Qwen3/Qwen3.5 thinking mode (chain-of-thought reasoning, toggleable at runtime)
 - Streaming output with Rich UI

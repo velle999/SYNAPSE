@@ -425,6 +425,12 @@ def _jobs_show(prefix: str) -> int:
     if refused:
         print(f"  not allowed ({len(refused)})")
         print(jobs.declined_line(refused, keep=50, bullet="    • "))
+    pics = jobs.pictures(j["id"])
+    if pics:
+        from vibe import pictures
+        print(f"  pictures ({len(pics)})")
+        for meta in pics:
+            print(f"    • {meta.get('title', '')}  {pictures.wire(meta)['src']}")
     ev = jobs.events(j["id"])
     if ev:
         print("  log")

@@ -75,7 +75,9 @@ DIRECT_MODES = frozenset({AUTO, AGENT})
 READ_ONLY_TOOLS = frozenset({"read_file", "glob", "grep", "list_dir",
                              "desktop_open", "system_info",
                              "todo_list", "habit_list", "goal_list",
-                             "pomodoro_status"})
+                             "pomodoro_status",
+                             # A plan may show what it read as a chart.
+                             "draw_chart", "show_image"})
 
 DESCRIPTION_SHELL = "runs it, once you say so"
 DESCRIPTION_DIRECT = "does it, with no model involved"

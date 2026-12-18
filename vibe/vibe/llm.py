@@ -16,6 +16,7 @@ from vibe import companion_tools
 from vibe import allow, mcp_host, skills
 from . import synapd_client
 from .tools import TOOL_MAP, TOOL_SCHEMAS, execute_tool
+from . import pictures
 
 
 SYSTEM_PROMPT = """\
@@ -1074,7 +1075,9 @@ class VibeModel:
                 self._messages.append({
                     "role": "tool",
                     "tool_call_id": tc.get("id", f"tc_{name}"),
-                    "content": result,
+                    # A picture's id is for the window and the ledger, which
+                    # read it off the record above (vibe/pictures.py).
+                    "content": pictures.for_model(result),
                 })
 
             # Prune after tool results to stay within context

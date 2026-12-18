@@ -976,6 +976,134 @@ FloatingWindow {
         }
     }
 
+    // A chart the model drew, or an image it showed (vibe/pictures.py): the
+    // picture, then Numbers — the chart as text, for whoever the colours do
+    // not reach — and Open, full size in the picture viewer. A chart comes in
+    // both themes and the window shows its own.
+    component PictureCard: Item {
+        id: pc
+        property var d: ({})
+        property bool numbers: false
+        readonly property bool chart: pc.d.kind === "chart"
+        readonly property string file: (root.isLight ? pc.d.light : pc.d.src) || pc.d.src || ""
+        readonly property string url: pc.file === "" ? ""
+            : "file://" + pc.file.split("/").map(encodeURIComponent).join("/")
+        // A chart is drawn 720 wide; shown no wider than reads comfortably.
+        // An image is never stretched past its own size (the engine read it
+        // off the file's header; 0 when it could not).
+        readonly property real cap: root.ui(pc.chart ? 600 : 520)
+        readonly property real picW: Math.min(pc.width, pc.cap, pc.chart || !pc.d.w ? pc.cap : pc.d.w)
+        // Where things ended up, for tests/window_test.sh.
+        readonly property alias shownH: pcImg.height
+        readonly property alias status: pcImg.status
+        readonly property alias numbersShown: pcNums.visible
+        implicitHeight: pcCol.implicitHeight
+
+        Column {
+            id: pcCol
+            width: pc.width
+            spacing: root.ui(4)
+            Image {
+                id: pcImg
+                width: pc.picW
+                height: pcImg.status === Image.Error ? 0
+                      : pc.chart ? (pc.d.w ? Math.round(pc.picW * pc.d.h / pc.d.w) : 0)
+                      : pc.d.w > 0 && pc.d.h > 0 ? Math.min(root.ui(420), Math.round(pc.picW * pc.d.h / pc.d.w))
+                      : pcImg.implicitWidth > 0
+                        ? Math.min(root.ui(420), Math.round(pc.picW * pcImg.implicitHeight / pcImg.implicitWidth))
+                        : root.ui(120)
+                source: pc.url
+                // Twice the widest it is shown, so it stays sharp on a HiDPI
+                // screen — and no more than an image's own pixels, which Qt
+                // would otherwise scale up to fill.
+                sourceSize.width: Math.round(pc.chart || !pc.d.w ? pc.cap * 2 : Math.min(pc.d.w, pc.cap * 2))
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                asynchronous: true
+                smooth: true
+                mipmap: true
+                Accessible.role: Accessible.Graphic
+                Accessible.name: pc.d.title || ""
+                Accessible.description: pc.d.text || ""
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: pcImg.status === Image.Ready
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Qt.openUrlExternally(pc.url)
+                }
+            }
+            Text {
+                visible: pcImg.status === Image.Error
+                width: pc.picW
+                text: "The picture could not be shown: " + pc.file
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: root.cBad
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            Item {
+                width: pc.picW
+                height: pcLinks.implicitHeight
+                Text {
+                    anchors { left: parent.left; right: pcLinks.left; rightMargin: root.ui(10)
+                              verticalCenter: parent.verticalCenter }
+                    text: pc.chart ? "" : (pc.d.title || "")
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    color: root.cDim
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(11)
+                }
+                Row {
+                    id: pcLinks
+                    anchors.right: parent.right
+                    spacing: root.ui(14)
+                    Text {
+                        id: pcNumbers
+                        visible: pc.chart && (pc.d.text || "") !== ""
+                        text: pc.numbers ? "Hide numbers" : "Numbers"
+                        color: pcNumArea.containsMouse ? root.cText : root.cAccent
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(11)
+                        MouseArea {
+                            id: pcNumArea
+                            anchors { fill: parent; margins: -5 }
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: pc.numbers = !pc.numbers
+                        }
+                    }
+                    Text {
+                        visible: pcImg.status !== Image.Error && pc.url !== ""
+                        text: "Open"
+                        color: pcOpenArea.containsMouse ? root.cText : root.cAccent
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(11)
+                        MouseArea {
+                            id: pcOpenArea
+                            anchors { fill: parent; margins: -5 }
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Qt.openUrlExternally(pc.url)
+                        }
+                    }
+                }
+            }
+            Text {
+                id: pcNums
+                visible: pc.numbers
+                width: pc.picW
+                text: pc.d.text || ""
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: root.cDim
+                font.family: "monospace"
+                font.pixelSize: root.ui(12)
+            }
+        }
+    }
+
     // The editor's own controls, in the window's colours.
     component FeButton: Rectangle {
         id: fb
@@ -1132,7 +1260,8 @@ FloatingWindow {
                                         : Math.max(0, (root.pendingUntil - root.pendingNow) / 1000)
     function mmss(s) { s = Math.ceil(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2) }
 
-    // The turns on screen. `kind` is who is speaking: me, it, tool, note, bad.
+    // The turns on screen. `kind` is who is speaking: me, it, tool, note, bad
+    // — or a card: flow, learned, briefed, picture (its JSON in `text`).
     ListModel { id: log }
 
     // ── The companion's own records ─────────────────────────────────────────
@@ -1416,6 +1545,9 @@ FloatingWindow {
             if (a !== "") root.say("tool", a + "…")
             else if (b !== "") root.say(b.indexOf("Error") === 0 ? "bad" : "tool",
                                         root.clip(b))
+        } else if (tag === "G") {
+            // A picture under the answer, in place of its tool's result.
+            root.say("picture", a)
         } else if (tag === "C") {
             if (b === "") {
                 // Nobody answered in time: the engine took it as a no.
@@ -2180,7 +2312,22 @@ FloatingWindow {
                 width: chat.width
                 readonly property bool card: turn.kind === "learned" || turn.kind === "briefed"
                 height: turn.kind === "flow" ? flowRow.height
+                        : turn.kind === "picture" ? picRow.height
                         : turn.card ? learnRow.height : bubble.height
+
+                // A chart drawn or an image shown, under the answer.
+                Loader {
+                    id: picRow
+                    active: turn.kind === "picture"
+                    width: turn.width
+                    height: picRow.item ? picRow.item.implicitHeight : 0
+                    sourceComponent: Component {
+                        PictureCard {
+                            width: picRow.width
+                            d: { try { return JSON.parse(turn.text) } catch (e) { return ({}) } }
+                        }
+                    }
+                }
 
                 // A workflow run: its picture, kept up to date as it goes.
                 Loader {
@@ -2221,7 +2368,7 @@ FloatingWindow {
 
                 Rectangle {
                     id: bubble
-                    visible: turn.kind !== "flow" && !turn.card
+                    visible: turn.kind !== "flow" && turn.kind !== "picture" && !turn.card
                     width: turn.width
                     height: body.implicitHeight + 16
                     radius: 8

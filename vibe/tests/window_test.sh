@@ -542,5 +542,105 @@ for size in "460 380" "1200 800"; do
     check "an ask with no time given shows no countdown, at $w wide" "true,false,false" "$(field AOLD "$ap")"
 done
 
+# ── pictures under the answer (vibe/pictures.py) ────────────────────────────
+# The G records as the engine sends them: a chart drawn, an image shown (a
+# small PNG written here), and a picture whose file has gone.
+python3 - "$HERE" "$T" > "$T/picdata.js" <<'PY'
+import io, json, os, struct, sys, zlib
+sys.path.insert(0, sys.argv[1])
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull
+os.environ["XDG_DATA_HOME"] = os.path.join(sys.argv[2], "pic-data")
+from vibe import pictures, serve
+def png(path, w, h):
+    raw = b"".join(b"\0" + bytes((40, 120, 220)) * w for _ in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+photo = os.path.join(sys.argv[2], "a photo.png")
+png(photo, 400, 300)
+chart = pictures.draw_chart(kind="bar", title="Disk use by folder", labels=["Videos", "Games", "Music"],
+                            series=[{"values": [412, 268, 61]}], unit="GB")
+shown = pictures.show_image(path=photo, caption="The desk, this morning")
+gone = pictures.draw_chart(kind="line", title="Gone", labels=["a", "b"], series=[{"values": [1, 2]}])
+os.remove(os.path.join(pictures.pictures_dir(), pictures.found(gone)["id"] + ".svg"))
+os.remove(os.path.join(pictures.pictures_dir(), pictures.found(gone)["id"] + ".light.svg"))
+out = io.StringIO()
+s = serve.Server(serve.Wire(out))
+s._stream(iter(["\x00TOOL_START\x00draw_chart\x00{}\x00", f"\x00TOOL_END\x00{chart}\x00",
+                "Videos take most of it.",
+                "\x00TOOL_START\x00show_image\x00{}\x00", f"\x00TOOL_END\x00{shown}\x00",
+                "\x00TOOL_START\x00draw_chart\x00{}\x00", f"\x00TOOL_END\x00{gone}\x00"]))
+print("var PRECS = %s;" % json.dumps(out.getvalue().splitlines()))
+PY
+
+picprobe() {  # picprobe <width> <height>
+    python3 - "$QML" "$T/picdata.js" "$1" "$2" > "$T/picprobe.qml" <<'PY'
+import sys
+src, data, w, h = open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3], sys.argv[4]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function picData() { %s return PRECS }
+    function cardOf(i) {
+        var t = chat.itemAtIndex(i)
+        if (!t) return null
+        for (var k = 0; k < t.children.length; k++)
+            if (t.children[k].item && t.children[k].item.d !== undefined) return t.children[k].item
+        return null
+    }
+    Timer { running: true; interval: 1200; onTriggered: {
+        var d = root.picData()
+        for (var i = 0; i < d.length; i++) root.onRecord(d[i])
+        pic2.start() } }
+    Timer { id: pic2; interval: 1500; onTriggered: {
+        var kinds = []
+        for (var i = 0; i < log.count; i++) kinds.push(log.get(i).kind)
+        console.log("PROWS=" + kinds.join(","))
+        var c = root.cardOf(1), p = root.cardOf(4), g = root.cardOf(6)
+        console.log("PREADY=" + (c ? c.status : -1) + "," + (p ? p.status : -1) + "," + (g ? g.status : -1))
+        console.log("PCHART=" + (c ? Math.round(c.picW) + "/" + Math.round(chat.width) : "none")
+                    + "," + (c && Math.abs(c.shownH - c.picW * c.d.h / c.d.w) <= 1 ? "ratio" : "off"))
+        console.log("PPHOTO=" + (p ? (Math.abs(p.shownH - p.picW * 0.75) <= 2 ? "ratio" : Math.round(p.shownH) + "/" + Math.round(p.picW)) : "none")
+                    + "," + (p ? (p.picW <= 400 ? "own" : "stretched:" + Math.round(p.picW)) : ""))
+        console.log("PTHEME=" + (c ? (c.file === c.d.src) + "," + (c.d.light.indexOf(".light.svg") > 0) : "none"))
+        console.log("PGONE=" + (g ? g.shownH + "," + (g.height > 0) : "none"))
+        root.picBefore = c ? c.height : 0
+        if (c) c.numbers = true
+        pic3.start() } }
+    property real picBefore: 0
+    Timer { id: pic3; interval: 300; onTriggered: {
+        var c = root.cardOf(1)
+        console.log("PNUM=" + (c ? c.numbersShown + "," + (c.height > root.picBefore + 30) : "none"))
+        Qt.quit() } }
+""" % (w, h, data) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/picprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    pp=$(picprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$pp")
+    check "pictures load with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$pp" | head -5
+    check "a picture takes its tool's place, and the words after it are a turn of their own, at $w wide" \
+          "tool,picture,it,tool,picture,tool,picture" "$(field PROWS "$pp")"
+    check "the chart and the image are drawn; the missing file is said, at $w wide" "1,1,3" "$(field PREADY "$pp")"
+    pc=$(field PCHART "$pp")
+    pw=${pc%%,*}
+    if [ -n "$pw" ] && [ "${pw%/*}" -le "${pw#*/}" ] 2>/dev/null && [ "${pc#*,}" = ratio ]; then
+        check "the chart fits the conversation, in its own proportions, at $w wide" "yes" "yes"
+    else
+        check "the chart fits the conversation, in its own proportions, at $w wide" "yes" "no ($pc)"
+    fi
+    check "the image keeps its proportions and is not stretched, at $w wide" "ratio,own" "$(field PPHOTO "$pp")"
+    check "Numbers opens the chart's numbers under it, at $w wide" "true,true" "$(field PNUM "$pp")"
+    check "a missing picture is a line saying so, not an empty frame, at $w wide" "0,true" "$(field PGONE "$pp")"
+done
+check "a dark window shows the dark chart; the light one is there too" "true,true" "$(field PTHEME "$pp")"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

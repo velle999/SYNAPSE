@@ -45,10 +45,11 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from vibe.channel import TransportError
-from vibe.chatlink import Listener, connect, fit_raw
+from vibe.chatlink import Listener, connect, fit_raw, photo
 
 LIMIT = 3900            # chat.postMessage: "limit the text field to 4,000"
 SECTION = 2900          # a section block's text: 3000
@@ -104,7 +105,7 @@ def manifest(name: str = "vibe") -> dict:
             }],
         },
         "oauth_config": {"scopes": {"bot": ["chat:write", "im:history", "im:write",
-                                            "commands"]}},
+                                            "commands", "files:write"]}},
         "settings": {
             "event_subscriptions": {"bot_events": ["message.im"]},
             "interactivity": {"is_enabled": True},
@@ -131,13 +132,20 @@ class Slack(Listener):
         self._names: dict[str, str] = {}
 
     # ── the one call every request goes through ─────────────────────────
-    def call(self, method: str, wait: float = 30, app: bool = False, **params):
+    def call(self, method: str, wait: float = 30, app: bool = False, form: bool = False,
+             **params):
+        """`form`: the arguments go form-encoded, which every method takes —
+        files.getUploadURLExternal takes nothing else."""
         tok = self._app if app else self._bot
         if not tok:
             raise SlackError("no app-level token — `vibe channel add slack` takes one",
                              fatal=True)
         headers = {"Authorization": f"Bearer {tok}"}
-        if params:
+        if form:
+            data = urllib.parse.urlencode({k: v if isinstance(v, str) else json.dumps(v)
+                                           for k, v in params.items()}).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif params:
             data = json.dumps(params).encode()
             headers["Content-Type"] = "application/json; charset=utf-8"
         else:
@@ -211,6 +219,33 @@ class Slack(Listener):
             if not first:
                 first = f"{r.get('channel', '')}:{r.get('ts', '')}"
         return first
+
+    def send_photo(self, chat, path: str, caption: str = "", reply_to=0) -> str:
+        """Upload a picture into the DM: ask for a place to put it, put it
+        there, then share it — Slack's three steps since files.upload was
+        retired. Needs the files:write scope; an app made from an older
+        manifest is refused with missing_scope until the scope is added."""
+        name, data, ctype = photo(path)
+        r = self.call("files.getUploadURLExternal", form=True, filename=name,
+                      length=str(len(data)))
+        url, fid = str(r.get("upload_url") or ""), str(r.get("file_id") or "")
+        if not url or not fid:
+            raise SlackError("Slack: no upload address given")
+        req = urllib.request.Request(url, data=data,
+                                     headers={"Content-Type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as up:
+                up.read()
+        except urllib.error.HTTPError as e:
+            raise SlackError(f"Slack refused the picture: HTTP {e.code}", e.code) from None
+        except (urllib.error.URLError, OSError) as e:
+            raise SlackError(f"cannot reach Slack: {e}") from None
+        params = {"files": [{"id": fid, "title": caption[:250] or name}],
+                  "channel_id": str(chat)}
+        if caption:
+            params["initial_comment"] = caption[:3000]
+        self.call("files.completeUploadExternal", form=True, wait=60, **params)
+        return fid
 
     def edit(self, chat, msg, text: str) -> None:
         """Replace a message's text, and take its buttons away — by naming

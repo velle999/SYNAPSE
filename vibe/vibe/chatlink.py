@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -35,6 +36,35 @@ from vibe.channel import TransportError, websockets_missing
 # the backoff over instead of doubling it.
 HEALTHY = 60
 BACKOFF_MAX = 60
+
+
+# A picture sent to a phone (vibe/pictures.py png()), by what it is.
+PHOTO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+
+
+def photo(path: str) -> tuple[str, bytes, str]:
+    """(file name, bytes, content type) of a picture to upload."""
+    name = os.path.basename(path)
+    with open(path, "rb") as f:
+        data = f.read()
+    return name, data, PHOTO_TYPES.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
+
+
+def multipart(fields: dict, files: list) -> tuple[bytes, str]:
+    """A multipart/form-data body and its Content-Type: `fields` {name:
+    text}, `files` [(field, file name, bytes, content type)]."""
+    boundary = "vibe-" + os.urandom(12).hex()
+    out = []
+    for k, v in fields.items():
+        out += [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode(),
+                str(v).encode(), b"\r\n"]
+    for field, name, data, ctype in files:
+        name = "".join(ch for ch in name if ch not in '"\\\r\n') or "picture"
+        out += [(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+                 f'filename="{name}"\r\nContent-Type: {ctype}\r\n\r\n').encode(), data, b"\r\n"]
+    out.append(f"--{boundary}--\r\n".encode())
+    return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
 
 def split(text: str, size: int) -> list[str]:

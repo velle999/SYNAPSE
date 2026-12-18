@@ -158,10 +158,21 @@ def _report(routine: str, job: str, status: str, error: str = "",
             head = f"done, but {jobs.not_allowed(refused)}"
         why = channel.say(f"{kind} {routine} — {head}\n\n" + channel.reply_for(job),
                           buttons=channel.rate_buttons(job))
+        if not why:
+            why = channel.show(jobs.pictures(job))
     except Exception as e:                          # noqa: BLE001
         why = f"{type(e).__name__}: {e}"
     if why:
         jobs.event(job, "error", f"the result was not sent to the chat app: {why}")
+
+
+def _pictures(job: str, piece: str) -> None:
+    """A chart drawn or an image shown, logged against the run, so the chat
+    app can send it with the answer and `vibe jobs show` can list it."""
+    if piece.startswith("\x00TOOL_END\x00") and "(picture " in piece:
+        from vibe import pictures
+        for pid in pictures.ids(piece):
+            jobs.event(job, "picture", pid)
 
 
 def _toast(title: str, body: str):
@@ -337,7 +348,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                                 job=job, create=False, budget=budget, origin=origin)
             try:
                 while True:
-                    next(gen)
+                    _pictures(job, next(gen))
             except StopIteration as s_:
                 fo = s_.value
             text, status = fo.text, fo.status
@@ -363,6 +374,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                 last = []
                 continue
             if piece.startswith("\x00"):
+                _pictures(job, piece)
                 continue
             everything.append(piece)
             last.append(piece)

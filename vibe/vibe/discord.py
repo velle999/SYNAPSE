@@ -49,7 +49,7 @@ import urllib.request
 from datetime import datetime
 
 from vibe.channel import TransportError
-from vibe.chatlink import Listener, closed_code, connect, fit
+from vibe.chatlink import Listener, closed_code, connect, fit, multipart, photo
 
 LIMIT = 2000                    # characters a message
 INTENTS = 1 << 12               # DIRECT_MESSAGES
@@ -142,12 +142,17 @@ class Discord(Listener):
 
     # ── the one call every request goes through ─────────────────────────
     def call(self, method: str, path: str, body=None, wait: float = 30,
-             auth: bool = True):
+             auth: bool = True, files=None):
+        """`files`, when given, is [(field, name, bytes, type)]: the request
+        is a form, `body` going as its payload_json."""
         headers = {"User-Agent": USER_AGENT}
         if auth:
             headers["Authorization"] = f"Bot {self._token}"
         data = None
-        if body is not None:
+        if files:
+            data, headers["Content-Type"] = multipart(
+                {"payload_json": json.dumps(body or {})}, files)
+        elif body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         for attempt in range(3):
@@ -235,6 +240,19 @@ class Discord(Listener):
             if not first:
                 first = str((r or {}).get("id") or "")
         return first
+
+    def send_photo(self, chat, path: str, caption: str = "", reply_to=0) -> str:
+        """Send a picture as an attachment, with `caption` as its text."""
+        name, data, ctype = photo(path)
+        body = {"content": plain(caption)[:LIMIT] if caption else "",
+                "allowed_mentions": {"parse": []},
+                "attachments": [{"id": 0, "filename": name}]}
+        if reply_to and not str(reply_to).startswith("i:"):
+            body["message_reference"] = {"message_id": str(reply_to),
+                                         "fail_if_not_exists": False}
+        r = self.call("POST", f"/channels/{chat}/messages", body, wait=60,
+                      files=[("files[0]", name, data, ctype)])
+        return str((r or {}).get("id") or "")
 
     def edit(self, chat, msg, text: str) -> None:
         """Replace a message's text, and take its buttons away."""

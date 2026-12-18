@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 
 from vibe.channel import TransportError
-from vibe.chatlink import split
+from vibe.chatlink import multipart, photo, split
 
 # Telegram's limit is 4096 characters a message; a long answer is sent in
 # parts of at most this many, split at a line where one is near.
@@ -71,13 +71,18 @@ class Telegram:
         self.user_id = ""
 
     # ── the one call everything goes through ─────────────────────────────
-    def call(self, method: str, wait: float = 30, **params):
+    def call(self, method: str, wait: float = 30, _files=None, **params):
         """`wait` is how long the HTTP request may take; `params` are the
-        method's own (getUpdates has a `timeout` of its own)."""
+        method's own (getUpdates has a `timeout` of its own). `_files`, when
+        given, is [(field, name, bytes, type)] and the request is a form."""
+        if _files:
+            data, ctype = multipart({k: v if isinstance(v, str) else json.dumps(v)
+                                     for k, v in params.items()}, _files)
+        else:
+            data, ctype = json.dumps(params).encode(), "application/json"
         req = urllib.request.Request(
-            f"{_api()}/bot{self._token}/{method}",
-            data=json.dumps(params).encode(),
-            headers={"Content-Type": "application/json"})
+            f"{_api()}/bot{self._token}/{method}", data=data,
+            headers={"Content-Type": ctype})
         try:
             with urllib.request.urlopen(req, timeout=wait) as r:
                 body = json.loads(r.read() or b"{}")
@@ -180,6 +185,26 @@ class Telegram:
             if not first:
                 first = int(r.get("message_id") or 0)
         return first
+
+    def send_photo(self, chat, path: str, caption: str = "", reply_to=0) -> int:
+        """Send a picture (a PNG, JPEG, GIF or WebP file). One Telegram will
+        not take as a photo — too large, too long and thin — goes as a file."""
+        name, data, ctype = photo(path)
+        params = {"chat_id": chat}
+        if caption:
+            params["caption"] = caption[:1024]
+        if reply_to:
+            params["reply_parameters"] = {"message_id": reply_to,
+                                          "allow_sending_without_reply": True}
+        method, field = ("sendAnimation", "animation") if ctype == "image/gif" else ("sendPhoto", "photo")
+        try:
+            r = self.call(method, wait=60, _files=[(field, name, data, ctype)], **params)
+        except TelegramError as e:
+            if e.code != 400:
+                raise
+            r = self.call("sendDocument", wait=60, _files=[("document", name, data, ctype)],
+                          **params)
+        return int((r or {}).get("message_id") or 0)
 
     def edit(self, chat: int, msg: int, text: str) -> None:
         """Replace a message's text, and take its buttons away.

@@ -31,6 +31,9 @@ quotes can contain bytes that are not valid UTF-8.
                          the answer is no, `words` what it wants, in a sentence
   C  id "" timeout       nobody answered it in time, so it was declined
   X  name result         a tool ran, and what it said
+  G  json                a picture under the answer — a chart the model drew
+                         or an image it showed (vibe/pictures.py wire()), in
+                         place of that tool's X result
   P  list json            the companion's own records: todos, habits, goals
   A  text                something went wrong, in a sentence
   R  job agents          this turn did real work: the window offers ▲ / ▼ for it
@@ -97,7 +100,7 @@ from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wak
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
 from vibe import asking, flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage
-from vibe import xp, xp_cli
+from vibe import pictures, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -916,7 +919,15 @@ class Server:
                 continue
             if piece.startswith("\x00TOOL_END\x00"):
                 parts = piece.split("\x00")
-                self.wire.rec("X", "", parts[2] if len(parts) > 2 else "")
+                result = parts[2] if len(parts) > 2 else ""
+                # A chart drawn or an image shown is drawn in the window, in
+                # place of the words the model was told (vibe/pictures.py).
+                pic = pictures.found(result) if "(picture " in result else None
+                if pic is not None:
+                    self.wire.rec("G", json.dumps(pictures.wire(pic), ensure_ascii=False,
+                                                  separators=(",", ":")))
+                else:
+                    self.wire.rec("X", "", result)
                 continue
             if piece:
                 self.wire.rec("T", piece)

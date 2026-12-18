@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from vibe import chibi_bridge, desktop, system
-from vibe import companion_tools
+from vibe import companion_tools, pictures
 
 
 # ── Tool definitions (OpenAI function-calling schema) ──────────────────────────
@@ -273,6 +273,8 @@ TOOL_SCHEMAS = [
         },
     },
     *companion_tools.SCHEMAS,
+    # A chart drawn, or an image shown, under the answer: vibe/pictures.py.
+    *pictures.SCHEMAS,
 ]
 
 
@@ -797,6 +799,7 @@ TOOL_MAP = {
     # here rather than in a second dispatcher so `execute_tool` stays the one
     # place a tool name is resolved.
     **companion_tools.MAP,
+    **pictures.MAP,
 }
 
 

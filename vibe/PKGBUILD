@@ -501,7 +501,26 @@ pkgver=0.1.0
 #   mark them, and station's finished entries carry `declined` (chibi 43:
 #   an amber pop that says how many). asking_test +14 (45); routines_test
 #   and channel_test pin the new words.
-pkgrel=62
+# 63: pictures in replies (StarNet 0.16.0: "an agent can draw a chart or
+#   picture in its reply", and the phone sees them). vibe/pictures.py: two
+#   tools that change nothing (so PLAN has them, and neither asks):
+#   draw_chart writes an SVG of a bar, line or parts chart itself — no
+#   plotting library — to the dataviz reference palette (validated, dark and
+#   light), and show_image names an image file (its size read off the
+#   header). Each picture is kept in data_dir()/pictures, the newest 300; the
+#   tool's answer names it "(picture ID)". The window gets a G record in
+#   place of the X result and draws it inline (PictureCard: Numbers shows the
+#   chart as text, Open opens it full size); the REPL prints the chart as
+#   text and its path; a run logs a `picture` event, members' and steps'
+#   included, `vibe jobs show` lists them, and the chat app sends them as
+#   photos before the answer (after a routine's report): Telegram sendPhoto
+#   (a file when refused), Discord an attachment, Slack the three-step
+#   external upload (the manifest gains files:write). Without librsvg a chart
+#   goes as text. The model is told a picture was drawn but never its id
+#   (pictures.for_model), so it cannot say it back. tests/pictures_test.py:
+#   108 assertions, fakes of all three APIs; window_test +15; chatapps_test
+#   pins files:write.
+pkgrel=63
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -535,6 +554,7 @@ optdepends=(
     # says what is missing. chibi uses the same one.
     'synapse-voice: the voice — reads answers aloud, and takes dictation (Super+Shift+V)'
     'espeak-ng: the fallback voice, where synapse-voice is not installed'
+    'librsvg: charts sent to the chat app as photos (without it, as text)'
     'synsh: answers everyday requests itself, classifies a line as a command,\n            and runs the ones you confirm'
     'syn-arcade: plays music by name — "play steely dan"'
     # ⚠ The OFFICIAL SDK, and an optdepend because it is not in the repos. A

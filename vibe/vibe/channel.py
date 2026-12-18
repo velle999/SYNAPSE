@@ -367,6 +367,43 @@ def say(text: str, chat=0, reply_to=0, mono: bool = False, buttons=None) -> str:
     return why
 
 
+def show(items: list[dict], chat=0, reply_to=0) -> str:
+    """Send pictures (vibe/pictures.py records) to `chat`, or to every owner,
+    as photos. Returns "" or what went wrong. A chart that cannot be made a
+    PNG here, or a photo the app refuses, goes as its text instead, so the
+    numbers arrive either way."""
+    if not items:
+        return ""
+    from vibe import pictures
+    c = load()
+    t = transport(kind(c))
+    if t is None:
+        return "no chat app is set up"
+    chats = [chat] if chat else owner_chats(c)
+    if not chats:
+        return "nobody is paired"
+    why = ""
+    for ch in chats:
+        for meta in items:
+            path = pictures.png(meta)
+            caption = meta.get("title", "") if meta.get("kind") == "image" else ""
+            r = reply_to if same(ch, chat) else 0
+            try:
+                if path:
+                    t.send_photo(ch, path, caption=caption, reply_to=r)
+                    continue
+                why = why or ("rsvg-convert (librsvg) is not installed, so the chart "
+                              "went as text")
+            except Exception as e:                  # noqa: BLE001
+                why = f"a picture was sent as text: {e}"
+            try:
+                t.send(ch, meta.get("text") or meta.get("title") or "", reply_to=r,
+                       mono=meta.get("kind") == "chart")
+            except Exception as e:                  # noqa: BLE001
+                why = str(e)
+    return why
+
+
 # ── asking, through the daemon ──────────────────────────────────────────────
 
 def _request(msg: dict, timeout: float) -> dict:

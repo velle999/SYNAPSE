@@ -155,6 +155,17 @@ def print_tool_result(result: str, name: str):
     else:
         preview = "\n".join(lines[:preview_lines]) + f"\n… +{len(lines) - preview_lines} lines"
 
+    if name in ("draw_chart", "show_image"):
+        # A picture: in a terminal, the chart as text and where its file is
+        # (vibe/pictures.py). The window draws it; the chat app sends it.
+        from vibe import pictures
+        pic = pictures.found(result)
+        if pic is not None:
+            for line in (pic.get("text") or "").splitlines():
+                console.print("  " + line, markup=False, highlight=False)
+            console.print(f"  [dim]{pictures.wire(pic)['src']}[/]", highlight=False)
+            return
+
     if name == "read_file":
         # Try to syntax-highlight based on file extension in the result header
         ext = ""

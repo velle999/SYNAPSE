@@ -375,6 +375,11 @@ def run_job(job: str) -> int:
                     flow=str(d.get("flow") or ""),
                     notify=False, asker=asker, history=history, origin="chat",
                     out=io.StringIO())
+    # The pictures first, then the words about them with the buttons under
+    # them: a chart and what it shows, then the ask.
+    shown = channel.show(jobs.pictures(job), chat=chat, reply_to=msg)
+    if shown:
+        jobs.event(job, "error", f"a picture was not sent to the chat app as one: {shown}")
     why = channel.say(channel.reply_for(job), chat=chat, reply_to=msg,
                       buttons=channel.rate_buttons(job))
     if why:
