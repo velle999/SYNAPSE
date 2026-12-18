@@ -143,7 +143,10 @@ def _report(routine: str, job: str, status: str, error: str = "",
     try:
         from vibe import channel
         rep = channel.reports()
-        failed = status not in ("done", "skipped")
+        refused = len(jobs.declined(job))
+        # A run that was not allowed some of what it set out to do needs the
+        # person as much as one that failed: "failures" reports it too.
+        failed = status not in ("done", "skipped") or bool(refused)
         if rep == "none" or (rep == "failures" and not failed):
             return
         if not channel.configured():
@@ -151,6 +154,8 @@ def _report(routine: str, job: str, status: str, error: str = "",
         head = {"done": "done", "skipped": "not run", "failed": "failed",
                 "stopped": "stopped" if error == STOPPED_BY_PERSON
                            else "stopped by its spending limit"}.get(status, status)
+        if refused and status == "done":
+            head = f"done, but {jobs.not_allowed(refused)}"
         why = channel.say(f"{kind} {routine} — {head}\n\n" + channel.reply_for(job),
                           buttons=channel.rate_buttons(job))
     except Exception as e:                          # noqa: BLE001
@@ -388,15 +393,19 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         print(f"\n[{status}: {error}]", file=out)
     if flow_note:
         print(f"\n[{flow_note}]", file=out)
-    if gate.declined:
+    # ⚠ WHAT IT WAS NOT ALLOWED TO DO, BY NAME. A run that finished with
+    # actions declined is not a plain "done": each place that shows its end
+    # says which ones, in the words the ask used (StarNet 0.16.0).
+    refused = jobs.declined(job) if gate.declined else []
+    if refused:
         who = " — nobody to ask" if gate.ask is None else ""
-        hint = (f"; `vibe routine allow {routine} TOOL` lets this routine do "
-                f"one without asking" if routine and gate.ask is None
-                else f"; `vibe hook allow {hook} TOOL` lets this webhook do one "
-                     f"without asking" if hook and gate.ask is None else "")
-        print(f"\n[{len(gate.declined)} action(s) declined{who}: "
-              f"{', '.join(sorted(set(gate.declined)))}. "
-              f"`vibe jobs show {job[:8]}` lists them{hint}]", file=out)
+        hint = (f"\n`vibe routine allow {routine} TOOL` lets this routine do "
+                f"one without asking." if routine and gate.ask is None
+                else f"\n`vibe hook allow {hook} TOOL` lets this webhook do one "
+                     f"without asking." if hook and gate.ask is None else "")
+        print(f"\n[{jobs.not_allowed(len(refused))}{who}:\n"
+              f"{jobs.declined_line(refused, bullet='  • ')}\n"
+              f"`vibe jobs show {job[:8]}` lists them.{hint}]", file=out)
 
     if not attended:
         _report(reporter[0], job, status, error, kind=reporter[1])
@@ -406,10 +415,13 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                 "failed": "failed"}[status]
         if error == STOPPED_BY_PERSON:
             head = "stopped"
+        if refused and status == "done":
+            head = f"done, but {jobs.not_allowed(len(refused))}"
         title = f"vibe {label} {head}" + (f" — ${cost:.2f}" if cost >= 0.005 else "")
         body = (error if status == "failed" else text)[:240]
-        if gate.declined:
-            body += f"\n{len(gate.declined)} action(s) were declined."
+        if refused:
+            body += ("\nNot allowed: " + refused[0]["says"]
+                     + (f", and {len(refused) - 1} more" if len(refused) > 1 else ""))
         _toast(title, body)
 
     return {"done": EXIT_OK, "stopped": EXIT_STOPPED}.get(status, EXIT_FAILED)

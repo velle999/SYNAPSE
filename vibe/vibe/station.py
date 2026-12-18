@@ -24,7 +24,8 @@ The snapshot (plain data; `v` changes only if a field changes meaning):
   {"v": 1, "now": epoch,
    "working": [{"agent", "job", "head", "task", "since", "tool", "asking",
                 "flow", "origin", "routine"}],
-   "finished": [{"job", "agents", "task", "status", "ended", "rateable"}],
+   "finished": [{"job", "agents", "task", "status", "ended", "rateable",
+                 "declined"}],
    "agents": {name: {"xp", "level", "start", "next", "up", "down", "streak"}},
    "you": {"xp", "level", "start", "next"},
    "ratings": [{"job", "verdict", "at", "agents"}],
@@ -158,10 +159,15 @@ def _read(con) -> dict:
             name = xp._who(k["agent"])
             if name not in agents:
                 agents.append(name)
+        # What it was not allowed to do, its crew's and steps' included: a
+        # run that finished like that is not drawn as a plain "done".
+        refused = con.execute("SELECT COUNT(*) FROM job_events WHERE kind = 'declined'"
+                              " AND (job = ? OR substr(job, 1, ?) = ?)",
+                              (r["id"], len(r["id"]) + 1, r["id"] + ".")).fetchone()[0]
         out["finished"].append({"job": r["id"], "agents": agents,
                                 "task": " ".join((r["task"] or "").split())[:200],
                                 "status": r["status"], "ended": _epoch(r["ended"]),
-                                "rateable": bool(agents)})
+                                "rateable": bool(agents), "declined": int(refused or 0)})
 
     have_ratings = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
                                " AND name = 'ratings'").fetchone()
@@ -231,5 +237,6 @@ def verb_station(argv: list[str]) -> int:
         for f in done:
             ago = _clock(s["now"] - f["ended"])
             print(f"  {jobs.short(f['job']):<10} {f['status']:<8} {ago:>6} ago  "
-                  f"{', '.join(f['agents']) or '-':<24} {f['task'][:40]}")
+                  f"{', '.join(f['agents']) or '-':<24} {f['task'][:40]}"
+                  + (f"  [{jobs.not_allowed(f['declined'])}]" if f.get("declined") else ""))
     return 0

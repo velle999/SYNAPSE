@@ -526,13 +526,13 @@ def reply_for(job: str) -> str:
         out = f"Not run: {err}"
     else:
         out = f"Failed: {err}" if err else "Failed."
-    declined = sum(1 for e in jobs.events(j["id"]) if e["kind"] == "declined")
+    refused = jobs.declined(j["id"])
+    if refused:
+        out += "\n\nNot allowed:\n" + jobs.declined_line(refused)
     tail = []
-    if declined:
-        tail.append(f"{declined} action{'s' if declined != 1 else ''} declined")
     cost = spend.job_total(j["id"])
     if cost >= 0.005:
         tail.append(f"${cost:.2f}")
-    if tail:
-        out += "\n\n— " + " · ".join(tail) + f" · {prefix()}job {jobs.short(j['id'])}"
+    if tail or refused:
+        out += "\n\n— " + " · ".join(tail + [f"{prefix()}job {jobs.short(j['id'])}"])
     return out

@@ -46,7 +46,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -272,3 +274,62 @@ def events(job: str) -> list:
     with _db() as con:
         return con.execute("SELECT at, kind, detail FROM job_events WHERE job = ?"
                            " ORDER BY id", (job,)).fetchall()
+
+
+_BODIES = ("content", "old_string", "new_string")
+_FIELD = re.compile(r'"(\w+)":\s*(?:"((?:[^"\\]|\\.)*)|(-?\d+(?:\.\d+)?))')
+
+
+def _args_of(text: str) -> dict:
+    """A `declined` event's arguments. runner.py and crew.py cut the JSON at
+    400 characters, so a long command or file is not valid JSON: what can be
+    read of each field is kept."""
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        pass
+    out = {}
+    for k, s, n in _FIELD.findall(text or ""):
+        if k in out or k in _BODIES:
+            continue        # a body cut short would be counted wrong
+        if n and not s:
+            out[k] = n
+            continue
+        try:
+            out[k] = json.loads(f'"{s}"')
+        except ValueError:
+            out[k] = s
+    return out
+
+
+def declined(job: str) -> list[dict]:
+    """What a job was not allowed to do — its own actions and its crew's or
+    steps' — oldest first: [{"job", "tool", "args", "says"}], `says` the ask
+    in a sentence (vibe/asking.py). From the `declined` events runner.py and
+    crew.py write as "TOOL {json}"."""
+    from vibe import asking
+    with _db() as con:
+        rows = con.execute(
+            "SELECT job, detail FROM job_events WHERE kind = 'declined' AND"
+            " (job = ? OR substr(job, 1, ?) = ?) ORDER BY id",
+            (job, len(job) + 1, job + ".")).fetchall()
+    out = []
+    for j, detail in rows:
+        tool, _, rest = (detail or "").partition(" ")
+        args = _args_of(rest)
+        out.append({"job": j, "tool": tool, "args": args, "says": asking.wants(tool, args)})
+    return out
+
+
+def declined_line(items: list[dict], *, keep: int = 5, bullet: str = "• ") -> str:
+    """The declined actions as lines, the first `keep` of them and how many
+    more."""
+    lines = [bullet + d["says"] for d in items[:keep]]
+    if len(items) > keep:
+        lines.append(f"{bullet}and {len(items) - keep} more")
+    return "\n".join(lines)
+
+
+def not_allowed(n: int) -> str:
+    return f"{n} action{'' if n == 1 else 's'} not allowed"

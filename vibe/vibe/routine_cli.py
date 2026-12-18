@@ -276,8 +276,10 @@ def _show(name: str) -> int:
     if rows:
         print("  last runs")
         for j in rows:
+            n = len(jobs.declined(j["id"]))
             print(f"    {j['id'][:8]}  {j['started'][:16]}  {jobs.state(j):<8} "
-                  f"{_usd(spend.job_total(j['id']))}")
+                  f"{_usd(spend.job_total(j['id']))}"
+                  + (f"  [{jobs.not_allowed(n)}]" if n else ""))
     return 0
 
 
@@ -419,6 +421,10 @@ def _jobs_show(prefix: str) -> int:
     print(f"  backend   {j['provider']} · {j['model']}   mode {j['mode']}")
     print(f"  cost      {_usd(spend.job_total(j['id']))}")
     print(f"  task      {j['task']}")
+    refused = jobs.declined(j["id"])
+    if refused:
+        print(f"  not allowed ({len(refused)})")
+        print(jobs.declined_line(refused, keep=50, bullet="    • "))
     ev = jobs.events(j["id"])
     if ev:
         print("  log")
@@ -465,8 +471,10 @@ def verb_jobs(argv: list[str]) -> int:
         task = j["task"].replace("\n", " ")
         if len(task) > 48:
             task = task[:47] + "…"
+        n = len(jobs.declined(j["id"]))
         print(f"  {jobs.short(j['id']):<10}  {j['started'][5:16]}  {who:<14} "
-              f"{jobs.state(j):<8} {_usd(spend.job_total(j['id'])):>7}  {task}")
+              f"{jobs.state(j):<8} {_usd(spend.job_total(j['id'])):>7}  {task}"
+              + (f"  [{jobs.not_allowed(n)}]" if n else ""))
     return 0
 
 

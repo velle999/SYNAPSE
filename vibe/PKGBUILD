@@ -487,7 +487,21 @@ pkgver=0.1.0
 #   draining to it, red in the last 30 s; it grows to hold them.
 #   tests/asking_test.py: 31 assertions (a real one-second timeout among
 #   them); window_test +20 at 460 and 1200 wide.
-pkgrel=61
+# 62: a run that finished with actions declined says WHICH, in words
+#   (StarNet 0.16.0: "instead of a green ok"). jobs.declined(job) reads the
+#   `declined` events of a job and its crew/steps, arguments cut at 400
+#   characters included (what can be read of each field; a cut body is not
+#   counted), as asking.wants() sentences. The end of a run prints them, one
+#   a line, not just tool names; the notification says "done, but N actions
+#   not allowed" and the first; the chat app's report heads "done, but N
+#   actions not allowed" and its reply lists them where it said "N actions
+#   declined" — and `--reports failures` now SENDS such a run, which it
+#   counted as a plain success. `vibe jobs` marks "[N actions not allowed]",
+#   `vibe jobs show` lists them, a routine's last runs and `vibe station`
+#   mark them, and station's finished entries carry `declined` (chibi 43:
+#   an amber pop that says how many). asking_test +14 (45); routines_test
+#   and channel_test pin the new words.
+pkgrel=62
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

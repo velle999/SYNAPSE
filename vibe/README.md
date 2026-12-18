@@ -287,7 +287,12 @@ writing or moving a file, running a command, changing a setting, and here also
 opening an app, a folder or music — is asked over the chat app when one is
 paired (below). With no chat app, or no answer in time, it is declined and
 written to the run's log, and the answer says what it would have done. `vibe
-run` at a terminal asks you instead, unless you give it `--unattended`.
+run` at a terminal asks you instead, unless you give it `--unattended`. A run that
+finished with actions declined says which ones, in words ("Run a command: rm
+-rf ~/old", "Create ~/notes/today.md"): at the end of its output, in the
+desktop notification and the chat app's report ("done, but 2 actions not
+allowed"), as `[2 actions not allowed]` in `vibe jobs`, and under **not
+allowed** in `vibe jobs show`.
 
 A routine's **allow list** says what it may do without asking anyone. Each rule
 names a tool, and can narrow it to one command or one folder:
@@ -706,7 +711,8 @@ listener not running, the action is declined and logged. What a routine's allow
 list names is never asked.
 
 A routine's result is sent to the chat when it ends: every result (the
-default), only the ones that did not finish (`--reports failures`), or none.
+default), only the ones that did not finish or were not allowed something
+(`--reports failures`), or none.
 
 | In the chat | |
 |---|---|

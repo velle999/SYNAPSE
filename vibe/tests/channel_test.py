@@ -667,8 +667,9 @@ check("the next task's command is asked", q is not None and f"rm {note}" in q[1]
 say_to_bot("no")
 got = wait_for(is_send("left the note"), since, timeout=60)
 check("a written no: the command does not run", note.exists())
-check("…the answer says one action was declined",
-      got is not None and "1 action declined" in got[1]["text"], got and got[1].get("text"))
+check("…the answer says what was not allowed, in words",
+      got is not None and f"Not allowed:\n• Run a command: rm {note}" in got[1]["text"],
+      got and got[1].get("text"))
 msgs = seen[0]["messages"] if seen else []
 check("…and the conversation came with it: the first task and its answer",
       any(m.get("role") == "user" and m.get("content") == "write hello to my note" for m in msgs)

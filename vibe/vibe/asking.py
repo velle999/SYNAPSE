@@ -44,10 +44,11 @@ def wants(name: str, args: dict | None) -> str:
         except (OSError, ValueError):
             there = False
         return (f"{'Replace' if there else 'Create'} {_one(_home(path))}"
-                f" ({_lines(a.get('content'))})")
+                + (f" ({_lines(a.get('content'))})" if "content" in a else ""))
     if name == "edit_file":
-        return (f"Edit {_one(_home(a.get('path')))}: change "
-                f"{_lines(a.get('old_string'))} to {_lines(a.get('new_string'))}")
+        return (f"Edit {_one(_home(a.get('path')))}"
+                + (f": change {_lines(a.get('old_string'))} to {_lines(a.get('new_string'))}"
+                   if "old_string" in a and "new_string" in a else ""))
     if name == "move_file":
         return f"Move {_one(_home(a.get('source')), 60)} to {_one(_home(a.get('dest')), 60)}"
     if name == "desktop_setting":

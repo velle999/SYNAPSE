@@ -208,8 +208,10 @@ check("the answer is plain text — no tool records in it",
 check("the answer is the LAST round's text, not the narration before a tool",
       "Let me write that file first" not in out
       and "Let me write that file first" not in (j["result"] or ""), out)
-check("…and says what was declined, and where the list is",
-      "2 action(s) declined — nobody to ask" in out and "vibe jobs show" in out, out)
+check("…and says what it was not allowed to do, each in words, and where the list is",
+      "2 actions not allowed — nobody to ask:" in out
+      and f"  • Create {target} (1 line)" in out and "  • Open downloads" in out
+      and "vibe jobs show" in out, out)
 with sqlite3.connect(os.environ["VIBE_SPEND_DB"]) as con:
     n_req = con.execute("SELECT count(*) FROM spend WHERE job = ?", (j["id"],)).fetchone()[0]
 check("the job is one spending job: all four of its requests under its id",

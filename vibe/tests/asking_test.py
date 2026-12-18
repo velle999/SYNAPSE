@@ -5,6 +5,9 @@ window engine's C records. No network but a fake provider.
   2. The window: the C record carries the seconds left and the sentence; an
      answer runs or refuses the tool; no answer in time is a no, and the
      window is told (C id "" timeout).
+  3. A run that finished with actions declined says which ones, in those
+     words: its chat-app reply and report ("failures" reports it too), `vibe
+     jobs`, `vibe jobs show`, and the station chibi reads.
 
 Usage: asking_test.py            (from the vibe source tree)
 """
@@ -193,6 +196,75 @@ check("…the window is told, under the same id", len(cs) == 2 and cs[1] == [cs[
 check("…and the turn went on, a second later, not five minutes", 0.9 <= took < 15, took)
 check("…an answer that comes after is ignored", eng2.answer_confirm(cs[0][0], True) is None
       and not other.exists())
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("3. what a run was not allowed")
+import contextlib                         # noqa: E402
+from vibe import channel, jobs, routine_cli, runner, station  # noqa: E402
+
+jobs.create("r1", "tidy up", routine="tidy")
+jobs.event("r1", "tool", "list_dir {}")
+jobs.event("r1", "declined", 'bash {"command": "rm -rf ~/old"}')
+jobs.event("r1", "approved", 'bash {"command": "ls"}')
+jobs.event("r1", "declined", 'write_file {"path": "/tmp/n\u00e9w.md", "content": "' + "x\\n" * 300 + "…")
+jobs.create("r1.1", "a part", parent="r1", agent="coder")
+jobs.event("r1.1", "declined", 'move_file {"source": "a", "dest": "b"}')
+jobs.finish("r1.1", "done", result="")
+jobs.finish("r1", "done", result="Tidied what I could.")
+jobs.create("r2", "fine", routine="tidy")
+jobs.finish("r2", "done", result="All done.")
+got = jobs.declined("r1")
+check("its own and its crew's, oldest first, each in words",
+      [d["says"] for d in got] == ["Run a command: rm -rf ~/old", "Create /tmp/néw.md", "Move a to b"]
+      and [d["job"] for d in got] == ["r1", "r1", "r1.1"], [d["says"] for d in got])
+check("…a body cut at 400 characters is not counted as if it were whole",
+      "content" not in got[1]["args"] and "lines" not in got[1]["says"])
+check("…what was allowed is not in it", all(d["tool"] != "bash" or "rm" in d["says"] for d in got))
+check("a run with none: nothing", jobs.declined("r2") == [])
+check("in lines, the first few and how many more", jobs.declined_line(got, keep=2)
+      == "• Run a command: rm -rf ~/old\n• Create /tmp/néw.md\n• and 1 more")
+check("one action, several actions", jobs.not_allowed(1) == "1 action not allowed"
+      and jobs.not_allowed(3) == "3 actions not allowed")
+
+reply = channel.reply_for("r1")
+check("the chat app's reply names them, and where the rest is",
+      "Tidied what I could.\n\nNot allowed:\n• Run a command: rm -rf ~/old\n• Create /tmp/néw.md"
+      "\n• Move a to b" in reply and reply.rstrip().endswith("job r1"), reply)
+check("…a run with none says nothing of it", "Not allowed" not in channel.reply_for("r2"))
+
+sent = []
+saved = (channel.reports, channel.configured, channel.say)
+channel.configured = lambda: True
+channel.say = lambda text, buttons=None: sent.append(text) or ""
+for rep in ("failures", "all", "none"):
+    channel.reports = lambda rep=rep: rep
+    sent.clear()
+    runner._report("tidy", "r1", "done")
+    runner._report("tidy", "r2", "done")
+    heads = [t.split("\n")[0] for t in sent]
+    want = {"failures": ["Routine tidy — done, but 3 actions not allowed"],
+            "all": ["Routine tidy — done, but 3 actions not allowed", "Routine tidy — done"],
+            "none": []}[rep]
+    check(f"reports {rep}: " + (", ".join(want) or "nothing"), heads == want, heads)
+channel.reports, channel.configured, channel.say = saved
+
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    routine_cli.verb_jobs([])
+lines = {ln.split()[0]: ln for ln in buf.getvalue().splitlines() if ln.strip()}
+check("vibe jobs: a run that was not allowed some of it says how many",
+      lines["r1"].endswith("[3 actions not allowed]") and "not allowed" not in lines["r2"],
+      buf.getvalue())
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    routine_cli.verb_jobs(["show", "r1"])
+check("vibe jobs show: each of them, in words",
+      "  not allowed (3)\n    • Run a command: rm -rf ~/old\n    • Create /tmp/néw.md\n"
+      "    • Move a to b" in buf.getvalue(), buf.getvalue())
+s = station.snapshot()
+fin = {f["job"]: f for f in s["finished"]}
+check("the station: how many, for chibi", fin["r1"]["declined"] == 3 and fin["r2"]["declined"] == 0,
+      fin)
 
 httpd.shutdown()
 print(f"\n{npass} passed, {nfail} failed")
