@@ -26,7 +26,10 @@ quotes can contain bytes that are not valid UTF-8.
   U  text                the line being answered, echoed
   K  text                synsh answered this one; no model was involved
   T  text                a chunk of the assistant's reply
-  C  id name args        a tool is waiting to be allowed to run
+  C  id name args secs words
+                         a tool is waiting to be allowed to run: `secs` until
+                         the answer is no, `words` what it wants, in a sentence
+  C  id "" timeout       nobody answered it in time, so it was declined
   X  name result         a tool ran, and what it said
   P  list json            the companion's own records: todos, habits, goals
   A  text                something went wrong, in a sentence
@@ -93,7 +96,8 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
-from vibe import flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage, xp, xp_cli
+from vibe import asking, flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage
+from vibe import xp, xp_cli
 from vibe import productivity as P
 
 
@@ -474,12 +478,15 @@ class Server:
             pretty = json.dumps(args, ensure_ascii=False)
         except Exception:
             pretty = str(args)
-        self.wire.rec("C", cid, name, pretty)
+        wait = asking.WINDOW_SECONDS
+        self.wire.rec("C", cid, name, pretty, str(wait), asking.wants(name, args))
         # ⚠ A TIMEOUT, and it REFUSES. A window that was closed mid-question
         # would otherwise leave this thread parked forever holding the turn
         # lock; and the safe answer to "nobody is there to say yes" is no.
-        if not ev.wait(timeout=300):
+        # The window counts it down, and is told when it ran out.
+        if not ev.wait(timeout=wait):
             self._pending.pop(cid, None)
+            self.wire.rec("C", cid, "", "timeout")
             return False
         self._pending.pop(cid, None)
         return bool(slot["allow"])

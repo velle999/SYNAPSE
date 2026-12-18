@@ -475,7 +475,19 @@ pkgver=0.1.0
 #   day ringed, over-limit ringed amber, the spending limits as a card under
 #   it with Change limits…; re-added up after each turn while open (D record,
 #   `usage [WEEKS]`). tests/usage_test.py: 74 assertions; window_test +23.
-pkgrel=60
+# 61: an ask says what it wants and counts down (StarNet 0.16.0). The C
+#   record carries the seconds until the answer is no (asking.WINDOW_SECONDS,
+#   the 300 that was a bare literal) and vibe/asking.py's sentence for it —
+#   "Replace ~/notes/todo.md (42 lines)", "Run a command: …", "Move A to B",
+#   a sentence for every gated tool and desktop launcher, MCP tools by
+#   server, anything else by name. Running out was silent: the engine now
+#   sends `C id "" timeout`, and the window says "No answer in 5 min, so it
+#   was declined: …" in the chat. The strip: the sentence, the tool and its
+#   arguments under it, "Declined in 4:32 unless you allow it" and a bar
+#   draining to it, red in the last 30 s; it grows to hold them.
+#   tests/asking_test.py: 31 assertions (a real one-second timeout among
+#   them); window_test +20 at 460 and 1200 wide.
+pkgrel=61
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

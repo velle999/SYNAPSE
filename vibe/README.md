@@ -19,7 +19,11 @@ own panels (`desktop_open`), report what this machine actually is
 (`system_info`), run any of the compositor's actions
 (`desktop_action`), and change a desktop setting and apply it live —
 `bar_edge`, `dock_edge`, the theme, the wallpaper (`desktop_setting`). Anything
-that WRITES asks first, and anything that only opens something does not.
+that WRITES asks first, and anything that only opens something does not. In the chat window an ask says what it wants in a sentence ("Replace
+~/notes/todo.md (42 lines)", "Run a command: …"), with the tool and its
+arguments under it, and counts down: with no answer in 5 minutes it is
+declined, and the chat says so. The bar under it drains, and turns red in the
+last half minute.
 
 **Everyday requests never reach a model.** "what time is it", "open youtube",
 "is firefox installed" are answered by `synsh`, which already answers them from

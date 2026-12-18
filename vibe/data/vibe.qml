@@ -1121,6 +1121,16 @@ FloatingWindow {
     }
     property string pendingTool: ""
     property string pendingArgs: ""
+    // What the ask wants, in a sentence (vibe/asking.py), and when its answer
+    // becomes no: the engine's seconds, made a deadline on this clock when
+    // the C record arrives. `pendingNow` ticks only while something asks.
+    property string pendingWants: ""
+    property int pendingSecs: 0
+    property real pendingUntil: 0
+    property real pendingNow: 0
+    readonly property real pendingLeft: root.pendingId === "" ? 0
+                                        : Math.max(0, (root.pendingUntil - root.pendingNow) / 1000)
+    function mmss(s) { s = Math.ceil(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2) }
 
     // The turns on screen. `kind` is who is speaking: me, it, tool, note, bad.
     ListModel { id: log }
@@ -1407,9 +1417,24 @@ FloatingWindow {
             else if (b !== "") root.say(b.indexOf("Error") === 0 ? "bad" : "tool",
                                         root.clip(b))
         } else if (tag === "C") {
-            root.pendingId = a
-            root.pendingTool = b
-            root.pendingArgs = c
+            if (b === "") {
+                // Nobody answered in time: the engine took it as a no.
+                if (root.pendingId === a) {
+                    root.say("bad", "⌛ No answer in "
+                                    + (root.pendingSecs >= 60 ? Math.round(root.pendingSecs / 60) + " min"
+                                                              : root.pendingSecs + " s")
+                                    + ", so it was declined: " + (root.pendingWants || root.pendingTool))
+                    root.pendingId = ""
+                }
+            } else {
+                root.pendingTool = b
+                root.pendingArgs = c
+                root.pendingWants = f.length > 5 ? dec(f[5]) : ""
+                root.pendingSecs = f.length > 4 ? (parseInt(dec(f[4])) || 0) : 0
+                root.pendingNow = Date.now()
+                root.pendingUntil = root.pendingNow + root.pendingSecs * 1000
+                root.pendingId = a
+            }
         } else if (tag === "P") {
             if (a === "todos")       root.fill(todos, b)
             else if (a === "habits") root.fill(habits, b)
@@ -2590,21 +2615,70 @@ FloatingWindow {
         // ⚠ IT IS A STRIP AND NOT A DIALOG. A modal over a chat window steals
         // the keyboard from the thing the user was in the middle of typing, and
         // the answer here is one key either way.
+        //
+        // What it wants comes first, in a sentence; the tool and its own
+        // arguments under it; then how long is left before the answer is no,
+        // with a bar that drains to it — amber, then red in the last half
+        // minute. Running out is said in the chat (the engine's `C id ""
+        // timeout`), so a declined step is never silent.
         Rectangle {
             id: confirm
             visible: root.pendingId !== ""
             anchors { left: parent.left; right: parent.right; bottom: ask.top }
-            height: visible ? 56 : 0
+            height: visible ? Math.max(56, cfCol.implicitHeight + root.ui(14)) : 0
             color: Qt.rgba(root.cWarn.r, root.cWarn.g, root.cWarn.b, 0.14)
+            readonly property bool late: root.pendingSecs > 0 && root.pendingLeft <= 30
 
-            Text {
+            Timer {
+                running: root.pendingId !== "" && root.pendingSecs > 0
+                interval: 250
+                repeat: true
+                onTriggered: root.pendingNow = Date.now()
+            }
+
+            Column {
+                id: cfCol
                 anchors { left: parent.left; leftMargin: 12; right: yes.left; rightMargin: 8
                           verticalCenter: parent.verticalCenter }
-                text: root.pendingTool + "  " + root.pendingArgs
-                elide: Text.ElideRight
-                color: root.cText
-                font.family: "monospace"
-                font.pixelSize: root.ui(12)
+                spacing: root.ui(2)
+                Text {
+                    id: cfWants
+                    width: parent.width
+                    visible: root.pendingWants !== ""
+                    text: root.pendingWants
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(13)
+                }
+                Text {
+                    id: cfTool
+                    width: parent.width
+                    text: root.pendingTool + "  " + root.pendingArgs
+                    elide: Text.ElideRight
+                    color: root.pendingWants !== "" ? root.cDim : root.cText
+                    font.family: "monospace"
+                    font.pixelSize: root.ui(root.pendingWants !== "" ? 11 : 12)
+                }
+                Text {
+                    id: cfLeft
+                    width: parent.width
+                    visible: root.pendingSecs > 0
+                    text: "Declined in " + root.mmss(root.pendingLeft) + " unless you allow it"
+                    color: confirm.late ? root.cBad : root.cWarn
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(11)
+                }
+            }
+            Rectangle {
+                id: cfBar
+                visible: root.pendingSecs > 0
+                anchors { left: parent.left; bottom: parent.bottom }
+                height: Math.max(2, Math.round(3 * root.textScale / 100))
+                width: parent.width * (root.pendingSecs > 0 ? root.pendingLeft / root.pendingSecs : 0)
+                color: confirm.late ? root.cBad : root.cWarn
             }
             Text {
                 id: yes

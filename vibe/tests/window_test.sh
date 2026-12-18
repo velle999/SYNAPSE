@@ -476,5 +476,71 @@ for size in "460 380" "1200 800"; do
 done
 check "on a short window the calendar scrolls, with a scrollbar" "scrolls,bar" "$(field USCROLL "$(usageprobe 460 300)")"
 
+# ── an ask: what it wants, and the time left (vibe/asking.py) ───────────────
+askprobe() {  # askprobe <width> <height>
+    python3 - "$QML" "$1" "$2" > "$T/askprobe.qml" <<'PY'
+import sys
+src, w, h = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function rec() { return Array.prototype.slice.call(arguments).map(encodeURIComponent).join("\\t") }
+    Timer { running: true; interval: 1200; onTriggered: {
+        root.onRecord(root.rec("C", "c9", "write_file",
+            JSON.stringify({ path: "/home/someone/notes/a-rather-long-name-for-a-file.md", content: "x\\ny\\n" }),
+            "300", "Replace ~/notes/a-rather-long-name-for-a-file.md (2 lines)"))
+        ask2.start() } }
+    Timer { id: ask2; interval: 700; onTriggered: {
+        console.log("AVIS=" + confirm.visible + "," + cfWants.visible + "," + cfLeft.visible)
+        console.log("AWANTS=" + (cfWants.text.indexOf("Replace ~/notes/") === 0 ? "ok" : cfWants.text))
+        console.log("ALEFT=" + (/^Declined in 4:5[0-9] unless you allow it$|^Declined in 5:00 unless you allow it$/.test(cfLeft.text) ? "ok" : cfLeft.text.replace(/ /g, "_")))
+        console.log("ABAR=" + (cfBar.width > confirm.width * 0.95 ? "full" : Math.round(cfBar.width) + "/" + Math.round(confirm.width)))
+        console.log("AFIT=" + Math.round(cfCol.x + cfCol.width) + "/" + Math.round(yes.x)
+                    + "," + Math.round(no.x + no.width) + "/" + Math.round(confirm.width)
+                    + "," + Math.round(cfCol.implicitHeight) + "/" + Math.round(confirm.height))
+        root.pendingUntil = Date.now() + 20000
+        root.pendingNow = Date.now()
+        console.log("ALATE=" + confirm.late + "," + (String(cfLeft.color) === String(root.cBad)) + ","
+                    + (cfBar.width < confirm.width * 0.1 ? "short" : "long"))
+        root.onRecord(root.rec("C", "c8", "", "timeout"))
+        console.log("ASTALE=" + root.pendingId)
+        root.onRecord(root.rec("C", "c9", "", "timeout"))
+        var last = log.get(log.count - 1)
+        console.log("AGONE=" + root.pendingId + "," + confirm.visible + "," + last.kind + ","
+                    + (last.text.indexOf("No answer in 5 min, so it was declined: Replace ~/notes/") >= 0 ? "said" : last.text))
+        root.onRecord(root.rec("C", "c7", "bash", "{}"))
+        console.log("AOLD=" + confirm.visible + "," + cfLeft.visible + "," + cfBar.visible)
+        Qt.quit() } }
+""" % (w, h) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/askprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    ap=$(askprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$ap")
+    check "an ask loads with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$ap" | head -5
+    check "an ask shows what it wants and the time left, at $w wide" "true,true,true" "$(field AVIS "$ap")"
+    check "…in its own words, at $w wide" "ok" "$(field AWANTS "$ap")"
+    check "…counting down from 5:00, at $w wide" "ok" "$(field ALEFT "$ap")"
+    check "…with a full bar to begin with, at $w wide" "full" "$(field ABAR "$ap")"
+    a=$(field AFIT "$ap")
+    IFS=, read -r f1 f2 f3 <<<"$a"
+    if [ "${f1%/*}" -le "${f1#*/}" ] && [ "${f2%/*}" -le "${f2#*/}" ] && [ "${f3%/*}" -le "${f3#*/}" ] 2>/dev/null; then
+        check "the words stop short of Allow, Refuse is inside, the strip holds them, at $w wide" "yes" "yes"
+    else
+        check "the words stop short of Allow, Refuse is inside, the strip holds them, at $w wide" "yes" "no ($a)"
+    fi
+    check "the last half minute is red, and the bar nearly gone, at $w wide" "true,true,short" "$(field ALATE "$ap")"
+    check "a timeout for another ask changes nothing, at $w wide" "c9" "$(field ASTALE "$ap")"
+    check "a timeout clears it and says so in the chat, at $w wide" ",false,bad,said" "$(field AGONE "$ap")"
+    check "an ask with no time given shows no countdown, at $w wide" "true,false,false" "$(field AOLD "$ap")"
+done
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
