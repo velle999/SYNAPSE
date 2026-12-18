@@ -756,5 +756,107 @@ for size in "460 380" "1200 800"; do
     check "resumed, the banner goes and the conversation is where it was, at $w wide" "false,true" "$(field HGONE "$hp")"
 done
 
+# ── Quests: the card an empty conversation opens on, and "did that finish it?"
+questprobe() {  # questprobe <width> <height>
+    python3 - "$QML" "$1" "$2" "${SHOTDIR:-$T}" > "$T/questprobe.qml" <<'PY'
+import json, sys
+src, w, h = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3]
+q = {"id": 7, "title": "Write the index page for the photo site, with the gallery grid",
+     "goal": "Ship the photo site", "task": "Write index.html with a responsive gallery grid",
+     "done_when": "~/site/index.html", "looks_done": True, "suggested": True,
+     "open": 3, "done": 4, "streak": 2}
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function rec() { return Array.prototype.slice.call(arguments).map(encodeURIComponent).join("\\t") }
+    function inside(it) {
+        var p = it.mapToItem(null, 0, 0)
+        return p.x >= 0 && p.y >= 0 && p.x + it.width <= root.width + 0.5 && p.y + it.height <= root.height + 0.5
+    }
+    Timer { running: true; interval: 1200; onTriggered: {
+        console.log("QNONE=" + questCard.visible)
+        root.onRecord(root.rec("S", "quest", %s))
+        q2.start() } }
+    Timer { id: q2; interval: 400; onTriggered: {
+        console.log("QSHOWN=" + questCard.visible + "," + (questTitle.text.indexOf("index page") >= 0))
+        console.log("QFIT=" + inside(questCard) + "," + inside(questNextBtn) + "," + (questCard.width > 200))
+        console.log("QSCORE=" + (questScore.text.indexOf("4 quests done") === 0)
+                    + "," + (questScore.text.indexOf("2-day streak") > 0)
+                    + "," + (questWhen.text.indexOf("Looks done") > 0))
+        questPlay.clicked()
+        console.log("QPLAY=" + root.lastSent.replace(/ /g, "_"))
+        questNextBtn.clicked()
+        console.log("QNEXT=" + root.lastSent.replace(/ /g, "_"))
+        questDoneBtn.clicked()
+        console.log("QDONE=" + root.lastSent.replace(/ /g, "_"))
+        root.onRecord(root.rec("S", "questdone", "Quest done: X. 5 quests done · 2-day streak. Next: Y."))
+        q3.start() } }
+    Timer { id: q3; interval: 300; onTriggered: {
+        console.log("QDONELINE=" + (questDoneText.visible && questDoneText.text.indexOf("5 quests done") > 0)
+                    + "," + (log.count === 0))
+        // With the Done line too, the card is never taller than the
+        // conversation, and its buttons are above where it ends.
+        var cb = chat.mapToItem(null, 0, chat.height).y
+        console.log("QROOM=" + (questCard.mapToItem(null, 0, questCard.height).y <= cb + 0.5)
+                    + "," + (questNextBtn.mapToItem(null, 0, questNextBtn.height).y <= cb + 0.5))
+        root.grab("questcard")
+        q3b.start() } }
+    Timer { id: q3b; interval: 500; onTriggered: {
+        root.onRecord(root.rec("U", "Write index.html"))
+        root.onRecord(root.rec("S", "questask", %s))
+        q4.start() } }
+    Timer { id: q4; interval: 400; onTriggered: {
+        console.log("QGONE=" + questCard.visible)
+        console.log("QASK=" + questStrip.visible + "," + inside(questNo) + "," + inside(questYes))
+        console.log("QWHOLE=" + (!questAskText.truncated) + "," + (questAskText.width > 60))
+        var s = questStrip.mapToItem(null, 0, 0), c = chat.mapToItem(null, 0, 0)
+        console.log("QABOVE=" + (c.y + chat.height <= s.y + 1))
+        root.grab("queststrip")
+        q5.start() } }
+    Timer { id: q5; interval: 500; onTriggered: {
+        questYes.clicked()
+        console.log("QYES=" + root.lastSent.replace(/ /g, "_"))
+        questNo.clicked()
+        console.log("QNO=" + root.lastSent.replace(/ /g, "_") + "," + questStrip.visible)
+        root.onRecord(root.rec("S", "questdone", "Quest done: X."))
+        console.log("QINLOG=" + (log.count === 2))
+        Qt.quit() } }
+    function grab(name) {
+        chat.parent.grabToImage(function(r) { r.saveToFile("%s/" + name + "-%s.png") })
+    }
+""" % (w, h, json.dumps(json.dumps(q)),
+       json.dumps(json.dumps({"id": 7, "title": "Write the index page", "ask": "Is the quest “Write the index page” done? Its file is there: ~/site/index.html"})),
+       sys.argv[4] if len(sys.argv) > 4 else "/tmp", w) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/questprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    qp=$(questprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$qp")
+    check "the quest card loads with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$qp" | head -5
+    check "with no quest, an empty conversation shows no card, at $w wide" "false" "$(field QNONE "$qp")"
+    check "an empty conversation opens on the active quest, at $w wide" "true,true" "$(field QSHOWN "$qp")"
+    check "…inside the window, its buttons too, at $w wide" "true,true,true" "$(field QFIT "$qp")"
+    check "…with the score, and the file that says it looks done, at $w wide" "true,true,true" "$(field QSCORE "$qp")"
+    check "Play sends quest play with its number, at $w wide" "quest_play_7" "$(field QPLAY "$qp")"
+    check "Next sends quest next, at $w wide" "quest_next" "$(field QNEXT "$qp")"
+    check "Done sends quest done with its number, at $w wide" "quest_done_7" "$(field QDONE "$qp")"
+    check "a pressed Done is said on the card while nothing is said yet, at $w wide" "true,true" "$(field QDONELINE "$qp")"
+    check "…and the card, its buttons too, ends above the input, at $w wide" "true,true" "$(field QROOM "$qp")"
+    check "the card goes with the first line, at $w wide" "false" "$(field QGONE "$qp")"
+    check "after a played quest the strip asks whether it is done, its buttons inside, at $w wide" "true,true,true" "$(field QASK "$qp")"
+    check "…its question whole, wrapping rather than cut, at $w wide" "true,true" "$(field QWHOLE "$qp")"
+    check "…above the conversation's end, not over it, at $w wide" "true" "$(field QABOVE "$qp")"
+    check "…Done sends quest done, at $w wide" "quest_done_7" "$(field QYES "$qp")"
+    check "…Not yet sends quest later, and the strip goes, at $w wide" "quest_later,false" "$(field QNO "$qp")"
+    check "a Done said once there is a conversation is a line of it, at $w wide" "true" "$(field QINLOG "$qp")"
+done
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

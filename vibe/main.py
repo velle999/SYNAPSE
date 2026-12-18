@@ -353,7 +353,7 @@ def _briefer():
 # tests/crew_test.py checks every name against the chain.
 _REPL_VERBS = frozenset({"host", "spend", "usage", "routine", "routines", "jobs", "crew", "rate",
                          "xp", "learn", "station", "flow", "flows", "mcp", "skill", "skills",
-                         "channel", "hook", "hooks"})
+                         "channel", "hook", "hooks", "quest", "quests"})
 
 
 def _repl_keeps(verb: str, words: list[str]) -> bool:
@@ -403,6 +403,59 @@ def _verb_xp(argv) -> int:
 def _verb_learn(argv) -> int:
     from vibe import learn_cli
     return learn_cli.verb_learn(argv)
+
+
+def _quest_line() -> None:
+    """A new conversation opens on the active quest (vibe/quests.py)."""
+    try:
+        from vibe import quests
+        q = quests.active()
+    except Exception:                               # noqa: BLE001
+        return
+    if q is not None:
+        console.print(f"[bold]Quest:[/] {q['title']} [dim]({q['goal']}) — "
+                      f"/quest play · /quest done · /quest next · {quests.score_line()}[/]",
+                      highlight=False)
+
+
+def _quest_here(model, rest: str) -> None:
+    """/quest at the prompt: as `vibe quest`, except that `play` is a turn of
+    THIS conversation, then the question whether it is done."""
+    from vibe import quests
+    try:
+        argv = shlex.split(rest)
+    except ValueError:
+        argv = rest.split()
+    if argv[:1] != ["play"]:
+        _cli(quests.verb_quest, argv)
+        return
+    try:
+        q = quests.get(int(argv[1].lstrip("#"))) if len(argv) > 1 else quests.active()
+    except ValueError:
+        q = None
+    if q is None or q["completed"]:
+        print_error("No open quest like that — /quest lists them.")
+        return
+    from vibe import halt
+    if halt.held() is not None:
+        print_info(halt.said_held("/resume"))
+        return
+    quests.played(q["id"])
+    stream_response(model.chat(quests.task_text(q)))
+    q = quests.get(q["id"])
+    try:
+        yes = input(f"{quests.ask_after(q)} [y/N] ").strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        yes = False
+    if yes:
+        q, nxt = quests.done(q["id"])
+        print_info(f"Quest done. {quests.score_line()}."
+                   + (f" Next: #{nxt['id']} {nxt['title']}" if nxt else ""))
+
+
+def _verb_quest(argv) -> int:
+    from vibe import quests
+    return quests.verb_quest(argv, confirm=_confirm_tool)
 
 
 def _verb_estop(argv) -> int:
@@ -850,6 +903,8 @@ _VERBS = {
     "learn": _verb_learn,
     "station": _verb_station,
     "usage": _verb_usage,
+    "quest": _verb_quest,
+    "quests": _verb_quest,
     "estop": _verb_estop,
     "resume": _verb_resume,
     "mcp": _verb_mcp,
@@ -903,6 +958,7 @@ def main():
     attached: list[str] = []
 
     print_welcome(_model_label())
+    _quest_line()
 
     while True:
         try:
@@ -946,6 +1002,9 @@ def main():
                 follow.forget()
                 model.on_brief.reset()
                 print_info("Conversation cleared.")
+                _quest_line()
+            elif cmd in ("/quest", "/quests"):
+                _quest_here(model, rest)
             elif cmd == "/think":
                 cfg.THINKING = True
                 print_info("Thinking mode ON — chain-of-thought enabled.")

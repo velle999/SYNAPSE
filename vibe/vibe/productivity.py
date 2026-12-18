@@ -323,6 +323,17 @@ def goal_milestone_done(mid: int) -> dict | None:
         return _goal(c, ms["goal_id"])
 
 
+def goal_milestone_delete(mid: int) -> dict | None:
+    """Take a step off its goal; the goal as it is after, or None."""
+    with connect() as c:
+        ms = one(c.execute("SELECT * FROM milestones WHERE id = ?", (mid,)))
+        if not ms:
+            return None
+        c.execute("DELETE FROM milestones WHERE id = ?", (mid,))
+        _recalc(c, ms["goal_id"])
+        return _goal(c, ms["goal_id"])
+
+
 def _recalc(c, gid: int) -> None:
     """Progress FOLLOWS the milestones once one has been completed.
 

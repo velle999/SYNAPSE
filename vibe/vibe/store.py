@@ -113,6 +113,21 @@ CREATE TABLE IF NOT EXISTS pomodoro_sessions (
     ended_at DATETIME
 );
 CREATE INDEX IF NOT EXISTS idx_pom_started ON pomodoro_sessions(started_at);
+
+/* ⚠ QUESTS ARE MILESTONES (vibe/quests.py), and what a step needs to be one
+ * lives BESIDE the milestone rather than in new columns on it: the tables
+ * above stay velle.ai's, so its companion.db still opens here. */
+CREATE TABLE IF NOT EXISTS quest_steps (
+    milestone_id INTEGER PRIMARY KEY,
+    task TEXT,
+    done_when TEXT,
+    suggested INTEGER DEFAULT 0,
+    last_job TEXT
+);
+CREATE TABLE IF NOT EXISTS quest_state (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
 """
 
 

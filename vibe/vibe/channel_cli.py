@@ -401,7 +401,26 @@ def run_job(job: str) -> int:
     if why:
         print(f"vibe channel job: the answer was not sent: {why}", file=sys.stderr)
         jobs.event(job, "error", f"the answer was not sent to the chat app: {why}")
+    if d.get("quest"):
+        _ask_quest(job, int(d["quest"]), chat, msg)
     return rc
+
+
+def _ask_quest(job: str, mid: int, chat, msg) -> None:
+    """After a played quest: whether it is done, with Done and Not yet. The
+    run never finishes a quest by itself (vibe/quests.py)."""
+    from vibe import jobs, quests
+    q = quests.get(mid)
+    if q is None:
+        return
+    quests.played(mid, job)
+    jobs.event(job, "quest", f"#{mid} {q['title']}")
+    if q["completed"]:
+        return
+    why = channel.say(quests.ask_after(q), chat=chat, reply_to=msg,
+                      buttons=[("✓ Done", f"qd:{mid}"), ("Not yet", f"qx:{mid}")])
+    if why:
+        jobs.event(job, "error", f"the quest's question was not sent to the chat app: {why}")
 
 
 # Each is a process of its own, never the window's engine. serve.py reads this

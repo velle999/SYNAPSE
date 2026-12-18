@@ -566,7 +566,27 @@ pkgver=0.1.0
 #   Resume after E-STOP. `vibe resume`, /resume, "resume" (only while held)
 #   end it. Shortcuts that never reach a model still run. tests/estop_test.py
 #   66; window_test +12.
-pkgrel=65
+# 66: quests (StarNet 0.16.0: COMMS opens on the active quest with PLAY /
+#   COMPLETE / NEXT and confirms when a run looks finished; 0.15.5: quests
+#   from one goal's steps, at most 3 proposed). vibe/quests.py. A quest IS a
+#   goal's milestone — no second list: what a step may also carry (task to
+#   hand over, done_when path, suggested, last_job) is in a new quest_steps
+#   table beside milestones, and the active one in quest_state, so the
+#   velle.ai tables stay as they were. One is active: a new conversation opens
+#   on it — the window's card (S quest) with Play / Done / Next, a line at the
+#   prompt (start and /reset), the chat app's /new with qp/qd/qn buttons.
+#   Play: the task as a turn (window: a played quest skips synsh, shortcuts
+#   and the shell, as a picture line does), a run (`vibe quest play`), or a
+#   chat job (spool "quest"); after it, the person is asked — S questask /
+#   Done + Not yet buttons / y-N — "Its file is there" when done_when exists.
+#   A run never finishes a quest. Done ticks the milestone and makes the
+#   goal's next step active, then any goal's. `vibe quest suggest`: ONE model
+#   call (Ask mode, no tools), only when asked, at most 3 new steps marked ✦,
+#   never one that only plans, never a repeat; refused under E-STOP. NO XP:
+#   the count and a daily streak on /xp, `vibe xp` and the card. /quest in
+#   the window, the REPL and the chat app (+ add); ☰ ▸ Quest. tests/
+#   quests_test.py 106; window_test +34.
+pkgrel=66
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

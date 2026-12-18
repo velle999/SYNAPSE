@@ -404,6 +404,32 @@ resume, a webhook is answered `503`, and `vibe jobs` says so first. Everyday
 requests that never reach a model, such as "open downloads", still work.
 `vibe estop status` says whether it holds.
 
+**Quests are the next step toward one of your goals.** The steps of a goal
+(`vibe goal milestone`) are its quests, so `vibe goal` and `vibe quest` show
+the same steps. One is active, and a new conversation opens on it: a card in
+the chat window with **▶ Play**, **✓ Done** and **Next**, a line at the
+`vibe ❯` prompt, and the same buttons in the chat app after `/new`. **Play**
+hands the quest's task to the assistant, and when the run ends asks whether the
+quest is done; a quest with `--done-when PATH` says when that file is there.
+**Done** ticks the step and makes the goal's next step active.
+
+```bash
+vibe goal add "Ship the photo site"
+vibe quest add "Pick a generator" --task "Compare Hugo and Zola for a photo gallery"
+vibe quest add "Write the index page" --done-when ~/site/index.html
+vibe quest                      # the active quest, and the open ones
+vibe quest play | done | next   # hand it over, finish it, or another
+vibe quest suggest              # up to 3 next steps toward its goal, from one model call
+vibe quest set ID --task "…" | --done-when PATH     # "-" clears either
+vibe quest drop ID
+```
+
+`vibe quest suggest` is the only way quests are proposed: it asks the model
+once, and marks what it adds ✦ suggested. Quests give no XP: `vibe xp` and
+`/xp` show how many you have done and your daily quest streak, the days in a
+row with one done. `/quest` does the same in the window, at the prompt and in
+the chat app.
+
 **It can hand work to a crew.**
 
 ```bash
@@ -762,6 +788,7 @@ default), only the ones that did not finish or were not allowed something
 | `/jobs`, `/job ID` | the last runs; one run in full |
 | `/stop`, `/stop ID` | stop the tasks and routines that are running |
 | `/estop`, `/resume` | E-STOP: stop every run and start none until `/resume` ("stop everything" works too) |
+| `/quest`, `/quest play`, `/quest done`, `/quest next` | the active quest, with **▶ Play**, **✓ Done** and **Next**; `/quest add STEP`, `/quest suggest` |
 | `/new` | start a fresh conversation |
 | `/routines`, `/run NAME` | the routines; run one now |
 | `/crew` | the crew |
@@ -845,6 +872,7 @@ vibe todo add <text> [--project P] [--prio 1-4] [--due YYYY-MM-DD] [--tags a,b]
 vibe todo done|start|reopen|cancel|rm <id>
 vibe habit [list] | add <name> | check|uncheck|rm <id>
 vibe goal [list [done]] | add <title> | progress <id> <pct> | milestone <id> <t> | done <mid>
+vibe quest [play|done|next] | add <step> [--task T] [--done-when PATH] | suggest   a goal's steps, one at a time
 vibe pom [status] | start [task] [--min N] | stop | stats
 vibe quant <ticker> …               price and indicators (the one that uses the network)
 ```
@@ -892,6 +920,7 @@ is written down.
 - Answers with a chart or a picture: drawn in the chat window, as text in the terminal, a photo in the chat app
 - Looks at a picture you send: dropped on the chat window, `/attach PATH`, `vibe run --image`, or a photo to the chat app's bot
 - E-STOP: `vibe estop`, "stop everything" or the window's menu stops every run and starts none until resumed
+- Quests: a goal's steps, one active at a time — a new conversation opens on it with Play, Done and Next; `vibe quest suggest` proposes up to three; the count and a daily streak show on `vibe xp`
 - System control: GPU stats, process management, systemd services, network info
 - Qwen3/Qwen3.5 thinking mode (chain-of-thought reasoning, toggleable at runtime)
 - Streaming output with Rich UI

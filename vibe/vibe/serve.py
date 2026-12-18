@@ -52,6 +52,12 @@ quotes can contain bytes that are not valid UTF-8.
 Commands:
 
   ask TEXT               answer this (with the pictures attached, if any)
+  quest [play|done [ID]|next|later]   the active quest: S quest says it, as
+                         {"id","title","goal","task","done_when","looks_done",
+                         "suggested","open","done","streak"} or ""; after a
+                         played one, S questask {"id","title","ask"} asks
+                         whether it is done; S questdone "<line>" says a
+                         pressed Done
   estop                  E-STOP: stop every run, start none until resume
   resume                 start work again; S halted says which, as {"since"} or ""
   attach PATH            a picture to send with the next line; S attached says
@@ -105,7 +111,7 @@ from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wak
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
 from vibe import asking, flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage
-from vibe import halt, pictures, xp, xp_cli
+from vibe import halt, pictures, quests, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -263,6 +269,8 @@ class Server:
         # the window): paths, at most ATTACH_MAX.
         self._attach: list[str] = []
         self._halted_seen = False
+        # The quest the next turn plays (quest play), or 0.
+        self._quest_next_play = 0
         self._serial = itertools.count(1)
         self._turn: threading.Thread | None = None
         self._pending: dict[str, dict] = {}
@@ -314,6 +322,7 @@ class Server:
         self.wire.rec("V", "wake", "on" if (self._wake and self._wake.running) else "off")
         self.wire.rec("S", "learning", "on" if learn.enabled() else "off")
         self.emit_halted()
+        self.emit_quest()
         self.wire.rec("S", "ready", "yes" if self.model else "no")
 
     # ── the companion, as facts rather than as printed lines ────────────
@@ -511,6 +520,104 @@ class Server:
         slot["allow"] = allow
         slot["event"].set()
 
+    # ── quests (vibe/quests.py) ─────────────────────────────────────────
+    def emit_quest(self) -> None:
+        """S quest: the active quest and the score, or "" when there is none
+        — what an empty conversation opens on."""
+        try:
+            q = quests.wire(quests.active())
+        except Exception as e:                      # noqa: BLE001
+            self.wire.rec("A", f"quests: {e}")
+            return
+        self.wire.rec("S", "quest", "" if q is None else
+                      json.dumps(q, ensure_ascii=False, separators=(",", ":")))
+
+    def quest_play(self, ident: str = "") -> None:
+        """Play: the quest's task as the next turn, then whether it is done."""
+        try:
+            q = quests.get(int(ident)) if ident.strip() else quests.active()
+        except ValueError:
+            q = None
+        if q is None or q["completed"]:
+            self.wire.rec("A", "That quest is not open any more.")
+            self.emit_quest()
+            return
+        if self._turn and self._turn.is_alive():
+            self.wire.rec("A", "still answering the last one")
+            return
+        self._quest_next_play = q["id"]
+        self.ask(quests.task_text(q))
+
+    def quest_done(self, ident: str = "", slash: bool = False) -> None:
+        """Done. Typed (`/quest done`), the answer is a line of the
+        conversation; pressed, it is S questdone, which the window shows on
+        the quest card while the conversation is empty, and as a line once it
+        is not."""
+        try:
+            q, nxt = quests.done(int(ident) if ident.strip() else None)
+        except (quests.QuestError, ValueError) as e:
+            self.wire.rec("A", str(e))
+            return
+        line = (f"Quest done: {q['title']}. {quests.score_line()}."
+                + (f" Next: {nxt['title']}." if nxt else " No open quest left."))
+        self.wire.rec("S", "questask", "")
+        self.wire.rec(*(("K", line) if slash else ("S", "questdone", line)))
+        self.emit_quest()
+        self.emit_companion()
+
+    def quest_next(self) -> None:
+        quests.next_quest()
+        self.emit_quest()
+
+    def _quest_slash(self, rest: str) -> None:
+        """/quest in the window. play is a turn (see _run_turn), so not here."""
+        try:
+            argv = shlex.split(rest)
+        except ValueError:
+            argv = rest.split()
+        sub = argv[0] if argv else ""
+        if sub == "play":
+            # An open one was played as a turn already; here there is none.
+            self.wire.rec("A", "No open quest like that — /quest lists them.")
+            return
+        if sub == "done":
+            self.quest_done(argv[1] if len(argv) > 1 else "", slash=True)
+            return
+        if sub == "next":
+            argv = []
+            quests.next_quest()
+        # As the other companion verbs: a tool record, in the window's form.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            quests.verb_quest(argv)
+        self.wire.rec("X", "", window_form(buf.getvalue().rstrip(), self._WINDOW_VERBS)
+                      or "(nothing)")
+        self.emit_quest()
+        self.emit_companion()
+
+    def _ask_quest(self, mid: int, ran: bool) -> None:
+        """After a played quest: whether it is done (S questask). A turn that
+        did not run (E-STOP, an error) asks nothing and changes nothing."""
+        if not ran:
+            return
+        quests.played(mid)
+        q = quests.get(mid)
+        if q is None or q["completed"]:
+            return
+        self.wire.rec("S", "questask", json.dumps(
+            {"id": q["id"], "title": q["title"], "ask": quests.ask_after(q)},
+            ensure_ascii=False, separators=(",", ":")))
+
+    def _quest_turn(self, text: str):
+        """`/quest play [ID]` typed: (the quest, its task) to play as this turn."""
+        m = re.match(r"^/quests?\s+play(?:\s+#?(\d+))?\s*$", text.strip())
+        if not m:
+            return None
+        q = quests.get(int(m.group(1))) if m.group(1) else quests.active()
+        if q is None or q["completed"]:
+            return None
+        return q["id"], quests.task_text(q)
+
     # ── E-STOP (vibe/halt.py) ───────────────────────────────────────────
     def emit_halted(self) -> None:
         """S halted: {"since"} while everything is stopped, "" when not."""
@@ -604,7 +711,7 @@ class Server:
     # Every VERB a `/VERB` line here runs — the table, and the two live
     # settings handled ahead of it. window_form() and as_slash() read this, so
     # a verb added to the table is rewritten and accepted with no second list.
-    _WINDOW_VERBS = frozenset(_SLASH) | {"host", "model"}
+    _WINDOW_VERBS = frozenset(_SLASH) | {"host", "model", "quest", "quests"}
 
     def _slash(self, text: str) -> bool:
         """Carry out `/todo add …` and friends. True if this line was one.
@@ -635,6 +742,11 @@ class Server:
         if verb == "host":
             self.wire.rec("U", text)
             self.set_host(dec(rest).strip() if rest.strip() else "")
+            return True
+        if verb in ("quest", "quests"):
+            self.wire.rec("U", text)
+            self._quest_slash(rest)
+            self.wire.rec("E", "", "")
             return True
         if verb in ("estop", "resume"):
             self.wire.rec("U", text)
@@ -880,6 +992,12 @@ class Server:
         self._turn_corrected = False
         model_turn = False
         text = as_slash(text, self._WINDOW_VERBS)
+        # A quest played (Play, or `/quest play`): its task is this turn, and
+        # when the turn ends the person is asked whether it is done.
+        quest_mid, self._quest_next_play = self._quest_next_play, 0
+        qt = self._quest_turn(text)
+        if qt is not None:
+            quest_mid, text = qt
         # "stop everything" is an E-STOP, and while held "resume" ends it —
         # both said back without a model.
         halt_ask = halt.asked(text)
@@ -904,6 +1022,9 @@ class Server:
                                           ensure_ascii=False, separators=(",", ":")))
         if images and not text.strip():
             text = "(a picture, sent with no words)"
+        # A line with pictures, and a played quest, are for the model whatever
+        # their words: not synsh, a desktop shortcut or the shell.
+        for_model = bool(images) or bool(quest_mid)
         try:
             # `/flow run NAME <task>`: the workflow is the turn. Its steps show
             # as they happen and ask in this window, which the slash table's
@@ -926,7 +1047,7 @@ class Server:
             # ⚠ A LINE WITH PICTURES IS FOR THE MODEL, whatever its words:
             # synsh, the desktop shortcuts and the shell cannot see them.
             # synsh first, and only for a line it claims whole. See keywords.py.
-            answered = None if images else keywords.answer(text)
+            answered = None if for_model else keywords.answer(text)
             if answered is not None:
                 self.wire.rec("K", answered)
                 self._said += answered
@@ -940,7 +1061,7 @@ class Server:
             # sharing, the seconds of loading and the stutter that came with
             # them do not happen at all for the requests people make most.
             # See intents.py for the measurement that made this necessary.
-            if modes.direct_allowed(self.mode) and not images:
+            if modes.direct_allowed(self.mode) and not for_model:
                 hit = intents.match(text)
                 if hit is not None:
                     self.wire.rec("M", modes.DIRECT)
@@ -952,9 +1073,9 @@ class Server:
             # Asked of synsh, whose classifier knows this shell's builtins and
             # operators. An older synsh answers "" and nothing below fires,
             # which is the behaviour before this existed.
-            shell_class = "" if images else keywords.classify(text)
+            shell_class = "" if for_model else keywords.classify(text)
             active = modes.resolve(self.mode, text, shell_class)
-            if images and active == modes.SHELL:
+            if for_model and active == modes.SHELL:
                 active = modes.resolve(modes.AUTO, text.lstrip("!"), "")
             if active == modes.SHELL:
                 self.wire.rec("M", modes.SHELL)
@@ -1018,6 +1139,9 @@ class Server:
             if model_turn and not self._turn_error:
                 self._offer_rating()
                 self._did_work()
+            if quest_mid:
+                self._ask_quest(quest_mid, model_turn and not self._turn_error)
+            self.emit_quest()
             self.wire.rec("E", serial)
 
     def _stream(self, pieces) -> None:
@@ -1077,6 +1201,19 @@ class Server:
         if verb == "attach":
             self.attach(dec(rest))
             return True
+        if verb == "quest":
+            sub, _, arg = rest.strip().partition(" ")
+            if sub == "play":
+                self.quest_play(dec(arg))
+            elif sub == "done":
+                self.quest_done(dec(arg))
+            elif sub == "next":
+                self.quest_next()
+            elif sub == "later":
+                self.wire.rec("S", "questask", "")
+            else:
+                self.emit_quest()
+            return True
         if verb == "estop":
             self.estop()
             return True
@@ -1112,6 +1249,9 @@ class Server:
             if self.model:
                 self.model.reset()
             self.wire.rec("S", "reset", "yes")
+            # A new conversation opens on the active quest.
+            self.wire.rec("S", "questask", "")
+            self.emit_quest()
             return True
         if verb == "speak":
             self.speaking = rest.strip() == "on"

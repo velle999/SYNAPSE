@@ -62,6 +62,7 @@ COMMANDS = [
     ("job", "one run, by its ID from jobs", "ID"),
     ("stop", "stop what is running, or one run by its ID", "ID?"),
     ("estop", "E-STOP: stop every run, and start none until /resume", ""),
+    ("quest", "your active quest: play it, finish it, or the next", "what?"),
     ("resume", "start work again after an E-STOP", ""),
     ("new", "start a fresh conversation", ""),
     ("routines", "the routines", ""),
@@ -86,6 +87,7 @@ A message carries on from the last few unless you send {p}new, or six hours have
 {p}jobs — the last runs · {p}job ID — one of them
 {p}stop — stop what is running · {p}stop ID — one
 {p}estop — stop everything, and start nothing until {p}resume ("stop everything" works too)
+{p}quest — your active quest, the next step toward a goal: Play, Done, Next · {p}quest add <step> · {p}quest suggest
 {p}new — start a fresh conversation
 {p}routines — the routines · {p}run NAME — run one now
 {p}crew — the crew · {p}flows — the workflows
@@ -387,6 +389,20 @@ class Daemon:
                 ack("The rating was not kept.")
                 log(f"a rating failed: {e}")
             return
+        if kind in ("qp", "qd", "qn", "qx"):
+            # Play / Done / Next under a quest, and Not yet under "did that
+            # finish it?" (vibe/quests.py).
+            if kind == "qx":
+                ack("Still open.")
+                return
+            if kind == "qn":
+                from vibe import quests
+                ack("")
+                self.show_quest(ev, quests.next_quest())
+                return
+            why = (self.play_quest if kind == "qp" else self.finish_quest)(ev, cid)
+            ack(why or ("Started." if kind == "qp" else "Done."))
+            return
         if kind == "lu":
             # Undo, under what was learned (vibe/learn.py).
             from vibe import learn
@@ -514,7 +530,10 @@ class Daemon:
                 self.started.pop(job, None)
         return live
 
-    def start_job(self, ev: dict, text: str, photos: list | None = None) -> None:
+    def start_job(self, ev: dict, text: str, photos: list | None = None,
+                  quest: int = 0) -> bool:
+        """Start a task as its own process; False when it was not (and the
+        chat was told why)."""
         from vibe import halt, spend
         if halt.held() is not None:
             self.reply(ev, halt.said_held(f"{self.p}resume"))
@@ -545,7 +564,9 @@ class Daemon:
         history = list(conv["jobs"][-CONVO_KEEP:]) if conv else []
         job = spend.new_job()
         try:
-            self.learn_from(ev, text, conv, job)
+            # A played quest's words are the quest's, not a correction.
+            if not quest:
+                self.learn_from(ev, text, conv, job)
         except Exception as e:                      # noqa: BLE001
             log(f"could not keep what that message taught: {e}")
         # The pictures go as the app's references: the job's own process
@@ -553,7 +574,8 @@ class Daemon:
         channel.spool_write(job, {"task": text, "chat": ev["chat"],
                                   "msg": ev.get("msg", 0), "history": history,
                                   "agent": agent, "flow": flow,
-                                  "photos": list(photos or [])})
+                                  "photos": list(photos or []),
+                                  **({"quest": int(quest)} if quest else {})})
         why = self.spawn(job)
         if why:
             channel.spool_take(job)
@@ -566,6 +588,7 @@ class Daemon:
             self.t.typing(ev["chat"])
         except Exception:                           # noqa: BLE001
             pass
+        return True
 
     # ── commands ────────────────────────────────────────────────────────
     def command(self, ev: dict, cmd: str, arg: str) -> None:
@@ -573,6 +596,7 @@ class Daemon:
               "status": self.cmd_status, "jobs": self.cmd_jobs,
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
               "estop": self.cmd_estop, "resume": self.cmd_resume,
+              "quest": self.cmd_quest, "quests": self.cmd_quest,
               "routines": self.cmd_routines, "run": self.cmd_run,
               "crew": self.cmd_crew, "flows": self.cmd_flows, "xp": self.cmd_xp,
               "usage": self.cmd_usage,
@@ -691,6 +715,90 @@ class Daemon:
         self.follow.pop(ev["chat"], None)
         self.seen.pop(ev["chat"], None)
         self.reply(ev, "Starting fresh — the next task has no earlier context.")
+        # A new conversation opens on the active quest.
+        from vibe import quests
+        if quests.active() is not None:
+            self.show_quest(ev)
+
+    # ── quests (vibe/quests.py) ─────────────────────────────────────────
+    @staticmethod
+    def quest_buttons(q) -> list:
+        return [("▶ Play", f"qp:{q['id']}"), ("✓ Done", f"qd:{q['id']}"), ("Next", "qn:")]
+
+    def show_quest(self, ev, q=None, head: str = "") -> None:
+        from vibe import quests
+        q = q if q is not None else quests.active()
+        text = (head + "\n\n" if head else "") + quests.card(q)
+        try:
+            self.t.send(ev["chat"], text, buttons=self.quest_buttons(q) if q else None)
+        except Exception as e:                      # noqa: BLE001
+            log(f"could not show the quest: {e}")
+
+    def play_quest(self, ev, mid) -> str:
+        """Start the quest as a task of this chat; "" or why not."""
+        from vibe import quests
+        q = quests.get(mid) if mid else quests.active()
+        if q is None or q["completed"]:
+            return "That quest is not open any more."
+        if not self.start_job(ev, quests.task_text(q), quest=q["id"]):
+            return "Not started."
+        return ""
+
+    def finish_quest(self, ev, mid) -> str:
+        from vibe import quests
+        try:
+            q, nxt = quests.done(int(mid) if mid else None)
+        except (quests.QuestError, ValueError) as e:
+            return str(e)
+        head = f"Quest done: {q['title']}. {quests.score_line()}."
+        if nxt is None:
+            self.reply(ev, head + " No open quest left.")
+        else:
+            self.show_quest(ev, nxt, head=head + " Next:")
+        return ""
+
+    def cmd_quest(self, ev, arg):
+        from vibe import quests
+        sub, _, words = (arg or "").strip().partition(" ")
+        sub = sub.lower()
+        if sub == "add":
+            try:
+                q = quests.add(words)
+            except quests.QuestError as e:
+                self.reply(ev, str(e).replace("`vibe goal add <goal>`", "`vibe goal add <goal>` on the computer"))
+                return
+            self.reply(ev, f"Added quest #{q['id']} toward “{q['goal']}”.")
+        elif sub in ("", "show", "list"):
+            self.show_quest(ev)
+        elif sub == "next":
+            self.show_quest(ev, quests.next_quest())
+        elif sub == "done":
+            why = self.finish_quest(ev, None)
+            if why:
+                self.reply(ev, why)
+        elif sub == "play":
+            why = self.play_quest(ev, None)
+            if why:
+                self.reply(ev, why)
+        elif sub == "suggest":
+            # ONE model call, off this thread: the listener keeps answering.
+            def go():
+                try:
+                    got = quests.suggest()
+                except Exception as e:              # noqa: BLE001
+                    self.reply(ev, f"No suggestions: {e}")
+                    return
+                if not got:
+                    self.reply(ev, "No new steps came back.")
+                    return
+                self.reply(ev, f"Suggested for “{got[0]['goal']}”:\n"
+                           + "\n".join(f"  ✦ #{q['id']} {q['title']}" for q in got)
+                           + f"\n\n{self.p}quest next shows them one at a time.")
+            threading.Thread(target=go, daemon=True).start()
+            self.reply(ev, "Asking for next steps…")
+        else:
+            self.reply(ev, f"{self.p}quest, {self.p}quest next, {self.p}quest play, "
+                           f"{self.p}quest done, {self.p}quest add <step> or {self.p}quest suggest.")
 
     def cmd_routines(self, ev, arg):
         from vibe import jobs, routines
@@ -762,7 +870,10 @@ class Daemon:
         names += [n for n in t if n not in names]
         zero = {"xp": 0, "level": 1}
         y = xp.total(t)
-        lines = [f"You: level {y['level']} · {y['xp']} XP"]
+        from vibe import quests
+        st = quests.stats()
+        lines = [f"You: level {y['level']} · {y['xp']} XP"
+                 + (f" · {quests.score_line(st)}" if st["done"] else "")]
         lines += [f"{n}: level {t.get(n, zero)['level']} · {t.get(n, zero)['xp']} XP"
                   for n in names]
         if not t:

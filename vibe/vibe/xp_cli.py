@@ -109,6 +109,10 @@ def verb_xp(argv: list[str]) -> int:
             names = [xp.ASSISTANT] + [m["name"] for m in crew.members()]
             names += [n for n in t if n not in names]
             print(_row("you", xp.total(t)))
+            from vibe import quests
+            st = quests.stats()
+            if st["done"]:
+                print(f"  {'':<16} {quests.score_line(st)} (quests give no XP)")
             zero = xp._levels({"xp": 0, "up": 0, "down": 0, "streak": 0})
             on_crew = {m["name"] for m in crew.members()} | {xp.ASSISTANT}
             for n in names:

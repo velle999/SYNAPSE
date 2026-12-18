@@ -1214,6 +1214,12 @@ FloatingWindow {
     // changes it.
     property bool haltedOn: false
     property string haltedSince: ""
+    // The active quest (vibe/quests.py), what an empty conversation opens
+    // on; after a played one, {id,title,ask} — whether it is done; and the
+    // line a pressed Done said, shown on the card while nothing is said yet.
+    property var quest: null
+    property var questAsk: null
+    property string questDoneLine: ""
     property bool dropping: false
     // The last command sent to the engine, for tests/window_test.sh.
     property string lastSent: ""
@@ -1525,7 +1531,17 @@ FloatingWindow {
                 try { root.haltedSince = b !== "" ? (JSON.parse(b).since || "") : "" }
                 catch (e) { root.haltedSince = "" }
             }
-            else if (a === "reset")    { log.clear(); root.flowRuns = ({}) }
+            else if (a === "quest") {
+                try { root.quest = b !== "" ? JSON.parse(b) : null } catch (e) { root.quest = null }
+            }
+            else if (a === "questask") {
+                try { root.questAsk = b !== "" ? JSON.parse(b) : null } catch (e) { root.questAsk = null }
+            }
+            else if (a === "questdone") {
+                if (log.count === 0) root.questDoneLine = b
+                else root.say("note", b)
+            }
+            else if (a === "reset")    { log.clear(); root.flowRuns = ({}); root.questDoneLine = "" }
             root.firstRecord = true
         } else if (tag === "V") {
             if (a === "speak")          root.canSpeak = b
@@ -2032,6 +2048,12 @@ FloatingWindow {
                         text: root.haltedOn ? "Resume after E-STOP" : "E-STOP — stop everything"
                         onTriggered: root.send(root.haltedOn ? "resume" : "estop")
                     }
+                    // The active quest, as a line of the conversation (an
+                    // empty one shows it already, with Play / Done / Next).
+                    SynMenuItem {
+                        text: "Quest — the next step toward a goal"
+                        onTriggered: root.slash("/quest")
+                    }
 
                     SynMenuSeparator {}
 
@@ -2375,7 +2397,8 @@ FloatingWindow {
             anchors.margins: 10
             // Room for the rating strip, so it never sits over the answer it
             // is asking about.
-            anchors.bottomMargin: rateStrip.visible ? rateStrip.height + 10 : 10
+            anchors.bottomMargin: (rateStrip.visible ? rateStrip.height + 10 : 10)
+                                  + (questStrip.visible ? questStrip.height : 0)
             clip: true
             spacing: 8
             model: log
@@ -2934,6 +2957,186 @@ FloatingWindow {
             }
         }
 
+        // ── The active quest (vibe/quests.py) ───────────────────────────────
+        //
+        // What an empty conversation opens on: the next step toward one of
+        // the person's goals, with Play (its task becomes the first line),
+        // Done and Next. It goes with the first line said; a new conversation
+        // brings it back.
+        Rectangle {
+            id: questCard
+            visible: log.count === 0 && root.pendingId === ""
+                     && (root.quest !== null || root.questDoneLine !== "")
+            anchors { top: chat.top; horizontalCenter: chat.horizontalCenter
+                      topMargin: chat.height < root.ui(320) ? root.ui(4) : root.ui(18) }
+            width: Math.min(chat.width - root.ui(20), root.ui(540))
+            // ⚠ NEVER TALLER THAN THE CONVERSATION. In a short window the words
+            // scroll and Play / Done / Next stay in sight under them.
+            height: Math.min(questCol.implicitHeight + questFoot.implicitHeight + root.ui(36),
+                             chat.height - anchors.topMargin - root.ui(4))
+            radius: root.ui(8)
+            color: root.cPanel
+            border.width: 1
+            border.color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.45)
+
+            Flickable {
+                id: questFlick
+                anchors { left: parent.left; right: parent.right; top: parent.top
+                          bottom: questFoot.top; margins: root.ui(14); bottomMargin: root.ui(8) }
+                contentHeight: questCol.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height
+                ScrollBar.vertical: SynScrollBar {}
+
+                Column {
+                    id: questCol
+                    width: questFlick.width - (questFlick.contentHeight > questFlick.height ? root.ui(12) : 0)
+                    spacing: root.ui(6)
+
+                    Text {
+                        id: questDoneText
+                        // A pressed Done, said where it was pressed.
+                        visible: root.questDoneLine !== ""
+                        width: parent.width
+                        text: "✓ " + root.questDoneLine
+                        wrapMode: Text.Wrap
+                        color: root.cGood
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                    Text {
+                        visible: root.quest !== null
+                        width: parent.width
+                        text: root.quest === null ? "" :
+                              "QUEST" + (root.quest.suggested ? "  ·  ✦ suggested" : "")
+                              + "  ·  toward " + root.quest.goal
+                        elide: Text.ElideRight
+                        color: root.cAccent
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(11)
+                        font.letterSpacing: 0.6
+                    }
+                    Text {
+                        id: questTitle
+                        visible: root.quest !== null
+                        width: parent.width
+                        text: root.quest === null ? "" : root.quest.title
+                        wrapMode: Text.Wrap
+                        color: root.cText
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(17)
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        visible: root.quest !== null && root.quest.task !== ""
+                        width: parent.width
+                        text: root.quest === null ? "" : "Play hands over: " + root.quest.task
+                        wrapMode: Text.Wrap
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                    Text {
+                        id: questWhen
+                        visible: root.quest !== null && root.quest.done_when !== ""
+                        width: parent.width
+                        text: root.quest === null ? "" :
+                              (root.quest.looks_done ? "✓ Looks done: " + root.quest.done_when + " is there"
+                                                     : "Done when " + root.quest.done_when + " exists")
+                        wrapMode: Text.WrapAnywhere
+                        color: root.quest !== null && root.quest.looks_done ? root.cGood : root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                }
+            }
+
+            Column {
+                id: questFoot
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                          margins: root.ui(14) }
+                spacing: root.ui(6)
+                Row {
+                    visible: root.quest !== null
+                    spacing: root.ui(8)
+                    FeButton {
+                        id: questPlay
+                        text: "▶ Play"
+                        enabled: !root.haltedOn
+                        onClicked: { root.questDoneLine = ""; root.send("quest play " + root.quest.id) }
+                    }
+                    FeButton {
+                        id: questDoneBtn
+                        text: "✓ Done"
+                        onClicked: root.send("quest done " + root.quest.id)
+                    }
+                    FeButton {
+                        id: questNextBtn
+                        text: "Next"
+                        enabled: root.quest !== null && root.quest.open > 1
+                        onClicked: { root.questDoneLine = ""; root.send("quest next") }
+                    }
+                }
+                Text {
+                    id: questScore
+                    width: parent.width
+                    text: root.quest === null
+                          ? "No open quest left. /quest add <step> adds one; /quest suggest asks for three."
+                          : (root.quest.done + (root.quest.done === 1 ? " quest" : " quests") + " done"
+                             + (root.quest.streak > 0 ? "  ·  " + root.quest.streak + "-day streak" : "")
+                             + "  ·  " + root.quest.open + " open")
+                    wrapMode: Text.Wrap
+                    color: root.cDim
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(11)
+                }
+            }
+        }
+
+        // ── Did that finish it? ─────────────────────────────────────────────
+        //
+        // After a played quest. The run never finishes a quest by itself:
+        // Done here does, Not yet leaves it open. It sits above the rating
+        // strip — the run can be rated either way.
+        Rectangle {
+            id: questStrip
+            visible: root.questAsk !== null && root.pendingId === "" && !hints.visible
+            anchors { left: parent.left; bottom: rateStrip.top
+                      right: root.panelOn ? panel.left : parent.right }
+            height: visible ? Math.max(root.ui(36), questAskText.implicitHeight + root.ui(12)) : 0
+            color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.12)
+            Rectangle {
+                anchors { left: parent.left; right: parent.right; top: parent.top }
+                height: 1
+                color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.5)
+            }
+            Text {
+                id: questAskText
+                anchors { left: parent.left; leftMargin: 12; right: questYes.left; rightMargin: 10
+                          verticalCenter: parent.verticalCenter }
+                text: root.questAsk === null ? "" : root.questAsk.ask
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                color: root.cText
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            FeButton {
+                id: questYes
+                anchors { right: questNo.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                text: "✓ Done"
+                onClicked: root.send("quest done " + root.questAsk.id)
+            }
+            FeButton {
+                id: questNo
+                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: "Not yet"
+                onClicked: { root.questAsk = null; root.send("quest later") }
+            }
+        }
+
         // ── The rating strip ────────────────────────────────────────────────
         //
         // After a turn that ran a tool or handed work to the crew: nailed it
@@ -3040,6 +3243,7 @@ FloatingWindow {
                             ["/usage",   "what was used, day by day, the last 20 weeks"],
                             ["/attach",  "a picture to send with your next message — or drop one on the window"],
                             ["/estop",   "E-STOP: stop every run, and start none until /resume"],
+                            ["/quest",   "your active quest: play, done, next, add, suggest"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]

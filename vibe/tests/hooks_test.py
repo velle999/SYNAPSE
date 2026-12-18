@@ -229,6 +229,10 @@ planted.unlink()
 print("2. the token")
 body = b'{"action": "opened"}'
 sig = "sha256=" + hmac.new(tok.encode(), body, hashlib.sha256).hexdigest()
+# A wrong signature is the right one with its last digit CHANGED: replacing it
+# with "0" is no change at all when it already is one (1 run in 16, the token
+# being random), and the "wrong" signature was then let in.
+bad = sig[:-1] + ("1" if sig[-1] == "0" else "0")
 for headers, q, want, what in (
         ({"Authorization": f"Bearer {tok}"}, "", True, "a bearer token"),
         ({"Authorization": f"bearer {tok}"}, "", True, "…in any case"),
@@ -238,10 +242,10 @@ for headers, q, want, what in (
         ({"X-Hub-Signature-256": sig}, "", True, "GitHub's signature"),
         ({"X-Gitea-Signature": sig[7:]}, "", True, "Gitea's signature"),
         ({"X-Forgejo-Signature": sig[7:]}, "", True, "Forgejo's signature"),
-        ({"X-Gitea-Signature": sig[7:-1] + "0"}, "", False, "a wrong Gitea signature"),
+        ({"X-Gitea-Signature": bad[7:]}, "", False, "a wrong Gitea signature"),
         ({"Authorization": f"Bearer {tok}x"}, "", False, "a wrong token"),
         ({"Authorization": tok}, "", False, "a token without Bearer"),
-        ({"X-Hub-Signature-256": sig[:-1] + "0"}, "", False, "a wrong signature"),
+        ({"X-Hub-Signature-256": bad}, "", False, "a wrong signature"),
         ({"X-Hub-Signature-256": "sha1=" + sig[7:]}, "", False, "an old sha1 signature"),
         ({}, "", False, "nothing at all")):
     check(f"{what}: {'let in' if want else 'refused'}",

@@ -90,6 +90,7 @@ def print_help():
         "  [cyan]/usage [spend|tokens][/] — what was used, day by day, the last 20 weeks\n"
         "  [cyan]/attach PATH[/]  — a picture to send with your next message; [cyan]/detach[/] takes them off\n"
         "  [cyan]/estop[/]        — E-STOP: stop every run, and start none until [cyan]/resume[/]\n"
+        "  [cyan]/quest [play|done|next|add|suggest][/] — your active quest: the next step toward a goal\n"
         "  [cyan]/mcp [add|import|login|tools|allow|rm][/] — MCP servers whose tools it may use\n"
         "  [cyan]/skill [new|add|show|on|off|rm][/] — skills: instructions it loads for a kind of task\n"
         "  [cyan]/channel [add|pair|set|test][/] — the chat app: tasks and questions from your phone\n"
