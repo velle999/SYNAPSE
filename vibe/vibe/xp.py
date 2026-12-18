@@ -195,13 +195,19 @@ def rated(job: str) -> str:
 
 # ── rating ──────────────────────────────────────────────────────────────────
 
-def rate(job: str, verdict: str, *, agents=None, assistant: bool = False) -> dict:
+def rate(job: str, verdict: str, *, agents=None, assistant: bool = False,
+         words: str = "", task: str = "", tools=None) -> dict:
     """Record the person's verdict on `job`, and say what it changed:
     {job, verdict, agents, gains {agent: xp}, levels {agent: (before, after)},
-    you (before, after), again (it had a verdict already)}.
+    you (before, after), again (it had a verdict already), lesson}.
 
     Rated again, the verdict changes and the agents stay those first
-    credited."""
+    credited.
+
+    `lesson` is what the rating taught (vibe/learn.py's receipt), or None.
+    `words` are the person's own about the work ("too long, three bullets");
+    `task` and `tools` say what the work was when the ledger has no row for
+    it — a turn in the window. The words never change the XP."""
     from vibe import jobs
     v = VERDICTS.get((verdict or "").strip().lower())
     if v is None:
@@ -232,10 +238,20 @@ def rate(job: str, verdict: str, *, agents=None, assistant: bool = False) -> dic
     gains = {a: after.get(a, zero)["xp"] - before.get(a, zero)["xp"] for a in who}
     levels = {a: (before.get(a, zero)["level"], after.get(a, zero)["level"]) for a in who}
     you_after = total(after)
+    same = had is not None and had["verdict"] == v
+    lesson = None
+    if not same or words.strip():
+        # ⚠ A LESSON THAT CANNOT BE KEPT DOES NOT TAKE THE RATING WITH IT.
+        # The XP above is already written; this is the second half.
+        try:
+            from vibe import learn
+            lesson = learn.record(job, v, words=words, task=task, tools=tools, agents=who)
+        except Exception:                           # noqa: BLE001
+            lesson = None
     return {"job": job, "verdict": v, "agents": who, "gains": gains, "levels": levels,
             "you": (you_before["level"], you_after["level"]),
             "again": had is not None and had["verdict"] != v,
-            "same": had is not None and had["verdict"] == v}
+            "same": same, "lesson": lesson}
 
 
 def say(r: dict) -> str:

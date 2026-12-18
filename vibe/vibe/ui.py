@@ -85,6 +85,7 @@ def print_help():
         "  [cyan]/flow [add|run|show|preview|rm][/] — workflows: a task carried through the crew\n"
         "  [cyan]/rate up|down[/] — nailed it or missed: XP for the crew that did the work\n"
         "  [cyan]/xp [show NAME][/] — every agent's level, and yours\n"
+        "  [cyan]/learn [add|forget|undo|on|off][/] — what ratings and corrections taught it\n"
         "  [cyan]/station[/] — who on the crew is working now\n"
         "  [cyan]/mcp [add|import|login|tools|allow|rm][/] — MCP servers whose tools it may use\n"
         "  [cyan]/skill [new|add|show|on|off|rm][/] — skills: instructions it loads for a kind of task\n"

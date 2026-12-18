@@ -137,6 +137,22 @@ class VibeModel:
     allowed: tuple | list = ()
     _tools_note = ""
     _left_out = ()
+    # What the person's ratings and corrections taught (vibe/learn.py): the
+    # block now ending the system message, and what this turn was briefed
+    # with. `on_brief`, when set, is told each turn's lessons as they are
+    # chosen — the window draws them, the REPL prints them.
+    _lesson_tail = ""
+    briefed: dict | None = None
+    on_brief = None
+    # The tools the last turn ran, by name, in order — what a lesson about it
+    # says the work was.
+    ran: list | tuple = ()
+
+    def _ran(self, name: str) -> None:
+        if not isinstance(self.ran, list):
+            self.ran = []
+        if name not in self.ran:
+            self.ran.append(name)
 
     def __init__(self, verbose: bool = False, *, backend: str = "",
                  model: str = "", member: dict | None = None, llm=None):
@@ -411,6 +427,36 @@ class VibeModel:
         self._messages = [
             {"role": "system", "content": system_content}
         ]
+        self._lesson_tail = ""
+
+    def _brief(self, user_text: str) -> str:
+        """Brief this turn with the person's lessons (vibe/learn.py): the
+        system message's last block, replaced only when it changed, and what
+        goes on the user turn, returned.
+
+        ⚠ THE SYSTEM MESSAGE IS EDITED IN PLACE, AND ONLY ON A CHANGE. Its
+        block is the same from turn to turn until a lesson changes, so the
+        prefix a provider caches — and the context the local model already
+        holds — stays the prefix it was."""
+        from vibe import learn
+        b = learn.brief(self.backend, user_text)
+        self.briefed = b
+        tail = b["system"]
+        if tail != self._lesson_tail and self._messages and \
+                self._messages[0].get("role") == "system":
+            base = self._messages[0]["content"]
+            if self._lesson_tail and base.endswith(self._lesson_tail):
+                base = base[:-len(self._lesson_tail)]
+            self._messages[0] = {"role": "system", "content": base + tail}
+            self._lesson_tail = tail
+        if b["ids"]:
+            learn.mark_used(b["ids"], self.job if self.fixed_job else "")
+            if self.on_brief is not None:
+                try:
+                    self.on_brief(b["shown"])
+                except Exception:                   # noqa: BLE001
+                    pass
+        return b["user"]
 
     def reset(self):
         self._think_filter = _ThinkFilter()
@@ -615,6 +661,7 @@ class VibeModel:
         self.job = self.fixed_job or spend.new_job()
         self.stop_reason = ""
         self.worked = False
+        self.ran = []
 
         # The mode's instruction rides on the USER turn rather than the system
         # block, for the reason the tool reminder does: on a Mistral the system
@@ -637,6 +684,9 @@ class VibeModel:
         # halfway through a conversation is the whole feature not working.
         if not self.member:
             text_for_model += personas.reminder()
+        # What the person told the crew about earlier work — for a member as
+        # well: it is about the person, not about who does the work.
+        text_for_model += self._brief(user_text)
 
         self._messages.append({
             "role": "user",
@@ -828,6 +878,7 @@ class VibeModel:
                         })
                         yield f"\x00TOOL_START\x00write_file\x00{json.dumps({'path': path, 'content': content})}\x00"
                         self.worked = True
+                        self._ran("write_file")
                         if self._gate("write_file", {"path": path, "content": content}):
                             actual = _write_file(path, content)
                         else:
@@ -987,6 +1038,7 @@ class VibeModel:
 
                 yield f"\x00TOOL_START\x00{name}\x00{json.dumps(args)}\x00"
                 self.worked = True
+                self._ran(name)
                 _acted = True
 
                 if name == "dispatch" and not self.member:

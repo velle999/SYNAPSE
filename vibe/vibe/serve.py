@@ -31,7 +31,14 @@ quotes can contain bytes that are not valid UTF-8.
   P  list json            the companion's own records: todos, habits, goals
   A  text                something went wrong, in a sentence
   R  job agents          this turn did real work: the window offers ▲ / ▼ for it
-  R  "" text             what a rating did, in a sentence
+  R  "" text [ask]       what a rating did, in a sentence; `ask` when it asks
+                         what the work should have been (the next line answers)
+  L  json                what the person's feedback taught, as vibe/learn.py
+                         says it: {"kind": "learned", receipt} when a rating or
+                         a correction was kept, {"kind": "briefed", "rules"}
+                         when a turn was told different lessons from the last,
+                         {"kind": "list", "on", "lessons"} for the window's
+                         list, {"kind": "undone"|"forgot", "id", "text"}
   E  serial              end of turn — the window re-enables its input on this
 
 Commands:
@@ -44,6 +51,11 @@ Commands:
   hush                   stop talking, now
   confirm ID yes|no      allow or refuse the tool waiting under ID
   rate JOB up|down       nailed it or missed, for the turn an R record named
+  lessons                re-emit the L list record
+  learn TEXT             keep a rule in the person's own words
+  unlearn ID             take back the last change to a lesson
+  forget ID              remove a lesson
+  learning on|off        learn and use lessons, or neither
   reset                  forget the conversation
   provider NAME          switch backend, for this process
   host NAME [PORT]       which synapd answers — another box, or `local`
@@ -78,7 +90,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
-from vibe import flow_cli, mcp_cli, skill_cli, slashform, station, xp, xp_cli
+from vibe import flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -249,7 +261,14 @@ class Server:
         self.headless = False
         self._turn_error = ""           # the A record a turn ended on, if any
         self._last_said = ""            # what the last turn said, for its toast
-        self._rateable = None           # (job, agents): the last turn here that did work
+        self._rateable = None           # {job, agents, task, tools}: the last turn here that did work
+        # What feedback taught (vibe/learn.py): the last piece of work and the
+        # last rating, so the next line can correct one or add words to the
+        # other; and the lessons the window was last shown a turn using.
+        self.follow = learn.Followup()
+        self._briefed_shown = None
+        self._turn_corrected = False
+        self._turn_text = ""
 
     # ── state ───────────────────────────────────────────────────────────
     def emit_state(self):
@@ -274,6 +293,7 @@ class Server:
             self.wire.rec("V", k, v)
         self.wire.rec("V", "reading", "yes" if self.speaking else "no")
         self.wire.rec("V", "wake", "on" if (self._wake and self._wake.running) else "off")
+        self.wire.rec("S", "learning", "on" if learn.enabled() else "off")
         self.wire.rec("S", "ready", "yes" if self.model else "no")
 
     # ── the companion, as facts rather than as printed lines ────────────
@@ -415,6 +435,8 @@ class Server:
             # A workflow run tells the window where it is, step by step, for
             # the diagram in the chat (vibe/flows.py, "watching a run").
             self.model.flow_watch = self._flow_watch
+            # The lessons each turn is briefed with, for the window to show.
+            self.model.on_brief = self._on_brief
             self.model.mode = self.mode
             if self.headless:
                 self.model.declined_by = ("this was a spoken request, and "
@@ -489,6 +511,7 @@ class Server:
               "flow": flow_cli.verb_flow,
               "flows": flow_cli.verb_flow,
               "xp": xp_cli.verb_xp,
+              "learn": None,        # learn_cli, then the window's own records
               "station": station.verb_station,
               "rate": None,         # the last turn here; see _rate_slash
               "mcp": mcp_cli.verb_mcp,
@@ -502,7 +525,7 @@ class Server:
     # needs its quoted words kept together; `/todo add Bob's party` must keep
     # its apostrophe — so only these split like a shell.
     _SHELL_SPLIT = {"routine", "routines", "crew", "channel", "mcp", "skill", "skills",
-                    "flow", "flows", "hook", "hooks"}
+                    "flow", "flows", "hook", "hooks", "learn"}
     # Every VERB a `/VERB` line here runs — the table, and the two live
     # settings handled ahead of it. window_form() and as_slash() read this, so
     # a verb added to the table is rewritten and accepted with no second list.
@@ -545,6 +568,8 @@ class Server:
         fn = self._SLASH.get(verb)
         if verb == "rate":
             fn = self._rate_slash
+        if verb == "learn":
+            fn = learn_cli.verb_learn
         if fn is None:
             return False
         # ⚠ A BOT TOKEN IS NOT ECHOED. `/channel add telegram <token>` is how
@@ -594,6 +619,10 @@ class Server:
             self.emit_spend()
         if verb in ("routine", "routines"):
             self.emit_linger()
+        if verb == "learn":
+            # The list view and the ☰ mark are looking at what this changed.
+            self._briefed_shown = None
+            self.emit_lessons()
         # The panel is looking at the same rows this just changed. Re-emitted
         # here rather than polled: a timer in QML would show a task appearing a
         # second or two after the line that added it, which reads as a window
@@ -603,15 +632,34 @@ class Server:
         return True
 
     def _rate_slash(self, argv: list[str]) -> None:
-        """`/rate up|down` rates the last turn here that did real work; with a
-        job, or with no such turn, it is `vibe rate`."""
-        if len(argv) == 1 and self._rateable and argv[0].lower() in xp.VERDICTS:
+        """`/rate up|down [--say WORDS]` rates the last turn here that did
+        real work; with a job, or with no such turn, it is `vibe rate`."""
+        words = ""
+        if len(argv) >= 3 and argv[1] in ("--say", "-m"):
+            words = " ".join(argv[2:])
+        if self._rateable and argv and argv[0].lower() in xp.VERDICTS \
+                and (len(argv) == 1 or words):
+            r = self._rateable
             try:
-                print(xp.say(xp.rate(self._rateable[0], argv[0], agents=self._rateable[1])))
+                out = xp.rate(r["job"], argv[0], agents=r["agents"], words=words,
+                              task=r["task"], tools=r["tools"])
+                print(xp.say(out))
+                # The lesson is a card of its own (an L record), not a line here.
+                self._after_rating(out)
             except xp.XPError as e:
                 print(f"vibe rate: {e}")
             return
         xp_cli.verb_rate(argv)
+
+    def _did_work(self) -> None:
+        """The turn that just ended is what the next line may correct."""
+        m = self.model
+        if m is None or not m.job or not self._last_said.strip():
+            return
+        agents = self._rateable["agents"] if self._rateable and \
+            self._rateable["job"] == m.job else ["assistant"]
+        self.follow.did(m.job, self._turn_text, agents, list(getattr(m, "ran", ()) or ()),
+                        corrected=self._turn_corrected)
 
     def _offer_rating(self) -> None:
         """After a turn that did real work, an R record: the window offers
@@ -624,22 +672,103 @@ class Server:
         except Exception:                           # noqa: BLE001
             agents = []
         if agents:
-            self._rateable = (m.job, agents)
+            self._rateable = {"job": m.job, "agents": agents, "task": self._turn_text,
+                              "tools": list(getattr(m, "ran", ()) or ())}
             self.wire.rec("R", m.job, " ".join(agents))
 
     def rate(self, job: str, verdict: str) -> None:
-        agents = self._rateable[1] if self._rateable and self._rateable[0] == job else None
+        r = self._rateable if self._rateable and self._rateable["job"] == job else None
         try:
-            self.wire.rec("R", "", xp.say(xp.rate(job, verdict, agents=agents)))
+            out = xp.rate(job, verdict, agents=r["agents"] if r else None,
+                          task=r["task"] if r else "", tools=r["tools"] if r else None)
+            note = xp.say(out)
+            # ⚠ ASKED ONCE, IN THE NOTE. The next line typed is the answer
+            # when it reads like one (learn.Followup.hear); a new task is
+            # answered as a new task. "ask" makes the input box say so.
+            if out["verdict"] == xp.DOWN and not out["same"] and learn.enabled():
+                self.wire.rec("R", "", note + " Say what it should have done.", "ask")
+            else:
+                self.wire.rec("R", "", note)
+            self._after_rating(out)
         except xp.XPError as e:
             self.wire.rec("R", "", str(e))
         except Exception as e:                      # noqa: BLE001
             self.wire.rec("R", "", f"The rating was not kept: {e}")
 
+    def _after_rating(self, out: dict) -> None:
+        r = self._rateable if self._rateable and self._rateable["job"] == out["job"] else {}
+        self.follow.rated_it(out["job"], out["verdict"], task=r.get("task", ""),
+                             agents=out["agents"], tools=r.get("tools"))
+        if out.get("lesson"):
+            self.emit_learned(out["lesson"])
+
+    # ── what feedback taught (vibe/learn.py) ────────────────────────────
+    def _l(self, payload: dict) -> None:
+        self.wire.rec("L", json.dumps(payload, ensure_ascii=False))
+
+    def emit_learned(self, rc: dict | None) -> None:
+        if rc and rc.get("changed", True):
+            self._l({"kind": "learned", **rc})
+            # The next turn's lessons differ from the ones last shown, so it
+            # says so — that is how a person sees a correction being used.
+            self.emit_lessons()
+
+    def _on_brief(self, shown: list) -> None:
+        """A turn's lessons, chosen. Shown when they are not the ones the last
+        shown turn used: every turn of a conversation is briefed, and a card
+        on each would bury the answers under the same three lines."""
+        ids = tuple(x["id"] for x in shown)
+        if ids == self._briefed_shown:
+            return
+        self._briefed_shown = ids
+        self._l({"kind": "briefed", "rules": shown})
+
+    def emit_lessons(self) -> None:
+        try:
+            rows = learn.lessons()[:200]
+        except Exception as e:                      # noqa: BLE001
+            self._l({"kind": "list", "on": learn.enabled(), "lessons": [],
+                     "error": str(e)})
+            return
+        self._l({"kind": "list", "on": learn.enabled(), "lessons": [
+            {"id": x["id"], "verdict": x["verdict"], "task": x["task"],
+             "agents": x["agents"], "at": str(x["updated"] or "")[:16],
+             "used": x["used"], **learn.show(x)} for x in rows]})
+        self.wire.rec("S", "learning", "on" if learn.enabled() else "off")
+
+    def lesson_command(self, verb: str, arg: str) -> None:
+        """unlearn / forget / learn / learning, from the window's buttons."""
+        if verb == "unlearn":
+            what, ls = learn.undo(arg)
+            if what:
+                self._l({"kind": "undone", "id": ls["id"], "what": what,
+                         "text": learn.show(ls)["text"]})
+                self._briefed_shown = None
+        elif verb == "forget":
+            had = learn.forget(arg)
+            if had:
+                self._l({"kind": "forgot", "id": had["id"], "text": learn.show(had)["text"]})
+                self._briefed_shown = None
+        elif verb == "learn":
+            try:
+                self.emit_learned(learn.add_rule(arg))
+                self._briefed_shown = None
+                return
+            except ValueError as e:
+                self.wire.rec("A", str(e))
+        elif verb == "learning":
+            why = learn.set_enabled(arg == "on")
+            if why:
+                self.wire.rec("A", why)
+            self._briefed_shown = None
+        self.emit_lessons()
+
     def _run_turn(self, text: str):
         serial = next(self._serial)
         self._turn_error = ""
         self._last_said = ""
+        self._turn_text = text
+        self._turn_corrected = False
         model_turn = False
         text = as_slash(text, self._WINDOW_VERBS)
         if self._flow_run(text) is None and self._slash(text):
@@ -704,6 +833,14 @@ class Server:
             # consequences had already scrolled past.
             self.wire.rec("M", active)
 
+            # ⚠ HEARD BEFORE IT IS ANSWERED, AND STILL ANSWERED. A line that
+            # corrects the last piece of work is kept as a lesson now, so the
+            # redo it usually asks for is already briefed with it.
+            rc = self.follow.hear(text)
+            if rc is not None:
+                self._turn_corrected = True
+                self.emit_learned(rc)
+
             model_turn = True
             self._stream(self.model.chat(text))
         except Exception as e:
@@ -737,6 +874,7 @@ class Server:
             self.emit_spend()
             if model_turn and not self._turn_error:
                 self._offer_rating()
+                self._did_work()
             self.wire.rec("E", serial)
 
     def _stream(self, pieces) -> None:
@@ -793,7 +931,18 @@ class Server:
             job, _, ans = rest.partition(" ")
             self.rate(job.strip(), ans.strip())
             return True
+        if verb == "lessons":
+            self.emit_lessons()
+            return True
+        if verb in ("unlearn", "forget", "learning"):
+            self.lesson_command(verb, rest.strip())
+            return True
+        if verb == "learn":
+            self.lesson_command(verb, dec(rest))
+            return True
         if verb == "reset":
+            self.follow.forget()
+            self._briefed_shown = None
             if self.model:
                 self.model.reset()
             self.wire.rec("S", "reset", "yes")

@@ -496,6 +496,49 @@ who is waiting for your answer; chibi draws the same around her. `vibe station
 --json` prints it as JSON. In the chat window, **☰ ▸ Crew** has **Levels and
 XP** and **Working now**.
 
+**It learns from what you say about its work.**
+
+```bash
+vibe rate down --say "too long, three bullets at most"   # a rating, and what it should have done
+vibe learn                              # everything it has learned, newest first
+vibe learn add "always answer in metric"                 # a rule of your own
+vibe learn show 12                      # one lesson, and how later work is told it
+vibe learn undo 12                      # take back the last change to a lesson
+vibe learn forget 12                    # remove one (forget --all: every one)
+vibe learn off                          # learn nothing and use nothing; every lesson is kept
+```
+
+A lesson is kept when you:
+
+- rate a job: **▲ Nailed it** keeps "do it this way", **▼ Missed** keeps "do
+  it differently", with your own words when you give them;
+- correct the last piece of work in your next line: "you forgot the footer",
+  "too long, three bullets", "No, the other folder";
+- answer after **▼ Missed**: the next line you send is kept with that rating;
+- state a rule: a line that starts with "from now on", "always" or "never", or
+  `vibe learn add`.
+
+A line that teaches something is still answered, so a correction also gets the
+work done again. A new task ("fix the broken login"), a question, a polite no
+("No, thanks."), "that's wrong" on its own, and a line that says not to
+remember it teach nothing.
+
+Every turn after that is told your lessons: the newest two, every rule, then
+the rest by age, and older ones that share words with what you asked. They are
+told as a record of what you said, and never allow anything the confirmation
+gate would not. Crew members, workflow steps, routines and tasks from the chat
+app are told them too.
+
+In the chat window a lesson shows as a card — green for keep doing, amber for
+avoid, the accent colour for a rule — with **Undo**. A turn told different
+lessons from the turn before shows **◈ Briefed with your feedback**, with
+**Forget** beside each one. **☰ ▸ Learning ▸ What it has learned…** lists every
+lesson with how often it has been used, **Forget**, and a box to add a rule;
+**Learn from feedback** turns learning on and off. In the terminal, `/rate down
+--say …` and `/learn` do the same. In the chat app a lesson comes back with an
+**Undo** button, `/learned` lists them and `/forget ID` drops one. chibi shows
+what was learned beside her. Lessons are kept in `jobs.db`.
+
 **It uses the tools of MCP servers you add.**
 
 ```bash
@@ -648,6 +691,8 @@ default), only the ones that did not finish (`--reports failures`), or none.
 | `/crew` | the crew |
 | `/flows` | the workflows |
 | `/rate up`, `/rate down` | nailed it or missed, for the last job that did work |
+| `/learned` | what your ratings and corrections taught it |
+| `/forget ID` | forget one lesson, by its number from `/learned` |
 | `/xp` | every agent's level |
 
 In Slack these are `/vibe status`, `/vibe jobs` and so on.

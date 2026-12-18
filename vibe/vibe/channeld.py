@@ -68,6 +68,8 @@ COMMANDS = [
     ("flows", "the workflows", ""),
     ("xp", "every agent's level and XP", ""),
     ("rate", "nailed it or missed, for the last job", "verdict"),
+    ("learned", "what ratings and corrections taught it", ""),
+    ("forget", "forget a lesson, by its number from learned", "ID"),
     ("help", "what this bot does", ""),
 ]
 
@@ -83,7 +85,8 @@ A message carries on from the last few unless you send {p}new, or six hours have
 {p}new — start a fresh conversation
 {p}routines — the routines · {p}run NAME — run one now
 {p}crew — the crew · {p}flows — the workflows
-{p}rate up or {p}rate down — nailed it or missed, for the last job · {p}xp — levels"""
+{p}rate up or {p}rate down — nailed it or missed, for the last job · {p}xp — levels
+{p}learned — what your ratings and corrections taught it · {p}forget ID — drop one"""
 
 # At most this many tasks from the chat at once.
 MAX_RUNNING = 3
@@ -222,6 +225,13 @@ class Daemon:
         self.questions: dict[str, _Question] = {}
         self.convo: dict[int, dict] = {}
         self.started: dict[str, float] = {}
+        # What feedback taught (vibe/learn.py), per chat: the last finished
+        # job a message may correct, the last rating words may follow, and
+        # the jobs that were themselves corrections — whose target stays the
+        # work they corrected.
+        self.follow: dict = {}
+        self.seen: dict = {}
+        self.corrections: set[str] = set()
         self.done = threading.Event()
         self._conflict = False
 
@@ -231,6 +241,55 @@ class Daemon:
             self.t.send(ev["chat"], text, reply_to=ev.get("msg", 0), mono=mono)
         except Exception as e:                      # noqa: BLE001
             log(f"could not reply: {e}")
+
+    # ── what feedback taught (vibe/learn.py) ────────────────────────────
+    def _follow(self, chat):
+        from vibe import learn
+        f = self.follow.get(chat)
+        if f is None:
+            f = self.follow[chat] = learn.Followup(clock=self.now)
+        return f
+
+    def receipt(self, ev: dict, rc: dict | None, then: str = "") -> None:
+        """A lesson kept, said in the chat with an Undo under it."""
+        from vibe import learn
+        if not rc or not rc.get("changed", True):
+            return
+        text = learn.say(rc)
+        if rc.get("task") and rc["task"] not in rc["text"]:
+            text += f"\n(on “{rc['task']}”)"
+        try:
+            self.t.send(ev["chat"], text + (f"\n\n{then}" if then else ""),
+                        buttons=[("Undo", f"lu:{rc['id']}")])
+        except Exception as e:                      # noqa: BLE001
+            log(f"could not say what was learned: {e}")
+
+    def learn_from(self, ev: dict, text: str, conv, job: str) -> None:
+        """A message that corrects the chat's last piece of work ("too long,
+        three bullets"), adds words to the last rating, or states a rule
+        ("from now on, …") is kept as a lesson — and is still run as a task:
+        a correction usually wants the work done again.
+
+        ⚠ OWNERS ONLY, and only their own words: on_message has already
+        dropped every other account."""
+        from vibe import jobs, learn, station
+        if not learn.enabled():
+            return
+        chat = ev["chat"]
+        f = self._follow(chat)
+        prev = conv["jobs"][-1] if conv and conv.get("jobs") else ""
+        if prev and prev != self.seen.get(chat):
+            r = jobs.get(prev)
+            if r is not None and r["id"] == prev and r["status"] == "done":
+                self.seen[chat] = prev
+                who = [r["agent"]] if r["agent"] else ([] if r["flow"] else ["assistant"])
+                f.did(prev, r["task"] or "", who, None, corrected=prev in self.corrections)
+                if f.work is not None:
+                    f.work["at"] = station._epoch(r["ended"]) or self.now()
+        rc = f.hear(text)
+        if rc is not None and rc["verdict"] != learn.RULE:
+            self.corrections.add(job)
+        self.receipt(ev, rc)
 
     # ── questions: from a job's gate, to the phone, and back ────────────
     def ask(self, req: dict, conn: socket.socket | None = None) -> dict:
@@ -307,14 +366,35 @@ class Daemon:
         kind, _, cid = (ev.get("data") or "").partition(":")
         if kind in ("r+", "r-"):
             # Nailed it / Missed, under a job's answer (vibe/xp.py).
-            from vibe import xp
+            from vibe import learn, xp
             try:
-                ack(xp.say(xp.rate(cid, xp.UP if kind == "r+" else xp.DOWN)))
+                out = xp.rate(cid, xp.UP if kind == "r+" else xp.DOWN)
+                ack(xp.say(out))
+                if ev.get("chat"):
+                    self._follow(ev["chat"]).rated_it(out["job"], out["verdict"],
+                                                      agents=out["agents"])
+                    ask = ("Reply with what it should have done, and it will remember."
+                           if out["verdict"] == xp.DOWN and not out["same"] else "")
+                    self.receipt(ev, out.get("lesson"), then=ask)
             except xp.XPError as e:
                 ack(str(e))
             except Exception as e:                  # noqa: BLE001
                 ack("The rating was not kept.")
                 log(f"a rating failed: {e}")
+            return
+        if kind == "lu":
+            # Undo, under what was learned (vibe/learn.py).
+            from vibe import learn
+            try:
+                what, ls = learn.undo(cid)
+            except Exception as e:                  # noqa: BLE001
+                what, ls = "", None
+                log(f"an undo failed: {e}")
+            if not what:
+                ack("Nothing to undo — it was already taken back or forgotten.")
+            else:
+                ack(("Undone: " if what == "removed" else "Put back as it was: ")
+                    + learn.show(ls)["text"])
             return
         with self.lock:
             q = self.questions.get(cid)
@@ -449,6 +529,10 @@ class Daemon:
             conv = None
         history = list(conv["jobs"][-CONVO_KEEP:]) if conv else []
         job = spend.new_job()
+        try:
+            self.learn_from(ev, text, conv, job)
+        except Exception as e:                      # noqa: BLE001
+            log(f"could not keep what that message taught: {e}")
         channel.spool_write(job, {"task": text, "chat": ev["chat"],
                                   "msg": ev.get("msg", 0), "history": history,
                                   "agent": agent, "flow": flow})
@@ -472,7 +556,8 @@ class Daemon:
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
               "routines": self.cmd_routines, "run": self.cmd_run,
               "crew": self.cmd_crew, "flows": self.cmd_flows, "xp": self.cmd_xp,
-              "rate": self.cmd_rate}.get(cmd)
+              "rate": self.cmd_rate, "learned": self.cmd_learned,
+              "forget": self.cmd_forget}.get(cmd)
         if fn is None:
             self.reply(ev, f"I don't know {self.p}{cmd}. {self.p}help lists what I do.")
             return
@@ -570,6 +655,8 @@ class Daemon:
 
     def cmd_new(self, ev, arg):
         self.convo.pop(ev["chat"], None)
+        self.follow.pop(ev["chat"], None)
+        self.seen.pop(ev["chat"], None)
         self.reply(ev, "Starting fresh — the next task has no earlier context.")
 
     def cmd_routines(self, ev, arg):
@@ -656,6 +743,30 @@ class Daemon:
             self.reply(ev, f"{jobs.short(out['job'])}: {xp.say(out)}")
         except xp.XPError as e:
             self.reply(ev, str(e))
+
+    def cmd_learned(self, ev, arg):
+        from vibe import learn
+        rows = learn.lessons()
+        if not rows:
+            self.reply(ev, "Nothing learned yet. Press ▼ Missed under an answer and say "
+                           "what it should have done, or correct it in your next message.")
+            return
+        mark = {"keep": "▲", "avoid": "▼", "rule": "◆"}
+        lines = [f"{ls['id']}. {mark[learn.show(ls)['tone']]} {learn.show(ls)['text']}"
+                 for ls in rows[:12]]
+        more = f"\n…and {len(rows) - 12} more on the desktop (`vibe learn`)." if len(rows) > 12 else ""
+        off = "" if learn.enabled() else "Learning is off: none of these is used.\n\n"
+        self.reply(ev, off + "\n".join(lines) + more
+                   + f"\n\n{self.p}forget ID drops one.")
+
+    def cmd_forget(self, ev, arg):
+        from vibe import learn
+        if not arg.strip():
+            self.reply(ev, f"{self.p}forget ID — the number from {self.p}learned.")
+            return
+        had = learn.forget(arg.strip())
+        self.reply(ev, f"Forgot: {learn.show(had)['text']}" if had
+                   else f"No lesson {arg.strip()} — {self.p}learned lists them.")
 
     def cmd_flows(self, ev, arg):
         from vibe import flows

@@ -302,19 +302,47 @@ def _verb_crew(argv) -> int:
     return crew_cli.verb_crew(argv)
 
 
-def _offer_rating(model, target: dict) -> None:
+def _offer_rating(model, target: dict, task: str = "") -> list:
     """After a turn that did real work, remember it for /rate and say so in
-    one dim line. A turn of talk is not rated (vibe/xp.py)."""
+    one dim line. A turn of talk is not rated (vibe/xp.py). Returns who did
+    the work, [] for a turn of talk."""
     from vibe import xp
     try:
         agents = xp.participants(model.job, assistant=bool(getattr(model, "worked", False)))
     except Exception:                               # noqa: BLE001
         agents = []
     if not agents:
-        return
+        return []
     target.clear()
-    target.update(job=model.job, agents=agents)
+    target.update(job=model.job, agents=agents, task=task,
+                  tools=list(getattr(model, "ran", ()) or ()))
     console.print("[dim]  rate it: /rate up — nailed it · /rate down — missed[/]")
+    return agents
+
+
+def _learned(rc) -> None:
+    """A lesson kept (vibe/learn.py), and how to take it back."""
+    from vibe import learn
+    if rc and rc.get("changed", True):
+        console.print(f"[magenta]{learn.say(rc)}[/]  [dim](/learn undo {rc['id']})[/]")
+
+
+def _briefer():
+    """model.on_brief for the REPL: one dim line when a turn's lessons are not
+    the ones the last shown turn used (serve._on_brief, the window's twin)."""
+    last = {"ids": None}
+
+    def on_brief(shown):
+        ids = tuple(x["id"] for x in shown)
+        if ids == last["ids"]:
+            return
+        last["ids"] = ids
+        n = len(shown)
+        console.print(f"[dim]◈ briefed with your feedback: "
+                      f"{shown[0]['text'][:60]}" + (f" (+{n - 1} more, /learn)" if n > 1 else "")
+                      + "[/]")
+    on_brief.reset = lambda: last.update(ids=None)
+    return on_brief
 
 
 # The REPL's slash commands that run `vibe VERB` with the same words — the
@@ -324,7 +352,7 @@ def _offer_rating(model, target: dict) -> None:
 # ⚠ /model is NOT one: here it shows the backend, where `vibe model` sets one.
 # tests/crew_test.py checks every name against the chain.
 _REPL_VERBS = frozenset({"host", "spend", "routine", "routines", "jobs", "crew", "rate",
-                         "xp", "station", "flow", "flows", "mcp", "skill", "skills",
+                         "xp", "learn", "station", "flow", "flows", "mcp", "skill", "skills",
                          "channel", "hook", "hooks"})
 
 
@@ -340,13 +368,22 @@ def _cli(fn, argv):
         return fn(argv)
 
 
-def _rate_here(argv, target: dict) -> None:
-    """`/rate up|down` rates the last turn here that did work; with a job id,
-    or with no turn to rate, it is `vibe rate`."""
-    from vibe import xp
-    if len(argv) == 1 and target and argv[0].lower() in xp.VERDICTS:
+def _rate_here(argv, target: dict, follow=None) -> None:
+    """`/rate up|down [--say WORDS]` rates the last turn here that did work;
+    with a job id, or with no turn to rate, it is `vibe rate`."""
+    from vibe import learn, xp
+    words = " ".join(argv[2:]) if len(argv) >= 3 and argv[1] in ("--say", "-m") else ""
+    if target and argv and argv[0].lower() in xp.VERDICTS and (len(argv) == 1 or words):
         try:
-            print(xp.say(xp.rate(target["job"], argv[0], agents=target["agents"])))
+            out = xp.rate(target["job"], argv[0], agents=target["agents"], words=words,
+                          task=target.get("task", ""), tools=target.get("tools"))
+            print(xp.say(out))
+            _learned(out.get("lesson"))
+            if follow is not None:
+                follow.rated_it(out["job"], out["verdict"], task=target.get("task", ""),
+                                agents=out["agents"], tools=target.get("tools"))
+            if out["verdict"] == xp.DOWN and not out["same"] and not words and learn.enabled():
+                console.print("[dim]  say what it should have done, and it will remember[/]")
         except xp.XPError as e:
             print(f"vibe rate: {e}")
         return
@@ -361,6 +398,11 @@ def _verb_rate(argv) -> int:
 def _verb_xp(argv) -> int:
     from vibe import xp_cli
     return xp_cli.verb_xp(argv)
+
+
+def _verb_learn(argv) -> int:
+    from vibe import learn_cli
+    return learn_cli.verb_learn(argv)
 
 
 def _verb_station(argv) -> int:
@@ -790,6 +832,7 @@ _VERBS = {
     "flows": _verb_flow,
     "rate": _verb_rate,
     "xp": _verb_xp,
+    "learn": _verb_learn,
     "station": _verb_station,
     "mcp": _verb_mcp,
     "skill": _verb_skill,
@@ -832,6 +875,11 @@ def main():
     model.confirm_tool = _confirm_tool
     # The last turn here that did real work: what `/rate` rates.
     rate_target: dict = {}
+    # What feedback taught (vibe/learn.py): the next line may correct the
+    # last piece of work, or add words to the last rating.
+    from vibe import learn as _learn
+    follow = _learn.Followup()
+    model.on_brief = _briefer()
 
     print_welcome(_model_label())
 
@@ -865,6 +913,8 @@ def main():
                 print_info(f"tool confirmations {state}")
             elif cmd == "/reset":
                 model.reset()
+                follow.forget()
+                model.on_brief.reset()
                 print_info("Conversation cleared.")
             elif cmd == "/think":
                 cfg.THINKING = True
@@ -930,7 +980,14 @@ def main():
                     argv = rest.split()
                 _cli(_verb_crew, argv)
             elif cmd == "/rate":
-                _cli(lambda a: _rate_here(a, rate_target), rest.split())
+                _cli(lambda a: _rate_here(a, rate_target, follow), rest.split())
+            elif cmd == "/learn":
+                try:
+                    argv = shlex.split(rest)
+                except ValueError:
+                    argv = rest.split()
+                _cli(_verb_learn, argv)
+                model.on_brief.reset()
             elif cmd in ("/xp", "/station"):
                 _cli(_verb_xp if cmd == "/xp" else _verb_station, rest.split())
             elif cmd in ("/flow", "/flows"):
@@ -1032,8 +1089,15 @@ def main():
             continue
 
         # ── Chat ─────────────────────────────────────────────────────
+        # A line that corrects the last piece of work is kept first, so the
+        # redo it asks for is briefed with it — and it is still answered.
+        rc = follow.hear(text)
+        _learned(rc)
         response = stream_response(model.chat(text))
-        _offer_rating(model, rate_target)
+        agents = _offer_rating(model, rate_target, text)
+        if (response or "").strip():
+            follow.did(model.job, text, agents or ["assistant"],
+                       list(getattr(model, "ran", ()) or ()), corrected=rc is not None)
 
         # Context warning
         used = model.token_count()

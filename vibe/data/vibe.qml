@@ -212,6 +212,7 @@ FloatingWindow {
     readonly property color cAccent: readable(cAccentRaw, cBg, 4.5)
     readonly property color cWarn:  readable(pick("#e0af68", "#8a5a00"), cBg, 4.5)
     readonly property color cBad:   readable(pick("#f7768e", "#a01030"), cBg, 4.5)
+    readonly property color cGood:  readable(pick("#9ece6a", "#2f6b16"), cBg, 4.5)
     readonly property color cLine:  pick(Qt.rgba(1, 1, 1, 0.07), Qt.rgba(0, 0, 0, 0.07))
     readonly property color cMine:  Qt.rgba(cAccent.r, cAccent.g, cAccent.b, 0.14)
 
@@ -799,6 +800,182 @@ FloatingWindow {
         }
     }
 
+    // ── What feedback taught, in the chat (vibe/learn.py) ──────────────────
+    //
+    // LEARNED: a rating or a correction was kept. Its colour is what kind of
+    // lesson it is — green to keep doing, amber to avoid, the accent for a
+    // rule — and Undo takes it back (a new lesson goes, a changed one is put
+    // back as it was).
+    component LearnCard: Rectangle {
+        id: lc
+        property var d: ({})
+        readonly property bool gone: root.lessonGoneSince(lc.d.id, lc.d.seq)
+        readonly property color tone: root.toneColor(lc.d.tone)
+        // Where Undo ends, for tests/window_test.sh: inside the card or not.
+        readonly property real undoRight: lcUndo.x + lcUndo.width
+        readonly property string who: lc.d.verdict === "rule" ? "Learned your rule"
+            : ((lc.d.agents && lc.d.agents.length ? lc.d.agents.join(", ") : "The crew")
+               + (lc.d["new"] ? " learned" : " learned more"))
+        implicitHeight: (lcOn.visible ? lcOn.y + lcOn.implicitHeight : lcText.y + lcText.implicitHeight)
+                        + root.ui(9)
+        radius: 8
+        color: Qt.rgba(lc.tone.r, lc.tone.g, lc.tone.b, lc.gone ? 0.03 : 0.09)
+        border.width: 1
+        border.color: Qt.rgba(lc.tone.r, lc.tone.g, lc.tone.b, lc.gone ? 0.15 : 0.45)
+
+        Rectangle {         // the kind of lesson, down the left edge
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 1 }
+            width: root.ui(3)
+            radius: 2
+            color: lc.tone
+            opacity: lc.gone ? 0.3 : 1
+        }
+        Text {
+            id: lcHead
+            anchors { left: parent.left; leftMargin: root.ui(12); top: parent.top
+                      topMargin: root.ui(7); right: lcUndo.left; rightMargin: root.ui(8) }
+            text: "✦ " + lc.who
+            elide: Text.ElideRight
+            color: lc.gone ? root.cDim : lc.tone
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(11)
+            font.bold: true
+            font.letterSpacing: 0.4
+        }
+        Text {
+            id: lcUndo
+            anchors { right: parent.right; rightMargin: root.ui(10); verticalCenter: lcHead.verticalCenter }
+            text: lc.gone ? "Undone" : "Undo"
+            color: lc.gone ? root.cDim : (lcUndoArea.containsMouse ? root.cText : root.cAccent)
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(12)
+            MouseArea {
+                id: lcUndoArea
+                anchors { fill: parent; margins: -6 }
+                enabled: !lc.gone
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.send("unlearn " + lc.d.id)
+            }
+        }
+        Text {
+            id: lcText
+            anchors { left: lcHead.left; right: parent.right; rightMargin: root.ui(10)
+                      top: lcHead.bottom; topMargin: root.ui(3) }
+            text: lc.d.text || ""
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: lc.gone ? root.cDim : root.cText
+            font.strikeout: lc.gone
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(13)
+        }
+        Text {              // what the work was, when the words do not say
+            id: lcOn
+            visible: !!lc.d.task && (lc.d.text || "").indexOf(lc.d.task) < 0
+            anchors { left: lcText.left; right: lcText.right; top: lcText.bottom; topMargin: root.ui(2) }
+            text: "on “" + (lc.d.task || "") + "”"
+            elide: Text.ElideRight
+            color: root.cDim
+            font.family: root.uiFont || "sans-serif"
+            font.pixelSize: root.ui(11)
+        }
+    }
+
+    // BRIEFED: this turn was told these lessons. Drawn only when they differ
+    // from the last turn shown (serve._on_brief); Forget takes one out of
+    // every turn from now on.
+    component BriefCard: Rectangle {
+        id: bc
+        property var d: ({})
+        property bool open: false
+        readonly property var rules: bc.d.rules || []
+        readonly property int shownN: bc.open ? bc.rules.length : Math.min(3, bc.rules.length)
+        implicitHeight: bcCol.implicitHeight + root.ui(14)
+        radius: 8
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.25)
+
+        Column {
+            id: bcCol
+            anchors { left: parent.left; right: parent.right; top: parent.top
+                      leftMargin: root.ui(10); rightMargin: root.ui(10); topMargin: root.ui(7) }
+            spacing: root.ui(3)
+            Text {
+                width: bcCol.width
+                text: "◈ Briefed with your feedback"
+                      + (bc.rules.length > 1 ? " · " + bc.rules.length + " lessons" : "")
+                elide: Text.ElideRight
+                color: root.cAccent
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(11)
+                font.bold: true
+                font.letterSpacing: 0.4
+            }
+            Repeater {
+                model: bc.shownN
+                delegate: Item {
+                    id: br
+                    required property int index
+                    readonly property var r: bc.rules[br.index] || ({})
+                    readonly property bool gone: root.lessonGoneSince(br.r.id, bc.d.seq)
+                    width: bcCol.width
+                    height: Math.max(brText.implicitHeight, brForget.implicitHeight)
+                    Text {
+                        id: brMark
+                        anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                        text: root.toneMark(br.r.tone)
+                        color: br.gone ? root.cDim : root.toneColor(br.r.tone)
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(11)
+                    }
+                    Text {
+                        id: brText
+                        anchors { left: brMark.right; leftMargin: root.ui(6)
+                                  right: brForget.left; rightMargin: root.ui(8)
+                                  verticalCenter: parent.verticalCenter }
+                        text: br.r.text || ""
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        color: br.gone ? root.cDim : root.cText
+                        font.strikeout: br.gone
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+                    Text {
+                        id: brForget
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        text: br.gone ? "Forgotten" : "Forget"
+                        color: br.gone ? root.cDim : (brArea.containsMouse ? root.cBad : root.cDim)
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(11)
+                        MouseArea {
+                            id: brArea
+                            anchors { fill: parent; margins: -5 }
+                            enabled: !br.gone
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.send("forget " + br.r.id)
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: !bc.open && bc.rules.length > 3
+                text: "+ " + (bc.rules.length - 3) + " more"
+                color: root.cAccent
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(11)
+                MouseArea {
+                    anchors { fill: parent; margins: -5 }
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: bc.open = true
+                }
+            }
+        }
+    }
+
     // The editor's own controls, in the window's colours.
     component FeButton: Rectangle {
         id: fb
@@ -889,6 +1066,43 @@ FloatingWindow {
     property string rateJob: ""
     property string rateWho: ""
     property string rateNote: ""
+    // A missed rating asks what it should have done; until the next line is
+    // sent, the input box says that is what it is for.
+    property bool rateAsk: false
+
+    // ── What feedback taught (vibe/learn.py) ────────────────────────────────
+    //
+    // L records. A card in the chat holds its own receipt; what has since been
+    // undone or forgotten is looked up here, by lesson id, against the
+    // sequence number the card was drawn at — so a later lesson with the same
+    // id is not shown as undone, and a card scrolled out and drawn again
+    // still knows.
+    property bool learningOn: true
+    property bool lessonsOn: false
+    property var lessonList: []
+    property var lessonGone: ({})
+    property int learnSeq: 0
+    property int learnTick: 0
+    function toneColor(t) { return t === "keep" ? root.cGood : t === "avoid" ? root.cWarn : root.cAccent }
+    function toneMark(t) { return t === "keep" ? "▲" : t === "avoid" ? "▼" : "◆" }
+    function openLessons() { root.editorOn = false; root.lessonsOn = true; root.send("lessons") }
+    function lessonGoneSince(id, seq) {
+        return root.learnTick >= 0 && (root.lessonGone[String(id)] || 0) > (seq || 0)
+    }
+    function onLesson(d) {
+        if (d.kind === "learned" || d.kind === "briefed") {
+            d.seq = ++root.learnSeq
+            root.say(d.kind, JSON.stringify(d))
+        } else if (d.kind === "list") {
+            root.lessonList = d.lessons || []
+            root.learningOn = !!d.on
+        } else if (d.kind === "undone" || d.kind === "forgot") {
+            var g = root.lessonGone
+            g[String(d.id)] = ++root.learnSeq
+            root.lessonGone = g
+            root.learnTick++
+        }
+    }
     property string pendingTool: ""
     property string pendingArgs: ""
 
@@ -999,6 +1213,7 @@ FloatingWindow {
     function flowSend(req) { root.send("flow " + encodeURIComponent(JSON.stringify(req))) }
     function feEdit(op) { op.line = root.fe.line || ""; root.flowSend(op) }
     function openEditor() {
+        root.lessonsOn = false
         root.editorOn = true
         root.flowSend(root.fe.line ? { op: "list" } : { op: "new" })
     }
@@ -1136,6 +1351,7 @@ FloatingWindow {
             else if (a === "spend")    root.spendLine = b
             else if (a === "spendtoday") root.spendToday = b
             else if (a === "linger")   root.lingerOn = (b === "on")
+            else if (a === "learning") root.learningOn = (b === "on")
             else if (a === "reset")    { log.clear(); root.flowRuns = ({}) }
             root.firstRecord = true
         } else if (tag === "V") {
@@ -1152,6 +1368,7 @@ FloatingWindow {
             root.busy = true
             root.rateJob = ""
             root.rateNote = ""
+            root.rateAsk = false
         } else if (tag === "K") {
             // synsh answered it. Marked as its own kind, because "the desktop
             // answered this without a model" is worth being able to see.
@@ -1187,8 +1404,16 @@ FloatingWindow {
             // ("R", job, agents) offers a rating; ("R", "", text) says what
             // one did.
             if (a !== "") { root.rateJob = a; root.rateWho = b; root.rateNote = "" }
-            else { root.rateJob = ""; root.rateNote = b; rateNoteTimer.restart() }
+            else {
+                root.rateJob = ""; root.rateNote = b
+                root.rateAsk = (c === "ask")
+                // Long enough to read the question and start the answer.
+                rateNoteTimer.interval = root.rateAsk ? 20000 : 6000
+                rateNoteTimer.restart()
+            }
             Qt.callLater(function() { if (root.atTail()) chat.positionViewAtEnd() })
+        } else if (tag === "L") {
+            try { root.onLesson(JSON.parse(a)) } catch (e) {}
         } else if (tag === "F") {
             // The workflow editor's answer (serve.flow_edit).
             try { root.onFlowReply(JSON.parse(a)) } catch (e) { root.feMsg = String(e); root.feBad = true }
@@ -1473,6 +1698,25 @@ FloatingWindow {
                         SynMenuItem {
                             text: "Working now"
                             onTriggered: root.slash("/station")
+                        }
+                    }
+                    // What ratings and corrections taught the crew, and the
+                    // person's own rules (vibe/learn.py). The mark is the
+                    // engine's S learning record, never the last press.
+                    SynMenu {
+                        title: "Learning"
+                        SynMenuItem {
+                            text: "What it has learned…"
+                            onTriggered: root.openLessons()
+                        }
+                        SynMenuItem {
+                            text: "Add a rule…"
+                            onTriggered: root.prefill("/learn add ")
+                        }
+                        SynMenuSeparator {}
+                        SynMenuItem {
+                            text: (root.learningOn ? "● " : "   ") + "Learn from feedback"
+                            onTriggered: root.send("learning " + (root.learningOn ? "off" : "on"))
                         }
                     }
                     // Workflows: a task carried through the crew, step by
@@ -1879,7 +2123,9 @@ FloatingWindow {
                 required property string kind
                 required property string text
                 width: chat.width
-                height: turn.kind === "flow" ? flowRow.height : bubble.height
+                readonly property bool card: turn.kind === "learned" || turn.kind === "briefed"
+                height: turn.kind === "flow" ? flowRow.height
+                        : turn.card ? learnRow.height : bubble.height
 
                 // A workflow run: its picture, kept up to date as it goes.
                 Loader {
@@ -1895,9 +2141,32 @@ FloatingWindow {
                     }
                 }
 
+                // What feedback taught, or what this turn was told of it.
+                Loader {
+                    id: learnRow
+                    active: turn.card
+                    width: turn.width
+                    height: learnRow.item ? learnRow.item.implicitHeight : 0
+                    sourceComponent: turn.kind === "learned" ? learnCardC : briefCardC
+                }
+                Component {
+                    id: learnCardC
+                    LearnCard {
+                        width: learnRow.width
+                        d: { try { return JSON.parse(turn.text) } catch (e) { return ({}) } }
+                    }
+                }
+                Component {
+                    id: briefCardC
+                    BriefCard {
+                        width: learnRow.width
+                        d: { try { return JSON.parse(turn.text) } catch (e) { return ({}) } }
+                    }
+                }
+
                 Rectangle {
                     id: bubble
-                    visible: turn.kind !== "flow"
+                    visible: turn.kind !== "flow" && !turn.card
                     width: turn.width
                     height: body.implicitHeight + 16
                     radius: 8
@@ -2434,6 +2703,7 @@ FloatingWindow {
                             ["/flow",    "workflows: a task carried through the crew — add, run, show, preview, rm"],
                             ["/rate",    "up or down: nailed it or missed, for the last job that did work"],
                             ["/xp",      "every agent's level and XP, and yours"],
+                            ["/learn",   "what ratings and corrections taught it; add a rule of your own"],
                             ["/station", "who on the crew is working now, and on what"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
@@ -2522,7 +2792,9 @@ FloatingWindow {
                         padding: 0
                         wrapMode: TextEdit.Wrap
                         color: root.cText
-                        placeholderText: root.busy ? "thinking…" : "Ask, or say what you want done"
+                        placeholderText: root.busy ? "thinking…"
+                                         : root.rateAsk ? "What should it have done? It will remember."
+                                         : "Ask, or say what you want done"
                         placeholderTextColor: root.cDim
                         font.family: root.uiFont || "sans-serif"
                         font.pixelSize: root.ui(13)
@@ -2548,6 +2820,175 @@ FloatingWindow {
                             root.send("ask " + encodeURIComponent(t))
                             input.text = ""
                         }
+                    }
+                }
+            }
+        }
+
+        /*
+         * ── What it has learned ─────────────────────────────────────────────
+         *
+         * Every lesson the person's ratings and corrections made, and their
+         * own rules, newest first — each with what it is about, who learned
+         * it, how often a turn has used it, and Forget. The engine sends the
+         * list (L list records); this draws it and holds nothing of its own.
+         */
+        Rectangle {
+            id: lessonsView
+            visible: root.lessonsOn
+            z: 20
+            anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            color: root.cBg
+
+            // ⚠ A Flow, NOT A Row, as in the workflow editor: on the small
+            // box a Row runs off the right edge and takes Close with it.
+            Flow {
+                id: lvTop
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: root.ui(10) }
+                spacing: root.ui(6)
+                Text {
+                    height: root.ui(26)
+                    verticalAlignment: Text.AlignVCenter
+                    text: "What it has learned"
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(14)
+                    font.bold: true
+                }
+                Item { width: root.ui(8); height: 1 }
+                FeButton {
+                    text: root.learningOn ? "● Learning on" : "○ Learning off"
+                    onClicked: root.send("learning " + (root.learningOn ? "off" : "on"))
+                }
+                FeButton {
+                    id: lvClose
+                    text: "Close"
+                    onClicked: root.lessonsOn = false
+                }
+            }
+            Text {
+                id: lvSub
+                anchors { left: parent.left; right: parent.right; top: lvTop.bottom
+                          leftMargin: root.ui(12); rightMargin: root.ui(12); topMargin: root.ui(6) }
+                wrapMode: Text.Wrap
+                text: root.learningOn
+                      ? "Rate a piece of work ▲ or ▼, or say what was wrong in the next line, "
+                        + "and it is kept here. Every turn after is told the newest of these."
+                      : "Learning is off: nothing new is kept, and nothing here is used. "
+                        + "The lessons stay until it is on again."
+                color: root.learningOn ? root.cDim : root.cWarn
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            ListView {
+                id: lvList
+                anchors { left: parent.left; right: parent.right; top: lvSub.bottom; bottom: lvAdd.top
+                          leftMargin: root.ui(10); rightMargin: root.ui(4)
+                          topMargin: root.ui(10); bottomMargin: root.ui(8) }
+                clip: true
+                spacing: root.ui(6)
+                model: root.lessonList
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: SynScrollBar {}
+                delegate: Rectangle {
+                    id: lr
+                    required property var modelData
+                    readonly property color tone: root.toneColor(lr.modelData.tone)
+                    width: lvList.width - root.ui(14)
+                    height: lrCol.implicitHeight + root.ui(14)
+                    radius: 6
+                    color: Qt.rgba(lr.tone.r, lr.tone.g, lr.tone.b, 0.06)
+                    border.width: 1
+                    border.color: Qt.rgba(lr.tone.r, lr.tone.g, lr.tone.b, 0.3)
+                    Rectangle {
+                        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 1 }
+                        width: root.ui(3)
+                        radius: 2
+                        color: lr.tone
+                    }
+                    Column {
+                        id: lrCol
+                        anchors { left: parent.left; right: lrForget.left; top: parent.top
+                                  leftMargin: root.ui(12); rightMargin: root.ui(8); topMargin: root.ui(7) }
+                        spacing: root.ui(2)
+                        Text {
+                            width: lrCol.width
+                            text: lr.modelData.text || ""
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            color: root.cText
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(13)
+                        }
+                        Text {
+                            width: lrCol.width
+                            visible: !!lr.modelData.task
+                                     && (lr.modelData.text || "").indexOf(lr.modelData.task) < 0
+                            text: "on “" + (lr.modelData.task || "") + "”"
+                            elide: Text.ElideRight
+                            color: root.cDim
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(11)
+                        }
+                        Text {
+                            width: lrCol.width
+                            wrapMode: Text.Wrap
+                            text: {
+                                var v = lr.modelData.verdict
+                                var kind = v === "up" ? "nailed it" : v === "down" ? "missed"
+                                         : v === "correction" ? "a correction" : "your rule"
+                                var who = (lr.modelData.agents || []).join(", ")
+                                return kind + (who ? " · " + who : "") + " · " + (lr.modelData.at || "")
+                                       + (lr.modelData.used ? " · used " + lr.modelData.used + "×"
+                                                            : " · not used yet")
+                            }
+                            color: root.cDim
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(11)
+                        }
+                    }
+                    FeButton {
+                        id: lrForget
+                        anchors { right: parent.right; rightMargin: root.ui(8); top: parent.top
+                                  topMargin: root.ui(7) }
+                        text: "Forget"
+                        onClicked: root.send("forget " + lr.modelData.id)
+                    }
+                }
+            }
+            Text {
+                anchors.centerIn: lvList
+                width: lvList.width - root.ui(40)
+                visible: root.lessonList.length === 0
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: "Nothing learned yet.\nRate a piece of work, correct it in the next line "
+                      + "(\u201cyou forgot the footer\u201d), or add a rule of your own below."
+                color: root.cDim
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            Item {
+                id: lvAdd
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                          margins: root.ui(10) }
+                height: lvRule.implicitHeight
+                FeField {
+                    id: lvRule
+                    anchors { left: parent.left; right: lvAddBtn.left; rightMargin: root.ui(6) }
+                    placeholderText: "A rule of your own: always answer in metric"
+                    onAccepted: lvAddBtn.clicked()
+                    Keys.onEscapePressed: root.lessonsOn = false
+                }
+                FeButton {
+                    id: lvAddBtn
+                    anchors { right: parent.right; verticalCenter: lvRule.verticalCenter }
+                    text: "Add"
+                    enabled: lvRule.text.trim() !== ""
+                    onClicked: {
+                        if (lvRule.text.trim() === "") return
+                        root.send("learn " + encodeURIComponent(lvRule.text.trim()))
+                        lvRule.text = ""
                     }
                 }
             }

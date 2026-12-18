@@ -27,11 +27,14 @@ The snapshot (plain data; `v` changes only if a field changes meaning):
    "finished": [{"job", "agents", "task", "status", "ended", "rateable"}],
    "agents": {name: {"xp", "level", "start", "next", "up", "down", "streak"}},
    "you": {"xp", "level", "start", "next"},
-   "ratings": [{"job", "verdict", "at", "agents"}]}
+   "ratings": [{"job", "verdict", "at", "agents"}],
+   "lessons": [{"id", "updated", "agents", "tone", "text"}]}
 
 `finished` is top-level jobs that ended in the last FINISHED_WINDOW seconds;
 `ratings` the last few, newest last — a watcher that remembers which it has
 seen can tell a new rating, and work out what it gave, from `agents`.
+`lessons` is the last few lessons changed (vibe/learn.py), newest last: a
+new (id, updated) pair is something just learned.
 
 SynapseOS Project
 SPDX-License-Identifier: GPL-2.0-or-later
@@ -45,6 +48,7 @@ import time
 
 FINISHED_WINDOW = 600
 RATINGS_KEPT = 5
+LESSONS_KEPT = 3
 
 
 def _epoch(stamp) -> float:
@@ -80,7 +84,7 @@ def _connect():
 def empty() -> dict:
     from vibe import xp
     return {"v": 1, "now": time.time(), "working": [], "finished": [], "agents": {},
-            "you": xp.total({}), "ratings": []}
+            "you": xp.total({}), "ratings": [], "lessons": []}
 
 
 def snapshot() -> dict:
@@ -171,6 +175,17 @@ def _read(con) -> dict:
         out["you"] = {f: y[f] for f in ("xp", "level", "start", "next")}
         out["ratings"] = [{"job": r["job"], "verdict": r["verdict"], "at": r["at"],
                            "agents": r["agents"].split()} for r in rows[-RATINGS_KEPT:]]
+    # ⚠ A LEDGER FROM BEFORE vibe 59 HAS NO `lessons`, and this never makes
+    # one (read-only): no table is no lessons, not an empty picture.
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                   " AND name = 'lessons'").fetchone():
+        from vibe import learn
+        rows = con.execute("SELECT * FROM lessons ORDER BY updated DESC, id DESC"
+                           " LIMIT ?", (LESSONS_KEPT,)).fetchall()
+        for r in reversed(rows):
+            ls = learn._row(r)
+            out["lessons"].append({"id": ls["id"], "updated": ls["updated"],
+                                   "agents": ls["agents"], **learn.show(ls)})
     out["now"] = time.time()
     return out
 

@@ -274,5 +274,100 @@ check "a route's lanes not taken are dimmed, the one taken lit, the loop's pass 
       "4,done,pass_2_of_3" "$(field SKIPPED "$fl")"
 check "a box chosen in the editor is the box its toolbar acts on" "loop,0.2" "$(field CHOSEN "$fl")"
 
+# ── what feedback taught: the cards and the list (vibe/learn.py) ────────────
+# The records are the engine's own, made by learn.py against a scratch ledger:
+# a rating with words, a rule, a briefed turn, and the list.
+python3 - "$HERE" "$T" > "$T/learndata.js" <<'PY'
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+os.environ["VIBE_JOBS_DB"] = os.path.join(sys.argv[2], "learn-jobs.db")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(sys.argv[2], "learn-config")
+from vibe import learn
+a = learn.record("j1", learn.DOWN, words="too long, three bullets at most",
+                 task="summarise the release notes", agents=["assistant", "writer"])
+b = learn.add_rule("always answer in metric")
+shown = learn.brief("openrouter", "anything")["shown"] * 3
+rows = [{"id": x["id"], "verdict": x["verdict"], "task": x["task"], "agents": x["agents"],
+         "at": str(x["updated"])[:16], "used": x["used"], **learn.show(x)} for x in learn.lessons()]
+recs = [{"kind": "learned", **a}, {"kind": "learned", **b},
+        {"kind": "briefed", "rules": shown},
+        {"kind": "list", "on": True, "lessons": rows * 8},
+        {"kind": "undone", "id": a["id"], "what": "removed", "text": a["text"]}]
+print("var LRECS = %s;" % json.dumps([json.dumps(r) for r in recs]))
+PY
+
+learnprobe() {  # learnprobe <width> <height>
+    python3 - "$QML" "$T/learndata.js" "$1" "$2" > "$T/learnprobe.qml" <<'PY'
+import sys
+src, data, w, h = open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3], sys.argv[4]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function learnData() { %s return LRECS }
+    function cardOf(i) {
+        var t = chat.itemAtIndex(i)
+        if (!t) return null
+        for (var k = 0; k < t.children.length; k++)
+            if (t.children[k].item && t.children[k].item.d !== undefined) return t.children[k].item
+        return null
+    }
+    Timer { running: true; interval: 1200; onTriggered: {
+        var d = root.learnData()
+        for (var i = 0; i < 3; i++) root.onRecord("L\\t" + encodeURIComponent(d[i]))
+        root.openLessons()
+        root.onRecord("L\\t" + encodeURIComponent(d[3]))
+        learn2.start() } }
+    Timer { id: learn2; interval: 600; onTriggered: {
+        var d = root.learnData()
+        var c0 = root.cardOf(0), c1 = root.cardOf(1), c2 = root.cardOf(2)
+        console.log("LEARNROWS=" + log.count + "," + log.get(0).kind + "," + log.get(2).kind)
+        console.log("CARDH=" + (c0 && c0.height > root.ui(30) ? "ok" : "short:" + (c0 ? c0.height : -1))
+                    + "," + (c2 && c2.height > root.ui(40) ? "ok" : "short:" + (c2 ? c2.height : -1)))
+        console.log("UNDO=" + (c0 ? Math.round(c0.undoRight) + "/" + Math.round(c0.width) : "none"))
+        console.log("WHO=" + (c0 ? c0.who.replace(/ /g, "_") : "") + "," + (c1 ? c1.who.replace(/ /g, "_") : ""))
+        console.log("MORE=" + (c2 ? c2.shownN + "/" + c2.rules.length : ""))
+        root.onRecord("L\\t" + encodeURIComponent(d[4]))
+        console.log("GONE=" + (c0 ? c0.gone : "") + "," + (c1 ? c1.gone : ""))
+        console.log("LIST=" + lvList.count + "," + lessonsView.visible)
+        console.log("LCLOSE=" + Math.round(lvClose.x + lvClose.width) + "/" + Math.round(lessonsView.width))
+        console.log("LADD=" + Math.round(lvAdd.x + lvAddBtn.x + lvAddBtn.width) + "/" + Math.round(lessonsView.width))
+        Qt.quit() } }
+""" % (w, h, data) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/learnprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    lp=$(learnprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$lp")
+    check "the learned and briefed cards load with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$lp" | head -5
+    check "two lessons and a briefing are three cards at $w wide" "3,learned,briefed" "$(field LEARNROWS "$lp")"
+    check "each card is tall enough for its words at $w wide" "ok,ok" "$(field CARDH "$lp")"
+    u=$(field UNDO "$lp")
+    if [ -n "$u" ] && [ "$u" != none ] && [ "${u%/*}" -le "${u#*/}" ] 2>/dev/null; then
+        check "a card's Undo is inside it at $w wide" "yes" "yes"
+    else
+        check "a card's Undo is inside it at $w wide" "yes" "no ($u)"
+    fi
+    for k in LCLOSE:Close LADD:Add; do
+        v=$(field ${k%:*} "$lp")
+        if [ -n "$v" ] && [ "${v%/*}" -le "${v#*/}" ] 2>/dev/null; then
+            check "the lessons view's ${k#*:} is inside the window at $w wide" "yes" "yes"
+        else
+            check "the lessons view's ${k#*:} is inside the window at $w wide" "yes" "no ($v)"
+        fi
+    done
+done
+check "a card says who learned it, and a rule says it is yours" \
+      "assistant,_writer_learned,Learned_your_rule" "$(field WHO "$lp")"
+check "a briefing of six lessons shows three until it is opened" "3/6" "$(field MORE "$lp")"
+check "an undone lesson's card says so, and the other card does not" "true,false" "$(field GONE "$lp")"
+check "the lessons view lists every lesson the engine sent" "16,true" "$(field LIST "$lp")"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

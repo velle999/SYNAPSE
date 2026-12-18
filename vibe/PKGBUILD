@@ -433,7 +433,34 @@ pkgver=0.1.0
 #   refused name as no key. NAME_RE is fullmatch()ed — match() let a
 #   trailing newline through `$`. Closes CodeQL py/path-injection #22, #23.
 #   hooks_test +10 (102); against vibe 57 four of them fail.
-pkgrel=58
+# 59: it learns from feedback (StarNet 0.16.0's learning receipts). A rating
+#   is also a LESSON (vibe/learn.py, jobs.db `lessons`): ▲ keep doing it this
+#   way, ▼ do it differently, with the person's own words (`vibe rate down
+#   --say …`). The line after a piece of work that corrects it ("you forgot
+#   the footer", "too long, three bullets") is kept as one, and still
+#   answered; so is the line after ▼, and a line opening "from now on",
+#   "always", "never" is a rule (`vibe learn add`). The detector is a port of
+#   StarNet's correction-cue.js (MIT): a new task, a question, a polite no
+#   and a bare "that's wrong" teach nothing. Every turn — crew members,
+#   workflow steps, routines and chat-app jobs included — is told the lessons:
+#   the system message's last block (newest two, every rule, then by age,
+#   within 5 lines/1200 chars local, 8/2400 remote), REPLACED ONLY WHEN A
+#   LESSON CHANGES so a provider's prompt cache and synapd's context survive;
+#   older ones sharing the line's words ride on the user turn. Uses counted,
+#   a run's ledger gets a `briefed` event. Undo is one step (`prev`).
+#   The window: L records — a LEARNED card (green keep, amber avoid, accent
+#   rule) with Undo, a BRIEFED card when a turn's lessons differ from the
+#   last shown, with Forget per lesson; ▼ asks "Say what it should have
+#   done" and the input box says so; ☰ ▸ Learning ▸ What it has learned… (the
+#   list, Forget, add a rule) and Learn from feedback (S learning). The
+#   REPL: /learn, /rate --say, a receipt line, a dim briefing line. The chat
+#   app: a receipt with an Undo button (lu:ID) for ratings, corrections and
+#   rules from the phone, ▼ asks for words, /learned, /forget. The station
+#   carries the newest lessons; chibi 42 sparkles them. `vibe learn off` =
+#   nothing learned and nothing told, every lesson kept.
+#   tests/learn_test.py: 126 assertions; window_test +16 (the cards and the
+#   list, measured at 460 and 1200 wide).
+pkgrel=59
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

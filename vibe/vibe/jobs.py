@@ -27,6 +27,10 @@ A workflow run (vibe/flows.py) has `flow` set; its steps are its children,
 `down` (missed) — and the agents it credits. XP is worked out from it
 (vibe/xp.py); nothing keeps a running total.
 
+`lessons` is what those ratings, and the corrections typed after a piece of
+work, taught: one per job, plus the person's standing rules (job NULL). Later
+turns are briefed with them (vibe/learn.py); a `briefed` event says which.
+
 A crew dispatch (vibe/crew.py) is a job too: id `<parent>.<n>`, `agent` the
 member, `parent` the job or chat turn that sent it. A member given a task
 directly (`vibe run --agent`, a routine with an agent) has `agent` and no
@@ -82,6 +86,21 @@ CREATE TABLE IF NOT EXISTS ratings (
     agents TEXT NOT NULL,
     at DATETIME DEFAULT (datetime('now','localtime'))
 );
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job TEXT,
+    verdict TEXT NOT NULL,
+    words TEXT NOT NULL DEFAULT '[]',
+    task TEXT,
+    tools TEXT,
+    agents TEXT,
+    at DATETIME DEFAULT (datetime('now','localtime')),
+    updated DATETIME DEFAULT (datetime('now','localtime')),
+    used INTEGER NOT NULL DEFAULT 0,
+    last_used DATETIME,
+    prev TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_job ON lessons(job) WHERE job IS NOT NULL;
 """
 
 STATUSES = ("running", "done", "stopped", "failed", "skipped")

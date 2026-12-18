@@ -16,9 +16,14 @@ from vibe.xp import XPError
 RATE_USAGE = """usage: vibe rate                     the last job to rate, and how
        vibe rate up [JOB]            nailed it: XP for every agent that worked on it
        vibe rate down [JOB]          missed: noted, no XP, nothing taken away
+       vibe rate down [JOB] --say WORDS
+                                     and what it should do differently
 
 JOB is the newest finished job that did real work unless given (`vibe jobs`
-lists them). Rating a job again changes the verdict."""
+lists them). Rating a job again changes the verdict.
+
+A rating is also a lesson: later work is told what was liked and what was
+missed, in the words given with --say (`vibe learn` lists them)."""
 
 XP_USAGE = """usage: vibe xp                       every agent's level and XP, and yours
        vibe xp show NAME             one agent's rated jobs
@@ -54,7 +59,17 @@ def verb_rate(argv: list[str]) -> int:
                   + (f" · rated {'nailed it' if was == xp.UP else 'missed'}" if was else ""))
             print("  `vibe rate up` — nailed it · `vibe rate down` — missed")
             return 0
-        if len(argv) > 2:
+        words = ""
+        for flag in ("--say", "-m"):
+            if flag in argv:
+                i = argv.index(flag)
+                words = " ".join(argv[i + 1:]).strip()
+                argv = argv[:i]
+                if not words:
+                    raise XPError(f"{flag} needs the words — "
+                                  f"`vibe rate down --say \"too long, three bullets\"`")
+                break
+        if len(argv) > 2 or not argv:
             print(RATE_USAGE)
             return 2
         verdict = argv[0]
@@ -65,8 +80,12 @@ def verb_rate(argv: list[str]) -> int:
             if r is None:
                 raise XPError("nothing to rate yet — `vibe jobs` lists the runs")
             job = r["id"]
-        out = xp.rate(job, verdict)
+        out = xp.rate(job, verdict, words=words)
         print(f"{jobs.short(out['job'])}  {xp.say(out)}")
+        if out.get("lesson"):
+            from vibe import learn
+            print(f"  {learn.say(out['lesson'])}  (`vibe learn undo {out['lesson']['id']}` "
+                  f"takes it back)")
         return 0
     except XPError as e:
         print(f"vibe rate: {e}")
