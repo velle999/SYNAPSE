@@ -88,7 +88,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _post(self):
         parts = urlsplit(self.path)
         seg = parts.path.strip("/").split("/")
-        if len(seg) != 2 or seg[0] != "hook" or not hooks.NAME_RE.match(seg[1]):
+        if len(seg) != 2 or seg[0] != "hook" or not hooks.NAME_RE.fullmatch(seg[1]):
             return self._send(404, {"error": "no such webhook"})
         name = seg[1]
         length = self.headers.get("Content-Length")

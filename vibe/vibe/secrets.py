@@ -112,9 +112,11 @@ def keyring_clear(provider: str) -> None:
 
 
 def file_get(provider: str) -> str:
+    # ValueError: a name cfg.key_path refuses (a `../`, an absolute path) has
+    # no key file, so it has no key.
     try:
         return cfg.key_path(provider).read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, ValueError):
         return ""
 
 
@@ -153,7 +155,7 @@ def file_put(provider: str, key: str) -> None:
 def file_clear(provider: str) -> None:
     try:
         cfg.key_path(provider).unlink()
-    except OSError:
+    except (OSError, ValueError):
         pass
 
 

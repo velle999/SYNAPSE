@@ -134,8 +134,27 @@ def synapd_target() -> str:
     return f"{SYNAPD_HOST}:{SYNAPD_PORT}" if SYNAPD_HOST else SYNAPD_SOCKET
 
 
+def file_in(base: Path, name: str) -> Path:
+    """`base/name`, or ValueError if `name` would land anywhere else.
+
+    ⚠ SOME NAMES ARRIVE OFF THE NETWORK. vibe-hooks reads `hook-<name>.key`
+    and `hooks/<name>.json` for the <name> in a request's URL. The callers
+    check their names (hooks.NAME_RE); this is what still holds for a caller
+    that does not, so a `../` or an absolute name never reads or writes a
+    file outside `base`.
+
+    Normalised and then compared as text, never resolved: a key file that is
+    a symlink keeps working, and nothing on disk is touched to decide.
+    """
+    root = os.path.normpath(base)
+    p = os.path.normpath(os.path.join(root, name))
+    if not p.startswith(root + os.sep):
+        raise ValueError(f"not a name inside {root}: {name!r}")
+    return Path(p)
+
+
 def key_path(provider: str) -> Path:
-    return KEY_DIR / f"{provider}.key"
+    return file_in(KEY_DIR, f"{provider}.key")
 
 
 def api_key(provider: str) -> str:

@@ -424,7 +424,16 @@ pkgver=0.1.0
 #   MCP client secret itself, so only serve/job keep `vibe …` there.
 #   crew_test +10 (108), one a check that every _REPL_VERBS name is in the
 #   chain; driven in a pty, `vibe crew add NAME --preset writer` adds it.
-pkgrel=57
+# 58: a name never leaves its directory. The webhook listener takes <name>
+#   from a request's URL and reads hooks/<name>.json and hook-<name>.key;
+#   only NAME_RE stood between that and a path. config.file_in now builds
+#   both (key_path, hooks._path): normalised, and refused unless it lands
+#   inside the directory, so a caller that forgets its check still cannot
+#   read, write or remove outside it. secrets.file_get/file_clear treat a
+#   refused name as no key. NAME_RE is fullmatch()ed — match() let a
+#   trailing newline through `$`. Closes CodeQL py/path-injection #22, #23.
+#   hooks_test +10 (102); against vibe 57 four of them fail.
+pkgrel=58
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

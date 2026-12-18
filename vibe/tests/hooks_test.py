@@ -192,6 +192,39 @@ for argv, why in ((["add", "Bad/Name"], "a bad name"),
     check(f"add refuses {why}", rc == 2 and not (hooks.hooks_dir() / "x.json").exists(), out)
 
 
+def refused(fn, *a, err=ValueError):
+    try:
+        fn(*a)
+    except err:
+        return True
+    return False
+
+
+# A name off the network reaches a path in two places — the hook's own file and
+# its token's. Each stays inside its directory whatever the caller checked.
+check("a name with a trailing newline is refused (fullmatch, not match)",
+      refused(hooks.check_name, "gh\n", err=hooks.HookError))
+check("…and so is a hook path for one with ../",
+      refused(hooks._path, "../gh", err=hooks.HookError))
+check("key_path is the key directory and the name",
+      cfg.key_path("hook-gh") == cfg.KEY_DIR / "hook-gh.key", cfg.key_path("hook-gh"))
+for bad in ("../planted", "x/../../planted", "/etc/planted"):
+    check(f"key_path refuses {bad!r}", refused(cfg.key_path, bad))
+check("file_in refuses a sibling that shares the prefix",
+      refused(cfg.file_in, cfg.KEY_DIR, f"../{cfg.KEY_DIR.name}-evil/x.key"))
+planted = cfg.KEY_DIR.parent / "planted.key"
+planted.write_text("not-a-key-for-vibe\n")
+from vibe import secrets as _secrets               # noqa: E402
+check("a key is never read from outside the key directory",
+      _secrets.file_get("../planted") == "")
+check("…nor written there",
+      refused(_secrets.file_put, "../planted2", "k")
+      and not (cfg.KEY_DIR.parent / "planted2.key").exists())
+_secrets.file_clear("../planted")
+check("…nor removed there", planted.exists())
+planted.unlink()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 print("2. the token")
 body = b'{"action": "opened"}'

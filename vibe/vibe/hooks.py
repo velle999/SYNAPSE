@@ -86,14 +86,17 @@ def units_dir() -> Path:
 
 
 def check_name(name: str) -> str:
-    if not NAME_RE.match(name or ""):
+    # fullmatch, not match: `$` also matches before a trailing newline, so
+    # match() let "gh\n" through as a name.
+    if not NAME_RE.fullmatch(name or ""):
         raise HookError(f"a webhook name is 1-40 of a-z 0-9 _ - "
                         f"(starting with a letter or digit): {name!r}")
     return name
 
 
 def _path(name: str) -> Path:
-    return hooks_dir() / f"{check_name(name)}.json"
+    from vibe import config
+    return config.file_in(hooks_dir(), f"{check_name(name)}.json")
 
 
 def load(name: str) -> dict:
@@ -116,7 +119,7 @@ def all_hooks() -> list[dict]:
     if not d.is_dir():
         return out
     for p in sorted(d.glob("*.json")):
-        if NAME_RE.match(p.stem):
+        if NAME_RE.fullmatch(p.stem):
             try:
                 out.append(load(p.stem))
             except HookError:
