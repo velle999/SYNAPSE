@@ -114,7 +114,11 @@ pkgver=0.1.0
 #   the newest; she sparkles each new one — who learned it and the lesson,
 #   green keep doing, amber avoid, violet a rule — and cheers when idle. The
 #   first snapshot only primes (chibi-llm 1248c12, tools/check-station.py).
-pkgrel=42
+# 43: a job done, but not all of it. vibe 62's station counts the actions a
+#   finished job was not allowed (`declined`); such a job floats up in amber
+#   with how many ("✓ writer — 2 not allowed") and she does not cheer
+#   (chibi-llm f7bf36d, tools/check-station.py).
+pkgrel=43
 pkgdesc="Chibi — voice-interactive AI companion, with a sentinel aspect over synguard's security feed"
 arch=('x86_64')   # binary wheels (ctranslate2, onnxruntime, opencv) are arch-specific
 url="https://github.com/velle999/chibi-llm"
@@ -128,7 +132,7 @@ url="https://github.com/velle999/chibi-llm"
 license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0')
 
 # Pinned upstream commit — bump alongside pkgrel when rolling the app.
-_commit=1248c1214c38b3a774c7d2e7a7430a0b3ef1b48a
+_commit=f7bf36d34cda7f389e1a2fd0798ed9be950edd48
 
 # Runtime deps.
 #
