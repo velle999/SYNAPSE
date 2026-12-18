@@ -228,6 +228,29 @@ shows what today has cost; the header shows today's figure beside the model
 while a paid backend is in use. `/spend`, `/model` and `/models` do what the
 commands do.
 
+**What was used, day by day.**
+
+```bash
+vibe usage                         # jobs per day, the last 20 weeks
+vibe usage spend                   # what the paid backends cost per day
+vibe usage tokens --weeks 8        # their tokens, the last 8 weeks
+vibe usage 2026-12-16              # one day (also: today, yesterday)
+vibe usage --json
+```
+
+A calendar: a column a week, a row a weekday, darker for more, with the total
+and the busiest day under it. A job is a task carried out with `vibe run`, by a
+routine, a webhook or the chat app; a crew member's or a workflow step's part
+of a job is not counted again. Spend and tokens are the paid backends': the
+local model is not metered, and a conversation on it does not show. The week
+starts on the day your locale starts it on.
+
+In the chat window, **☰ ▸ Backend ▸ Usage calendar…** draws it: **Jobs**,
+**Spend** or **Tokens** above it, and pointing at a day says what it was.
+Today is ringed; on **Spend**, a day over the daily limit is ringed in amber.
+The spending limits are a card under it, with **Change limits…**. `/usage` in
+the terminal and in the chat app prints the text calendar.
+
 **It can carry out a task on a schedule, with nobody there.**
 
 ```bash
@@ -691,6 +714,7 @@ default), only the ones that did not finish (`--reports failures`), or none.
 | `/crew` | the crew |
 | `/flows` | the workflows |
 | `/rate up`, `/rate down` | nailed it or missed, for the last job that did work |
+| `/usage`, `/usage spend`, `/usage tokens` | the usage calendar, a character a day |
 | `/learned` | what your ratings and corrections taught it |
 | `/forget ID` | forget one lesson, by its number from `/learned` |
 | `/xp` | every agent's level |

@@ -33,6 +33,8 @@ quotes can contain bytes that are not valid UTF-8.
   R  job agents          this turn did real work: the window offers ▲ / ▼ for it
   R  "" text [ask]       what a rating did, in a sentence; `ask` when it asks
                          what the work should have been (the next line answers)
+  D  json                the usage calendar (vibe/usage.py calendar()), for
+                         ☰ ▸ Usage…: a day a square, the last 20 weeks
   L  json                what the person's feedback taught, as vibe/learn.py
                          says it: {"kind": "learned", receipt} when a rating or
                          a correction was kept, {"kind": "briefed", "rules"}
@@ -51,6 +53,7 @@ Commands:
   hush                   stop talking, now
   confirm ID yes|no      allow or refuse the tool waiting under ID
   rate JOB up|down       nailed it or missed, for the turn an R record named
+  usage [WEEKS]          send the D record
   lessons                re-emit the L list record
   learn TEXT             keep a rule in the person's own words
   unlearn ID             take back the last change to a lesson
@@ -90,7 +93,7 @@ import vibe.config as cfg
 from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wakemod
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
-from vibe import flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, xp, xp_cli
+from vibe import flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -513,6 +516,7 @@ class Server:
               "xp": xp_cli.verb_xp,
               "learn": None,        # learn_cli, then the window's own records
               "station": station.verb_station,
+              "usage": usage.verb_usage,
               "rate": None,         # the last turn here; see _rate_slash
               "mcp": mcp_cli.verb_mcp,
               "skill": skill_cli.verb_skill,
@@ -736,6 +740,20 @@ class Server:
              "used": x["used"], **learn.show(x)} for x in rows]})
         self.wire.rec("S", "learning", "on" if learn.enabled() else "off")
 
+    def emit_usage(self, weeks: str = "") -> None:
+        """The calendar for ☰ ▸ Usage…, as one D record. Read only: a ledger
+        that is not there is a calendar of nothing."""
+        try:
+            n = int(weeks) if weeks else usage.WEEKS
+            cal = usage.calendar(n)
+        except Exception as e:                      # noqa: BLE001
+            self.wire.rec("A", f"the usage calendar could not be read: {e}")
+            return
+        for x in cal["days"]:
+            x["say"] = usage.day_line(x)
+        cal["say"] = {m: usage.summary(cal, m, limits=False) for m in usage.METRICS}
+        self.wire.rec("D", json.dumps(cal, separators=(",", ":")))
+
     def lesson_command(self, verb: str, arg: str) -> None:
         """unlearn / forget / learn / learning, from the window's buttons."""
         if verb == "unlearn":
@@ -933,6 +951,9 @@ class Server:
             return True
         if verb == "lessons":
             self.emit_lessons()
+            return True
+        if verb == "usage":
+            self.emit_usage(rest.strip())
             return True
         if verb in ("unlearn", "forget", "learning"):
             self.lesson_command(verb, rest.strip())

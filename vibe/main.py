@@ -351,7 +351,7 @@ def _briefer():
 # this prompt as `/crew add …` instead of handing it to the model.
 # ⚠ /model is NOT one: here it shows the backend, where `vibe model` sets one.
 # tests/crew_test.py checks every name against the chain.
-_REPL_VERBS = frozenset({"host", "spend", "routine", "routines", "jobs", "crew", "rate",
+_REPL_VERBS = frozenset({"host", "spend", "usage", "routine", "routines", "jobs", "crew", "rate",
                          "xp", "learn", "station", "flow", "flows", "mcp", "skill", "skills",
                          "channel", "hook", "hooks"})
 
@@ -403,6 +403,11 @@ def _verb_xp(argv) -> int:
 def _verb_learn(argv) -> int:
     from vibe import learn_cli
     return learn_cli.verb_learn(argv)
+
+
+def _verb_usage(argv) -> int:
+    from vibe import usage
+    return usage.verb_usage(argv)
 
 
 def _verb_station(argv) -> int:
@@ -834,6 +839,7 @@ _VERBS = {
     "xp": _verb_xp,
     "learn": _verb_learn,
     "station": _verb_station,
+    "usage": _verb_usage,
     "mcp": _verb_mcp,
     "skill": _verb_skill,
     "skills": _verb_skill,
@@ -988,8 +994,9 @@ def main():
                     argv = rest.split()
                 _cli(_verb_learn, argv)
                 model.on_brief.reset()
-            elif cmd in ("/xp", "/station"):
-                _cli(_verb_xp if cmd == "/xp" else _verb_station, rest.split())
+            elif cmd in ("/xp", "/station", "/usage"):
+                _cli({"/xp": _verb_xp, "/station": _verb_station,
+                      "/usage": _verb_usage}[cmd], rest.split())
             elif cmd in ("/flow", "/flows"):
                 try:
                     argv = shlex.split(rest)

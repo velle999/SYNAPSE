@@ -87,6 +87,7 @@ def print_help():
         "  [cyan]/xp [show NAME][/] — every agent's level, and yours\n"
         "  [cyan]/learn [add|forget|undo|on|off][/] — what ratings and corrections taught it\n"
         "  [cyan]/station[/] — who on the crew is working now\n"
+        "  [cyan]/usage [spend|tokens][/] — what was used, day by day, the last 20 weeks\n"
         "  [cyan]/mcp [add|import|login|tools|allow|rm][/] — MCP servers whose tools it may use\n"
         "  [cyan]/skill [new|add|show|on|off|rm][/] — skills: instructions it loads for a kind of task\n"
         "  [cyan]/channel [add|pair|set|test][/] — the chat app: tasks and questions from your phone\n"

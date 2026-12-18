@@ -460,7 +460,22 @@ pkgver=0.1.0
 #   nothing learned and nothing told, every lesson kept.
 #   tests/learn_test.py: 126 assertions; window_test +16 (the cards and the
 #   list, measured at 460 and 1200 wide).
-pkgrel=59
+# 60: the usage calendar (StarNet 0.16.0's SETTINGS › USAGE). vibe/usage.py
+#   adds up the last 20 weeks a day at a time — jobs from jobs.db (top-level
+#   only: a crew part or a step is not counted twice; failed and stopped),
+#   paid requests, cost, tokens and unpriced tokens from spend.db — READ
+#   ONLY (mode=ro: looking creates no ledger and adds no table). Shades 0-4
+#   by the quarters of the days that had any, the busiest always 4; a day
+#   over the daily limit is marked. The week starts where the locale starts
+#   it (glibc first_weekday); day and month names are English, as every
+#   other line. `vibe usage [spend|tokens] [--weeks N] [DAY] [--json]`,
+#   /usage in the REPL, the window and the chat app (a character a day, 24
+#   wide, monospace). The window: ☰ ▸ Backend ▸ Usage calendar… — a square a
+#   day, Jobs/Spend/Tokens, pointing at a day says it, today and the chosen
+#   day ringed, over-limit ringed amber, the spending limits as a card under
+#   it with Change limits…; re-added up after each turn while open (D record,
+#   `usage [WEEKS]`). tests/usage_test.py: 74 assertions; window_test +23.
+pkgrel=60
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

@@ -1085,7 +1085,23 @@ FloatingWindow {
     property int learnTick: 0
     function toneColor(t) { return t === "keep" ? root.cGood : t === "avoid" ? root.cWarn : root.cAccent }
     function toneMark(t) { return t === "keep" ? "▲" : t === "avoid" ? "▼" : "◆" }
-    function openLessons() { root.editorOn = false; root.lessonsOn = true; root.send("lessons") }
+    function openLessons() {
+        root.editorOn = false; root.usageOn = false; root.lessonsOn = true; root.send("lessons")
+    }
+
+    // ☰ ▸ Usage…: the calendar the engine adds up (a D record, vibe/usage.py),
+    // which of its three figures is drawn, and the day pointed at (an index
+    // into its days; -1 until one arrives, then today).
+    property bool usageOn: false
+    property var usageCal: null
+    property string usageMetric: "jobs"
+    property int usageSel: -1
+    readonly property var usageTitle: ({ jobs: "Jobs per day", spend: "What paid backends cost, per day",
+                                         tokens: "Tokens on paid backends, per day" })
+    function openUsage() {
+        root.editorOn = false; root.lessonsOn = false
+        root.usageSel = -1; root.usageOn = true; root.send("usage")
+    }
     function lessonGoneSince(id, seq) {
         return root.learnTick >= 0 && (root.lessonGone[String(id)] || 0) > (seq || 0)
     }
@@ -1214,6 +1230,7 @@ FloatingWindow {
     function feEdit(op) { op.line = root.fe.line || ""; root.flowSend(op) }
     function openEditor() {
         root.lessonsOn = false
+        root.usageOn = false
         root.editorOn = true
         root.flowSend(root.fe.line ? { op: "list" } : { op: "new" })
     }
@@ -1414,6 +1431,12 @@ FloatingWindow {
             Qt.callLater(function() { if (root.atTail()) chat.positionViewAtEnd() })
         } else if (tag === "L") {
             try { root.onLesson(JSON.parse(a)) } catch (e) {}
+        } else if (tag === "D") {
+            try {
+                var cal = JSON.parse(a)
+                if (root.usageSel < 0 || root.usageSel >= cal.days.length) root.usageSel = cal.days.length - 1
+                root.usageCal = cal
+            } catch (e) {}
         } else if (tag === "F") {
             // The workflow editor's answer (serve.flow_edit).
             try { root.onFlowReply(JSON.parse(a)) } catch (e) { root.feMsg = String(e); root.feBad = true }
@@ -1422,6 +1445,9 @@ FloatingWindow {
             try { root.onWatch(JSON.parse(a)) } catch (e) {}
         } else if (tag === "E") {
             root.busy = false
+            // A turn may have run a job or paid for a request: the calendar
+            // on screen is re-added up, not left a turn behind.
+            if (root.usageOn) root.send("usage")
         }
     }
 
@@ -1627,6 +1653,10 @@ FloatingWindow {
                         SynMenuItem {
                             text: "Spending limits…"
                             onTriggered: root.prefill("/spend limit ")
+                        }
+                        SynMenuItem {
+                            text: "Usage calendar…"
+                            onTriggered: root.openUsage()
                         }
                     }
 
@@ -2705,6 +2735,7 @@ FloatingWindow {
                             ["/xp",      "every agent's level and XP, and yours"],
                             ["/learn",   "what ratings and corrections taught it; add a rule of your own"],
                             ["/station", "who on the crew is working now, and on what"],
+                            ["/usage",   "what was used, day by day, the last 20 weeks"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]
@@ -2989,6 +3020,260 @@ FloatingWindow {
                         if (lvRule.text.trim() === "") return
                         root.send("learn " + encodeURIComponent(lvRule.text.trim()))
                         lvRule.text = ""
+                    }
+                }
+            }
+        }
+
+        /*
+         * ── Usage ───────────────────────────────────────────────────────────
+         *
+         * The last twenty weeks, a square a day and a column a week: the jobs
+         * run, what the paid backends cost, or their tokens, darker for more
+         * (vibe/usage.py sends it all added up, as a D record). Pointing at a
+         * day says what it was. Today is ringed; on Spend, a day over the
+         * daily limit is ringed in amber. The spending limits sit under it.
+         */
+        Rectangle {
+            id: usageView
+            visible: root.usageOn
+            z: 20
+            anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            color: root.cBg
+            readonly property var cal: root.usageCal
+            readonly property int ncol: cal ? Math.ceil(cal.days.length / 7) : 20
+            readonly property var sel: cal && root.usageSel >= 0 && root.usageSel < cal.days.length
+                                       ? cal.days[root.usageSel] : null
+            readonly property var lim: cal ? cal.limits : null
+            function money(v) { return "$" + Number(v || 0).toFixed(2) }
+
+            Flow {
+                id: uvTop
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: root.ui(10) }
+                spacing: root.ui(6)
+                Text {
+                    height: root.ui(26)
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Usage"
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(14)
+                    font.bold: true
+                }
+                Item { width: root.ui(8); height: 1 }
+                Repeater {
+                    model: [["jobs", "Jobs"], ["spend", "Spend"], ["tokens", "Tokens"]]
+                    FeButton {
+                        required property var modelData
+                        text: (root.usageMetric === modelData[0] ? "● " : "") + modelData[1]
+                        border.color: root.usageMetric === modelData[0] ? root.cAccent
+                                      : Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.5)
+                        onClicked: root.usageMetric = modelData[0]
+                    }
+                }
+                FeButton {
+                    id: uvClose
+                    text: "Close"
+                    onClicked: root.usageOn = false
+                }
+            }
+
+            Flickable {
+                id: uvFlick
+                anchors { left: parent.left; right: parent.right; top: uvTop.bottom; bottom: parent.bottom
+                          leftMargin: root.ui(12); rightMargin: root.ui(4)
+                          topMargin: root.ui(8); bottomMargin: root.ui(8) }
+                clip: true
+                contentHeight: uvCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: SynScrollBar {}
+
+                Column {
+                    id: uvCol
+                    width: uvFlick.width - root.ui(14)
+                    spacing: root.ui(10)
+
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: (root.usageTitle[root.usageMetric] || "")
+                              + (usageView.cal ? ", the last " + usageView.cal.weeks + " weeks" : "")
+                              + (root.usageMetric === "jobs" ? "" : " — the local model is not metered")
+                        color: root.cDim
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(12)
+                    }
+
+                    // The calendar. Weekday names down the left, months over
+                    // the week their 1st falls in, a square a day.
+                    Item {
+                        id: uvGrid
+                        readonly property real lw: root.ui(32)
+                        readonly property real mh: root.ui(16)
+                        // ⚠ NOT ui(): it never returns under 6, and a 6px
+                        // gap and ring swallow a square this small.
+                        readonly property real gap: Math.max(2, Math.round(3 * root.textScale / 100))
+                        readonly property real ring: Math.max(1, Math.round(1.5 * root.textScale / 100))
+                        readonly property real cs: Math.max(root.ui(7), Math.min(root.ui(22),
+                                                   (width - lw) / Math.max(1, usageView.ncol) - gap))
+                        width: parent.width
+                        height: mh + 7 * (cs + gap)
+                        Repeater {
+                            model: usageView.cal ? usageView.cal.rows : []
+                            Text {
+                                required property var modelData
+                                required property int index
+                                y: uvGrid.mh + index * (uvGrid.cs + uvGrid.gap)
+                                height: uvGrid.cs
+                                verticalAlignment: Text.AlignVCenter
+                                visible: index % 2 === 0 || uvGrid.cs >= root.ui(14)
+                                text: modelData
+                                color: root.cDim
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(10)
+                            }
+                        }
+                        Repeater {
+                            model: usageView.cal ? usageView.cal.months : []
+                            Text {
+                                required property var modelData
+                                x: uvGrid.lw + modelData[0] * (uvGrid.cs + uvGrid.gap)
+                                text: modelData[1]
+                                color: root.cDim
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(10)
+                            }
+                        }
+                        Repeater {
+                            id: uvCells
+                            model: usageView.cal ? usageView.cal.days : []
+                            Rectangle {
+                                required property var modelData
+                                required property int index
+                                readonly property int lv: modelData.lv[root.usageMetric] || 0
+                                readonly property bool isToday: index === uvCells.count - 1
+                                readonly property bool over: root.usageMetric === "spend" && modelData.over
+                                x: uvGrid.lw + modelData.col * (uvGrid.cs + uvGrid.gap)
+                                y: uvGrid.mh + modelData.row * (uvGrid.cs + uvGrid.gap)
+                                width: uvGrid.cs
+                                height: uvGrid.cs
+                                radius: Math.max(1, uvGrid.cs / 6)
+                                color: lv === 0 ? Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.14)
+                                                : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b,
+                                                          [0, 0.32, 0.52, 0.76, 1][lv])
+                                border.width: over || index === root.usageSel || isToday ? uvGrid.ring : 0
+                                border.color: over ? root.cWarn : index === root.usageSel ? root.cText : root.cDim
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onEntered: root.usageSel = index
+                                    onClicked: root.usageSel = index
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        spacing: root.ui(4)
+                        Text {
+                            text: "less"
+                            color: root.cDim
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(10)
+                        }
+                        Repeater {
+                            model: 5
+                            Rectangle {
+                                required property int index
+                                width: root.ui(10)
+                                height: root.ui(10)
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 2
+                                color: index === 0 ? Qt.rgba(root.cDim.r, root.cDim.g, root.cDim.b, 0.14)
+                                                   : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b,
+                                                             [0, 0.32, 0.52, 0.76, 1][index])
+                            }
+                        }
+                        Text {
+                            text: "more"
+                            color: root.cDim
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(10)
+                        }
+                    }
+
+                    Text {
+                        id: uvDay
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: usageView.sel ? usageView.sel.say : (usageView.cal ? "" : "Adding it up…")
+                        color: root.cText
+                        font.family: root.uiFont || "sans-serif"
+                        font.pixelSize: root.ui(13)
+                    }
+
+                    Repeater {
+                        model: usageView.cal && usageView.cal.say ? usageView.cal.say[root.usageMetric] : []
+                        Text {
+                            required property var modelData
+                            width: uvCol.width
+                            wrapMode: Text.Wrap
+                            text: modelData
+                            color: root.cDim
+                            font.family: root.uiFont || "sans-serif"
+                            font.pixelSize: root.ui(12)
+                        }
+                    }
+
+                    // Spending limits, as a card under the calendar.
+                    Rectangle {
+                        id: uvLimits
+                        width: parent.width
+                        height: uvLimCol.implicitHeight + root.ui(16)
+                        radius: 6
+                        color: "transparent"
+                        border.width: 1
+                        border.color: root.cLine
+                        Column {
+                            id: uvLimCol
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: root.ui(8) }
+                            spacing: root.ui(6)
+                            Text {
+                                text: "Spending limits"
+                                color: root.cText
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(12)
+                                font.bold: true
+                            }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                text: !usageView.lim ? ""
+                                      : "Today " + usageView.money(usageView.lim.today)
+                                        + (usageView.lim.day ? " of " + usageView.money(usageView.lim.day) + " a day"
+                                                             : ", no daily limit")
+                                        + (usageView.lim.job ? " · " + usageView.money(usageView.lim.job) + " a job"
+                                                             : " · no limit a job")
+                                        + " · " + usageView.money(usageView.lim.month) + " this month"
+                                color: usageView.lim && usageView.lim.day
+                                       && usageView.lim.today > usageView.lim.day ? root.cWarn : root.cDim
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(12)
+                            }
+                            Flow {
+                                width: parent.width
+                                spacing: root.ui(6)
+                                FeButton {
+                                    id: uvLimitBtn
+                                    text: "Change limits…"
+                                    onClicked: { root.usageOn = false; root.prefill("/spend limit ") }
+                                }
+                                FeButton {
+                                    text: "By provider"
+                                    onClicked: { root.usageOn = false; root.slash("/spend") }
+                                }
+                            }
+                        }
                     }
                 }
             }

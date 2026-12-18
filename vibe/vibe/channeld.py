@@ -67,6 +67,7 @@ COMMANDS = [
     ("crew", "the crew", ""),
     ("flows", "the workflows", ""),
     ("xp", "every agent's level and XP", ""),
+    ("usage", "what was used, day by day: jobs, spend or tokens", "what"),
     ("rate", "nailed it or missed, for the last job", "verdict"),
     ("learned", "what ratings and corrections taught it", ""),
     ("forget", "forget a lesson, by its number from learned", "ID"),
@@ -86,6 +87,7 @@ A message carries on from the last few unless you send {p}new, or six hours have
 {p}routines — the routines · {p}run NAME — run one now
 {p}crew — the crew · {p}flows — the workflows
 {p}rate up or {p}rate down — nailed it or missed, for the last job · {p}xp — levels
+{p}usage — jobs per day, the last 20 weeks · {p}usage spend, {p}usage tokens
 {p}learned — what your ratings and corrections taught it · {p}forget ID — drop one"""
 
 # At most this many tasks from the chat at once.
@@ -556,6 +558,7 @@ class Daemon:
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
               "routines": self.cmd_routines, "run": self.cmd_run,
               "crew": self.cmd_crew, "flows": self.cmd_flows, "xp": self.cmd_xp,
+              "usage": self.cmd_usage,
               "rate": self.cmd_rate, "learned": self.cmd_learned,
               "forget": self.cmd_forget}.get(cmd)
         if fn is None:
@@ -707,6 +710,16 @@ class Daemon:
             return
         self.reply(ev, "\n".join(f"@{m['name']} — {m['role']}" for m in rows)
                    + "\n\n@name task gives one of them a task.")
+
+    def cmd_usage(self, ev, arg):
+        """The calendar, a character a day so twenty weeks fit a phone."""
+        from vibe import usage
+        word = (arg or "").strip().lower()
+        metric = {"runs": "jobs", "cost": "spend", "money": "spend"}.get(word, word or "jobs")
+        if metric not in usage.METRICS:
+            self.reply(ev, f"{self.p}usage, {self.p}usage spend or {self.p}usage tokens")
+            return
+        self.reply(ev, usage.render(usage.calendar(), metric, cell=1), mono=True)
 
     def cmd_xp(self, ev, arg):
         from vibe import crew, xp

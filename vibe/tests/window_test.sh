@@ -369,5 +369,112 @@ check "a briefing of six lessons shows three until it is opened" "3/6" "$(field 
 check "an undone lesson's card says so, and the other card does not" "true,false" "$(field GONE "$lp")"
 check "the lessons view lists every lesson the engine sent" "16,true" "$(field LIST "$lp")"
 
+# ── the usage calendar (vibe/usage.py) ──────────────────────────────────────
+# The D record as the engine sends it, from a scratch ledger: jobs on three
+# days, paid requests on two — one with no known price, the other $1.50,
+# over a $1 daily limit.
+python3 - "$HERE" "$T" > "$T/usagedata.js" <<'PY'
+import datetime as dt, io, json, os, sqlite3, sys
+sys.path.insert(0, sys.argv[1])
+os.environ["VIBE_DESKTOP_LOG"] = os.devnull
+os.environ["VIBE_JOBS_DB"] = os.path.join(sys.argv[2], "usage-jobs.db")
+os.environ["VIBE_SPEND_DB"] = os.path.join(sys.argv[2], "usage-spend.db")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(sys.argv[2], "usage-config")
+os.environ["VIBE_SPEND_DAY"] = "1"
+from vibe import jobs, serve, spend
+today = dt.date.today()
+for back, n in ((0, 3), (2, 1), (9, 6)):
+    for i in range(n):
+        jobs.create(f"u{back}-{i}", "a task")
+with jobs._db() as con:
+    for back, n in ((0, 3), (2, 1), (9, 6)):
+        con.execute("UPDATE jobs SET started = ? WHERE id LIKE ?",
+                    ((today - dt.timedelta(days=back)).isoformat() + " 10:00:00", f"u{back}-%"))
+spend.record("openrouter", "m", spend.usage(100, 20), "u0-0")
+with spend._db() as con:
+    con.execute("INSERT INTO spend (day, job, provider, model, tokens_in, tokens_out, cost)"
+                " VALUES (?, 'u2-0', 'openrouter', 'm', 5000, 900, 1.5)",
+                ((today - dt.timedelta(days=2)).isoformat(),))
+out = io.StringIO()
+serve.Server(serve.Wire(out)).emit_usage()
+rec = [ln for ln in out.getvalue().splitlines() if ln.startswith("D\t")][0]
+print("var UREC = %s;" % json.dumps(rec))
+PY
+
+usageprobe() {  # usageprobe <width> <height>
+    python3 - "$QML" "$T/usagedata.js" "$1" "$2" > "$T/usageprobe.qml" <<'PY'
+import sys
+src, data, w, h = open(sys.argv[1]).read(), open(sys.argv[2]).read(), sys.argv[3], sys.argv[4]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function usageRec() { %s return UREC }
+    Timer { running: true; interval: 1200; onTriggered: {
+        root.openUsage()
+        root.onRecord(root.usageRec())
+        usage2.start() } }
+    Timer { id: usage2; interval: 600; onTriggered: {
+        var last = uvCells.itemAt(uvCells.count - 1), far = null
+        for (var k = 0; k < uvCells.count; k++) {
+            var c = uvCells.itemAt(k)
+            if (!far || c.x + c.width > far.x + far.width) far = c
+        }
+        var lit = 0
+        for (k = 0; k < uvCells.count; k++) if (uvCells.itemAt(k).lv > 0) lit++
+        console.log("UDAYS=" + uvCells.count + "/" + root.usageCal.days.length + "," + usageView.visible)
+        console.log("ULIT=" + lit)
+        console.log("UFAR=" + Math.round(uvFlick.x + far.x + far.width) + "/" + Math.round(usageView.width))
+        console.log("UCLOSE=" + Math.round(uvClose.x + uvClose.width) + "/" + Math.round(usageView.width))
+        console.log("ULIMIT=" + Math.round(uvFlick.x + uvLimits.x + uvLimits.width) + "/" + Math.round(usageView.width))
+        console.log("UCELL=" + (uvGrid.cs >= root.ui(7) ? "ok" : "small:" + uvGrid.cs))
+        console.log("UTODAY=" + (uvDay.text.indexOf("3 jobs") >= 0 ? "ok" : uvDay.text.replace(/ /g, "_")))
+        root.usageMetric = "spend"
+        var over = 0
+        for (k = 0; k < uvCells.count; k++) if (uvCells.itemAt(k).over) over++
+        lit = 0
+        for (k = 0; k < uvCells.count; k++) if (uvCells.itemAt(k).lv > 0) lit++
+        console.log("USPEND=" + lit + "," + over)
+        root.usageMetric = "tokens"
+        lit = 0
+        for (k = 0; k < uvCells.count; k++) if (uvCells.itemAt(k).lv > 0) lit++
+        console.log("UTOKENS=" + lit)
+        console.log("USCROLL=" + (uvFlick.contentHeight > uvFlick.height ? "scrolls" : "fits")
+                    + "," + (uvFlick.ScrollBar.vertical ? "bar" : "nobar"))
+        root.openLessons()
+        console.log("USWAP=" + usageView.visible + "," + lessonsView.visible)
+        Qt.quit() } }
+""" % (w, h, data) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/usageprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    up=$(usageprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$up")
+    check "the usage calendar loads with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$up" | head -5
+    d=$(field UDAYS "$up")
+    check "a square for every day the engine sent, at $w wide" "${d%%/*}" "$(cut -d/ -f2 <<<"$d" | cut -d, -f1)"
+    check "the days with jobs are coloured, and only those, at $w wide" "3" "$(field ULIT "$up")"
+    for k in UFAR:"the last week" UCLOSE:Close ULIMIT:"the limits card"; do
+        v=$(field ${k%%:*} "$up")
+        if [ -n "$v" ] && [ "${v%/*}" -le "${v#*/}" ] 2>/dev/null; then
+            check "${k#*:} is inside the window at $w wide" "yes" "yes"
+        else
+            check "${k#*:} is inside the window at $w wide" "yes" "no ($v)"
+        fi
+    done
+    check "a day's square is big enough to point at, at $w wide" "ok" "$(field UCELL "$up")"
+    check "today is the day described when it opens, at $w wide" "ok" "$(field UTODAY "$up")"
+    check "on Spend, the priced day is coloured and over its limit, at $w wide" "1,1" "$(field USPEND "$up")"
+    check "on Tokens, the unpriced day is coloured too, at $w wide" "2" "$(field UTOKENS "$up")"
+    check "opening the lessons closes the calendar, at $w wide" "false,true" "$(field USWAP "$up")"
+done
+check "on a short window the calendar scrolls, with a scrollbar" "scrolls,bar" "$(field USCROLL "$(usageprobe 460 300)")"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
