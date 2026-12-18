@@ -51,7 +51,10 @@ quotes can contain bytes that are not valid UTF-8.
 
 Commands:
 
-  ask TEXT               answer this
+  ask TEXT               answer this (with the pictures attached, if any)
+  attach PATH            a picture to send with the next line; S attached says
+                         which are waiting, as [{"path","name","w","h"}]
+  detach [PATH]          take one off, or every one
   mode auto|ask|agent|plan   how it should behave
   speak on|off           read the answers aloud
   listen                 take one spoken line and answer it
@@ -254,6 +257,9 @@ class Server:
     def __init__(self, wire: Wire | None = None):
         self.wire = wire or Wire()
         self.model = None
+        # Pictures to send with the next line (attach / detach, or dropped on
+        # the window): paths, at most ATTACH_MAX.
+        self._attach: list[str] = []
         self._serial = itertools.count(1)
         self._turn: threading.Thread | None = None
         self._pending: dict[str, dict] = {}
@@ -501,6 +507,34 @@ class Server:
         slot["allow"] = allow
         slot["event"].set()
 
+    # ── pictures to send with the next line ─────────────────────────────
+    ATTACH_MAX = 4
+
+    def attach(self, path: str) -> None:
+        full, why = pictures.attachable(path)
+        if why:
+            self.wire.rec("A", f"Not attached: {why}.")
+        elif full not in self._attach:
+            if len(self._attach) >= self.ATTACH_MAX:
+                self.wire.rec("A", f"At most {self.ATTACH_MAX} pictures go with one message.")
+            else:
+                self._attach.append(full)
+        self.emit_attached()
+
+    def detach(self, path: str = "") -> None:
+        """Take one picture off the next line, or every one."""
+        path = path.strip()
+        self._attach = [p for p in self._attach if path and p != path
+                        and p != os.path.realpath(os.path.expanduser(path))]
+        self.emit_attached()
+
+    def emit_attached(self) -> None:
+        rows = []
+        for p in self._attach:
+            w, h = pictures.dims(p)
+            rows.append({"path": p, "name": os.path.basename(p), "w": w, "h": h})
+        self.wire.rec("S", "attached", json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
+
     # ── a turn ──────────────────────────────────────────────────────────
     def ask(self, text: str):
         if self._turn and self._turn.is_alive():
@@ -574,6 +608,21 @@ class Server:
         if verb == "host":
             self.wire.rec("U", text)
             self.set_host(dec(rest).strip() if rest.strip() else "")
+            return True
+        # A picture for the next line: `/attach PATH`, `/attach` lists them,
+        # `/detach` takes them all off.
+        if verb in ("attach", "detach"):
+            self.wire.rec("U", text)
+            if verb == "attach" and rest.strip():
+                self.attach(rest.strip())
+            elif verb == "detach":
+                self.detach(rest.strip())
+            else:
+                self.emit_attached()
+            if verb == "attach" and self._attach:
+                self.wire.rec("K", "Attached: " + ", ".join(os.path.basename(p) for p in self._attach)
+                              + ". They go with your next message.")
+            self.wire.rec("E", "", "")
             return True
         if verb == "model":
             self.wire.rec("U", text)
@@ -801,7 +850,20 @@ class Server:
         text = as_slash(text, self._WINDOW_VERBS)
         if self._flow_run(text) is None and self._slash(text):
             return
-        self.wire.rec("U", text)
+        # The pictures attached go with this line, and are shown with it.
+        images, self._attach = list(self._attach), []
+        if images:
+            self.emit_attached()
+        shown = text or "🖼 " + ", ".join(os.path.basename(p) for p in images)
+        self.wire.rec("U", shown)
+        for p in images:
+            w, h = pictures.dims(p)
+            self.wire.rec("G", json.dumps({"id": "", "kind": "image", "title": os.path.basename(p),
+                                           "caption": "", "src": p, "light": p, "w": w, "h": h,
+                                           "text": p, "mine": True},
+                                          ensure_ascii=False, separators=(",", ":")))
+        if images and not text.strip():
+            text = "(a picture, sent with no words)"
         try:
             # `/flow run NAME <task>`: the workflow is the turn. Its steps show
             # as they happen and ask in this window, which the slash table's
@@ -815,10 +877,13 @@ class Server:
                 from vibe import flows
                 model_turn = True
                 self.model.worked = False
-                self._stream(flows.direct(self.model, *run))
+                # A workflow's steps are handed words: a picture goes as its path.
+                self._stream(flows.direct(self.model, run[0], pictures.named(run[1], images)))
                 return
+            # ⚠ A LINE WITH PICTURES IS FOR THE MODEL, whatever its words:
+            # synsh, the desktop shortcuts and the shell cannot see them.
             # synsh first, and only for a line it claims whole. See keywords.py.
-            answered = keywords.answer(text)
+            answered = None if images else keywords.answer(text)
             if answered is not None:
                 self.wire.rec("K", answered)
                 self._said += answered
@@ -832,7 +897,7 @@ class Server:
             # sharing, the seconds of loading and the stutter that came with
             # them do not happen at all for the requests people make most.
             # See intents.py for the measurement that made this necessary.
-            if modes.direct_allowed(self.mode):
+            if modes.direct_allowed(self.mode) and not images:
                 hit = intents.match(text)
                 if hit is not None:
                     self.wire.rec("M", modes.DIRECT)
@@ -844,8 +909,10 @@ class Server:
             # Asked of synsh, whose classifier knows this shell's builtins and
             # operators. An older synsh answers "" and nothing below fires,
             # which is the behaviour before this existed.
-            shell_class = keywords.classify(text)
+            shell_class = "" if images else keywords.classify(text)
             active = modes.resolve(self.mode, text, shell_class)
+            if images and active == modes.SHELL:
+                active = modes.resolve(modes.AUTO, text.lstrip("!"), "")
             if active == modes.SHELL:
                 self.wire.rec("M", modes.SHELL)
                 self._run_shell(text)
@@ -870,7 +937,7 @@ class Server:
                 self.emit_learned(rc)
 
             model_turn = True
-            self._stream(self.model.chat(text))
+            self._stream(self.model.chat(text, images=images or None))
         except Exception as e:
             self._turn_error = f"{type(e).__name__}: {e}"
             self.wire.rec("A", self._turn_error)
@@ -958,6 +1025,12 @@ class Server:
             return False
         if verb == "ask":
             self.ask(dec(rest))
+            return True
+        if verb == "attach":
+            self.attach(dec(rest))
+            return True
+        if verb == "detach":
+            self.detach(dec(rest))
             return True
         if verb == "confirm":
             cid, _, ans = rest.partition(" ")

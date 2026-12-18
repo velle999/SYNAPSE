@@ -367,6 +367,29 @@ def say(text: str, chat=0, reply_to=0, mono: bool = False, buttons=None) -> str:
     return why
 
 
+def fetch_photos(refs: list) -> tuple[list[str], str]:
+    """The pictures a message carried, fetched from the app and kept
+    (vibe/pictures.py receive()): their paths, and "" or what went wrong."""
+    if not refs:
+        return [], ""
+    from vibe import pictures
+    t = transport(kind())
+    if t is None:
+        return [], "no chat app is set up"
+    paths, why = [], ""
+    for ref in refs:
+        try:
+            got = pictures.receive(t.fetch_photo(ref), str(ref.get("name") or ""))
+        except Exception as e:                      # noqa: BLE001
+            why = str(e)
+            continue
+        if got:
+            paths.append(got)
+        else:
+            why = f"{ref.get('name') or 'a file'} is not a PNG, JPEG, GIF or WebP picture"
+    return paths, why
+
+
 def show(items: list[dict], chat=0, reply_to=0) -> str:
     """Send pictures (vibe/pictures.py records) to `chat`, or to every owner,
     as photos. Returns "" or what went wrong. A chart that cannot be made a

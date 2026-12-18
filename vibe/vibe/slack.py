@@ -49,7 +49,7 @@ import urllib.parse
 import urllib.request
 
 from vibe.channel import TransportError
-from vibe.chatlink import Listener, connect, fit_raw, photo
+from vibe.chatlink import Listener, connect, fetch, fit_raw, photo
 
 LIMIT = 3900            # chat.postMessage: "limit the text field to 4,000"
 SECTION = 2900          # a section block's text: 3000
@@ -105,7 +105,7 @@ def manifest(name: str = "vibe") -> dict:
             }],
         },
         "oauth_config": {"scopes": {"bot": ["chat:write", "im:history", "im:write",
-                                            "commands", "files:write"]}},
+                                            "commands", "files:read", "files:write"]}},
         "settings": {
             "event_subscriptions": {"bot_events": ["message.im"]},
             "interactivity": {"is_enabled": True},
@@ -220,6 +220,18 @@ class Slack(Listener):
                 first = f"{r.get('channel', '')}:{r.get('ts', '')}"
         return first
 
+    def fetch_photo(self, ref: dict) -> bytes:
+        """A picture somebody sent. Slack's file addresses need the bot token
+        and the files:read scope — and the token goes to Slack's own host
+        and nowhere else."""
+        import urllib.parse as up
+        url = str(ref.get("url") or "")
+        host = (up.urlparse(url).hostname or "").lower()
+        ours = (up.urlparse(_api()).hostname or "").lower()
+        if host != ours and not (host == "slack.com" or host.endswith(".slack.com")):
+            raise SlackError("the picture is not on Slack, so the token was not sent")
+        return fetch(url, {"Authorization": f"Bearer {self._bot}"}, title="Slack")
+
     def send_photo(self, chat, path: str, caption: str = "", reply_to=0) -> str:
         """Upload a picture into the DM: ask for a place to put it, put it
         there, then share it — Slack's three steps since files.upload was
@@ -326,7 +338,10 @@ class Slack(Listener):
         return self._names.get(user, user)
 
     def _event(self, e: dict) -> None:
-        if e.get("type") != "message" or e.get("subtype") or e.get("bot_id"):
+        # A message with pictures is subtype file_share; every other subtype
+        # (edits, joins, a bot's own) is not somebody asking for something.
+        if (e.get("type") != "message" or e.get("subtype") not in (None, "", "file_share")
+                or e.get("bot_id")):
             return
         user = str(e.get("user") or "")
         if not user or user == self.user_id:
@@ -338,11 +353,17 @@ class Slack(Listener):
         except ValueError:
             date = 0.0
         text = unescape(e.get("text") or "")
+        photos = [{"url": str(f.get("thumb_1024") or f.get("url_private_download")
+                              or f.get("url_private") or ""),
+                   "name": str(f.get("name") or "picture")}
+                  for f in e.get("files") or []
+                  if str(f.get("mimetype") or "").startswith("image/")]
         self.emit({"type": "message", "user": user, "name": self._name(user),
                    "chat": user, "private": e.get("channel_type") == "im",
                    "text": text, "msg": f"{channel}:{ts}",
                    "reply_to": f"{channel}:{thread}" if thread and thread != ts else "",
-                   "date": date, "other": not text and bool(e.get("files"))})
+                   "date": date, "photos": photos,
+                   "other": not text and not photos and bool(e.get("files"))})
 
     def _interactive(self, p: dict) -> None:
         if p.get("type") != "block_actions":

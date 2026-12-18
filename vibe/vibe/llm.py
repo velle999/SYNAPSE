@@ -640,9 +640,11 @@ class VibeModel:
                 if delta.get("content"):
                     yield delta["content"]
 
-    def chat(self, user_text: str) -> Iterator[str]:
+    def chat(self, user_text: str, images: list | None = None) -> Iterator[str]:
         """
-        Send a user message and yield text tokens as they stream.
+        Send a user message and yield text tokens as they stream. `images`
+        are pictures sent with it (paths; vibe/pictures.py says how each
+        backend is shown them).
         Handles the full tool-call agentic loop internally.
         Yields special markers:
           - "\\x00TOOL_START\\x00{name}\\x00{json_args}\\x00"  — tool about to run
@@ -669,12 +671,14 @@ class VibeModel:
         # block is folded into the FIRST user turn, so by message ten it is
         # thousands of tokens behind the question and a 7B has stopped
         # following it.
+        images = [p for p in (images or []) if p]
+        said = pictures.named(user_text, images)
         if self.member:
             from vibe import crew
-            text_for_model = user_text + crew.turn_prompt(self.member,
-                                                          self.active_mode)
+            text_for_model = said + crew.turn_prompt(self.member,
+                                                     self.active_mode)
         else:
-            text_for_model = user_text + modes.PROMPT.get(self.active_mode, "")
+            text_for_model = said + modes.PROMPT.get(self.active_mode, "")
         # ⚠ ONLY WHEN THE LINE IS ABOUT THIS MACHINE. An ASK turn with no tools
         # asked about a real folder invented its contents; see modes._ASK_NO_INVENT.
         if self.active_mode == modes.ASK:
@@ -692,6 +696,7 @@ class VibeModel:
         self._messages.append({
             "role": "user",
             "content": self._user_content(text_for_model),
+            **({"images": images} if images else {}),
         })
 
         # Prune before sending to avoid context overflow
@@ -756,6 +761,9 @@ class VibeModel:
                     no_tools=_no_tools,
                 )
             except Exception as e:
+                if self._blinded(e):
+                    yield f"\n[{self.BLIND_NOTE}]\n"
+                    continue
                 err_msg = f"Generation failed: {e}"
                 yield f"\n[Error: {err_msg}]\n"
                 self._messages.append({
@@ -835,6 +843,9 @@ class VibeModel:
                     self._messages.append({"role": "assistant", "content": assistant_text})
                 return
             except Exception as e:
+                if not assistant_text and not tool_calls_acc and self._blinded(e):
+                    yield f"\n[{self.BLIND_NOTE}]\n"
+                    continue
                 yield f"\n[Stream error: {e}]\n"
                 if assistant_text:
                     self._messages.append({"role": "assistant", "content": assistant_text})
@@ -998,8 +1009,9 @@ class VibeModel:
                         del self._messages[_at:]
                     self._messages.append({
                         "role": "user",
+                        **({"images": images} if images else {}),
                         "content": self._user_content(
-                            f"{_original_user_text}\n\n"
+                            f"{said}\n\n"
                             "Output the COMPLETE code in a fenced code block. "
                             "Put a filename comment on the first line of the code:\n"
                             "```python\n# file: program.py\n"
@@ -1164,6 +1176,22 @@ class VibeModel:
                     f"it does not need; a cloud backend has room for them all")
         return kept
 
+    # ⚠ A MODEL THAT CANNOT SEE IS TOLD, NOT FAILED. Whether a model takes
+    # pictures is not something a provider says up front; one that does not
+    # refuses the request. That refusal, before anything was said, takes the
+    # pictures out of the conversation — each message keeps the file's path
+    # and a line saying the model could not see it — and the round is asked
+    # again, once: with no pictures left, it cannot happen twice.
+    BLIND_NOTE = ("This model cannot see pictures: it was told one was sent, "
+                  "and where the file is")
+
+    def _blinded(self, e: Exception) -> bool:
+        if not any(m.get("images") for m in self._messages):
+            return False
+        if not pictures.BLIND.search(str(e)):
+            return False
+        return pictures.go_blind(self._messages)
+
     def _stream_completion(self, force_tool: bool = False, no_tools: bool = False):
         tool_choice = "required" if force_tool else "auto"
         if self.backend == "ollama":
@@ -1178,7 +1206,7 @@ class VibeModel:
                 self._messages, None if no_tools else self._turn_tools,
                 tool_choice=tool_choice)
         kwargs = dict(
-            messages=self._messages,
+            messages=pictures.blind_messages(self._messages),
             temperature=self._temperature(),
             top_p=cfg.TOP_P,
             top_k=cfg.TOP_K,
@@ -1198,8 +1226,11 @@ class VibeModel:
         if k == "anthropic":
             return cloud.anthropic_stream(messages, tools, model=self._model)
         if k == "cli":
-            return cloud.claude_code_stream(messages, tools, model=self._model)
-        return cloud.compat_stream(self.backend, messages, tools,
+            # `claude -p` is given a transcript, and no tools to open a file
+            # with: a picture is a path it is told it cannot see.
+            return cloud.claude_code_stream(pictures.blind_messages(messages), tools,
+                                            model=self._model)
+        return cloud.compat_stream(self.backend, pictures.openai_messages(messages), tools,
                                    tool_choice=tool_choice, model=self._model,
                                    temperature=self._temperature())
 
@@ -1223,7 +1254,7 @@ class VibeModel:
         """Non-streaming ollama call, faked as a stream of chunks."""
         body: dict = {
             "model": self.model_id,
-            "messages": self._trim_messages_for_ollama(),
+            "messages": pictures.openai_messages(self._trim_messages_for_ollama()),
             "stream": False,
             "options": {
                 "temperature": self._temperature(),
@@ -1310,7 +1341,7 @@ class VibeModel:
         picks up. There is no native tool_calls delta — content only.
         """
         prompt = synapd_client.flatten_messages(
-            self._messages,
+            pictures.blind_messages(self._messages),
             None if no_tools else self._turn_tools,
             self._synapd_fmt,
         )

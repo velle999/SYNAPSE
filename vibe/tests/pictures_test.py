@@ -23,6 +23,10 @@ in the window, the terminal, the ledger and the chat app.
  10. Telegram, Discord and Slack each upload one (fakes of all three).
  11. The chat app end to end: a task whose model draws a chart gets the
      photo, then the answer under it; without librsvg, the chart as text.
+ 12. Pictures sent TO vibe: kept, checked, made small enough, put in each
+     provider's form; a model that cannot see is told so and answers; each
+     app's photo found in its message and fetched; an album is one task; the
+     phone, the window and `vibe run --image` all reach the model.
 
 Scratch everything, as channel_test.py does.
 """
@@ -648,6 +652,413 @@ check("without librsvg the chart arrives as text, monospaced, before the answer"
       and any(e_["type"] == "pre" for e_ in tg_calls[0][1].get("entities", []))
       and "Videos lead." in texts[1], texts)
 check("…and the run notes why", any("librsvg" in (e_["detail"] or "") for e_ in jobs.events("pjob2")))
+
+# ─────────────────────────────────────────────────────────────────────────────
+print("12. pictures sent to vibe")
+
+from vibe import channeld, chatlink, cloud, llm  # noqa: E402
+
+# ── kept ──
+got = pictures.receive(PNG, "My Photo!.png")
+check("a picture sent is kept in the inbox under its own name",
+      got and pathlib.Path(got).parent == pictures.inbox_dir()
+      and pathlib.Path(got).name.endswith("-My-Photo.png")
+      and pathlib.Path(got).read_bytes() == PNG, got)
+check("…a JPEG by its bytes, whatever it was called",
+      pictures.receive(b"\xff\xd8\xff\xe0" + b"\0" * 64, "scan.png").endswith("-scan.jpg"))
+check("…and what is not a picture is not kept", pictures.receive(b"hello there", "x.png") == ""
+      and pictures.receive(b"", "x.png") == "")
+keep, pictures.INBOX_KEEP = pictures.INBOX_KEEP, 3
+for i in range(5):
+    pictures.receive(PNG, f"n{i}.png")
+    time.sleep(0.002)
+left = sorted(q.name for q in pictures.inbox_dir().iterdir())
+pictures.INBOX_KEEP = keep
+check("…the newest are kept, and no more",
+      sorted(n_.rsplit("-", 1)[1] for n_ in left) == ["n2.png", "n3.png", "n4.png"], left)
+
+# ── checked ──
+notpic = SCRATCH / "notes.png"
+notpic.write_text("not a picture")
+check("attaching a missing file says so", "no such file" in pictures.attachable(SCRATCH / "gone.png")[1])
+check("…a file that is not a picture says so",
+      "not a PNG, JPEG, GIF or WebP" in pictures.attachable(str(notpic))[1])
+chart_svg = SCRATCH / "c.svg"
+chart_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+check("…an SVG is not one a model can be sent", pictures.attachable(str(chart_svg))[1] != "")
+check("…a picture is its full path, and ~ is home",
+      pictures.attachable(photo) == (str(pathlib.Path(photo).resolve()), "")
+      and pictures.attachable("~/../nowhere.png")[1].startswith("no such file"))
+
+# ── small enough ──
+data, media = pictures._sized(photo)
+check("a small picture goes to the model as it is", data == PNG and media == "image/png")
+big = png_file(SCRATCH / "wide.png", 3200, 120)
+data, media = pictures._sized(big)
+small = pathlib.Path(big).with_name("wide.fit.jpg")
+try:
+    import PIL  # noqa: F401
+    shrinks = True
+except ImportError:
+    shrinks = bool(shutil.which("magick") or shutil.which("convert"))
+if shrinks:
+    check("a big one goes as a JPEG no wider than a model takes",
+          media == "image/jpeg" and data[:3] == b"\xff\xd8\xff" and small.is_file()
+          and max(pictures.dims(small)) <= pictures.MODEL_EDGE, (media, pictures.dims(small)))
+else:
+    check("with nothing here to shrink it, a big one goes as it is", media == "image/png")
+
+# ── each provider's form ──
+mine = [{"role": "system", "content": "sys"},
+        {"role": "user", "content": pictures.named("what is this?", [photo]), "images": [photo]},
+        {"role": "assistant", "content": "a square"}]
+check("the words name each picture's file",
+      mine[1]["content"] == f"what is this?\n\n[Picture attached: {photo}]"
+      and pictures.named("", [photo]) == f"[Picture attached: {photo}]")
+oa = pictures.openai_messages(mine)
+parts = oa[1]["content"]
+import base64  # noqa: E402
+check("OpenAI form: the words, then the picture as a data URL",
+      parts[0] == {"type": "text", "text": mine[1]["content"]} and parts[1]["type"] == "image_url"
+      and parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+      and base64.b64decode(parts[1]["image_url"]["url"].split(",", 1)[1]) == PNG, parts[:1])
+check("…and no message keeps the `images` key", not any("images" in m for m in oa)
+      and "images" in mine[1])
+_, an = cloud._anthropic_messages(mine)
+check("Anthropic form: an image block, then the words",
+      an[0]["content"][0]["type"] == "image"
+      and an[0]["content"][0]["source"] == {"type": "base64", "media_type": "image/png",
+                                            "data": base64.b64encode(PNG).decode()}
+      and an[0]["content"][-1] == {"type": "text", "text": mine[1]["content"]}, an[0]["content"][-1])
+bl = pictures.blind_messages(mine)
+check("a model that cannot see is told a picture was sent, and where it is",
+      "images" not in bl[1] and photo in bl[1]["content"]
+      and bl[1]["content"].endswith("this model cannot see pictures: it has only the file's path. Say so.]")
+      and "images" in mine[1])
+gone = [dict(m) for m in mine]
+check("…and a model that refused one is changed in place, once",
+      pictures.go_blind(gone) and "images" not in gone[1] and not pictures.go_blind(gone))
+
+# ── through the model ──
+REFUSE = {"on": False}
+
+
+def _llm_post(self):
+    n = int(self.headers.get("Content-Length") or 0)
+    body = json.loads(self.rfile.read(n))
+    seen.append(body)
+    if REFUSE["on"] and "image_url" in json.dumps(body):
+        out = json.dumps({"error": {"message": "No endpoints found that support image input",
+                                    "code": 404}}).encode()
+        self.send_response(404)
+    else:
+        nxt = replies.pop(0) if replies else {"role": "assistant", "content": "(no more)"}
+        out = json.dumps({"model": "m", "choices": [{"message": nxt, "finish_reason": "stop"}],
+                          "usage": {"prompt_tokens": 5, "completion_tokens": 5}}).encode()
+        self.send_response(200)
+    self.send_header("Content-Type", "application/json")
+    self.send_header("Content-Length", str(len(out)))
+    self.end_headers()
+    self.wfile.write(out)
+
+
+FakeLLM.do_POST = _llm_post
+
+
+def user_turn(req):
+    return [m for m in req["messages"] if m.get("role") == "user"][-1]
+
+
+replies[:] = [{"role": "assistant", "content": "A blue square."}]
+seen.clear()
+with contextlib.redirect_stderr(io.StringIO()):
+    vm = llm.VibeModel(verbose=False)
+    said = "".join(x for x in vm.chat("what is this?", images=[photo]) if isinstance(x, str))
+u = user_turn(seen[-1])
+check("a cloud model is sent the picture with the words",
+      isinstance(u["content"], list) and u["content"][1]["type"] == "image_url"
+      and "what is this?" in u["content"][0]["text"] and "A blue square." in said, u["content"][:1])
+replies[:] = [{"role": "assistant", "content": "Still blue."}]
+with contextlib.redirect_stderr(io.StringIO()):
+    "".join(x for x in vm.chat("and now?") if isinstance(x, str))
+check("…and it is still in the conversation a turn later",
+      "image_url" in json.dumps(seen[-1]["messages"])
+      and user_turn(seen[-1])["content"].startswith("and now?"))
+
+REFUSE["on"] = True
+replies[:] = [{"role": "assistant", "content": "I cannot see it, but it is at that path."}]
+seen.clear()
+with contextlib.redirect_stderr(io.StringIO()):
+    vm2 = llm.VibeModel(verbose=False)
+    said = "".join(x for x in vm2.chat("what is this?", images=[photo]) if isinstance(x, str))
+REFUSE["on"] = False
+check("a model that cannot see: asked again without the picture, and told why",
+      len(seen) == 2 and "image_url" not in json.dumps(seen[1])
+      and "cannot see pictures" in user_turn(seen[1])["content"], [len(seen)])
+check("…and the answer says it could not see it", vm2.BLIND_NOTE in said
+      and "it is at that path" in said, said[-200:])
+check("…and the next turn is not refused again", not any(m.get("images") for m in vm2._messages))
+
+# ── each app's photo ──
+GETS = []
+TG_FILE = {"fail": False}
+_fake_post = Fake.do_POST
+
+
+def _post(self):
+    if self.path.endswith("/getFile"):
+        n = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(n)
+        if TG_FILE["fail"]:
+            return self._json({"ok": False, "error_code": 400,
+                               "description": "Bad Request: file is too big"}, 400)
+        return self._json({"ok": True, "result": {"file_id": "m", "file_path": "photos/file_7.png"}})
+    return _fake_post(self)
+
+
+def _get(self):
+    GETS.append((self.path, self.headers.get("Authorization", "")))
+    if self.path == "/slfile/moved.png":
+        self.send_response(302)
+        self.send_header("Location", BASE + "/elsewhere/a.png")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return
+    body = PNG if self.path.endswith((".png", "file_7.png")) else b"not found"
+    self.send_response(200 if body is PNG else 404)
+    self.send_header("Content-Length", str(len(body)))
+    self.end_headers()
+    self.wfile.write(body)
+
+
+Fake.do_POST, Fake.do_GET = _post, _get
+
+sizes = [{"file_id": "s", "width": 90, "height": 68}, {"file_id": "m", "width": 1280, "height": 960},
+         {"file_id": "l", "width": 2560, "height": 1920}]
+ev = tg._event({"update_id": 1, "message": {
+    "message_id": 9, "chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER, "first_name": "o"},
+    "date": int(time.time()), "caption": "what is this?", "photo": sizes}})
+check("Telegram: a photo's largest size a model takes, and its caption as the words",
+      ev["photos"] == [{"file": "m", "name": "photo.jpg"}] and ev["text"] == "what is this?"
+      and ev["other"] is False, ev)
+ev = tg._event({"update_id": 2, "message": {
+    "message_id": 10, "chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER},
+    "date": 1, "photo": [sizes[2]]}})
+check("…one only bigger than that still comes", ev["photos"] == [{"file": "l", "name": "photo.jpg"}]
+      and ev["text"] == "" and ev["other"] is False)
+ev = tg._event({"update_id": 3, "message": {
+    "message_id": 11, "chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER}, "date": 1,
+    "document": {"file_id": "d", "file_name": "scan.png", "mime_type": "image/png"}}})
+ev2 = tg._event({"update_id": 4, "message": {
+    "message_id": 12, "chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER}, "date": 1,
+    "document": {"file_id": "e", "file_name": "notes.pdf", "mime_type": "application/pdf"}}})
+check("…a picture sent as a file comes; a PDF does not",
+      ev["photos"] == [{"file": "d", "name": "scan.png"}] and ev2["photos"] == [] and ev2["other"] is True)
+GETS.clear()
+check("…fetched by asking where the file is, then getting it",
+      tg.fetch_photo({"file": "m"}) == PNG
+      and GETS == [("/tg/file/bot123:" + "A" * 35 + "/photos/file_7.png", "")], GETS)
+
+dcev = []
+dc.emit = dcev.append
+dc.user_id = "999"
+dc._message({"author": {"id": "1", "username": "o"}, "channel_id": "555", "id": "71",
+             "content": "", "timestamp": "2026-12-18T10:00:00+00:00",
+             "attachments": [{"url": BASE + "/dcfile/a.png", "filename": "a.png", "content_type": "image/png"},
+                             {"url": BASE + "/dcfile/n.txt", "filename": "n.txt", "content_type": "text/plain"}]})
+check("Discord: an image attachment comes, another file does not",
+      dcev and dcev[0]["photos"] == [{"url": BASE + "/dcfile/a.png", "name": "a.png"}]
+      and dcev[0]["other"] is False, dcev)
+GETS.clear()
+check("…fetched from its own address, with no token sent",
+      dc.fetch_photo(dcev[0]["photos"][0]) == PNG and GETS == [("/dcfile/a.png", "")], GETS)
+
+slev = []
+sl.emit = slev.append
+sl.user_id = "UBOT"
+sl._event({"type": "message", "subtype": "file_share", "user": "U1", "channel": "D1", "ts": "1.5",
+           "channel_type": "im", "text": "look",
+           "files": [{"mimetype": "image/png", "name": "a.png",
+                      "url_private_download": BASE + "/slfile/a.png"}]})
+sl._event({"type": "message", "subtype": "message_changed", "user": "U1", "channel": "D1", "ts": "1.6"})
+check("Slack: a message with a picture (file_share) comes, an edit does not",
+      len(slev) == 1 and slev[0]["photos"] == [{"url": BASE + "/slfile/a.png", "name": "a.png"}]
+      and slev[0]["text"] == "look", slev)
+GETS.clear()
+check("…fetched with the bot token",
+      sl.fetch_photo(slev[0]["photos"][0]) == PNG and GETS == [("/slfile/a.png", "Bearer xoxb-test")], GETS)
+GETS.clear()
+sl.fetch_photo({"url": BASE + "/slfile/moved.png"})
+check("…and not passed on when Slack sends it elsewhere",
+      GETS == [("/slfile/moved.png", "Bearer xoxb-test"), ("/elsewhere/a.png", "")], GETS)
+GETS.clear()
+try:
+    sl.fetch_photo({"url": "https://files.example.com/a.png"})
+    check("…and the token goes to no other host", False)
+except slack.SlackError as e:
+    check("…and the token goes to no other host", "not on Slack" in str(e) and not GETS, str(e))
+check("the app's manifest asks for files:read",
+      "files:read" in slack.manifest()["oauth_config"]["scopes"]["bot"])
+try:
+    chatlink.fetch("file:///etc/passwd")
+    check("only a web address is fetched", False)
+except channel.TransportError:
+    check("only a web address is fetched", True)
+cap, chatlink.FETCH_MAX = chatlink.FETCH_MAX, 10
+try:
+    chatlink.fetch(BASE + "/dcfile/a.png")
+    check("a picture over the limit is not fetched whole", False)
+except channel.TransportError as e:
+    check("a picture over the limit is not fetched whole", "MB" in str(e), str(e))
+chatlink.FETCH_MAX = cap
+
+# ── an album is one task ──
+alb = chatlink.albums([
+    {"type": "message", "user": 1, "group": "g1", "text": "", "photos": [{"file": "a"}], "other": False},
+    {"type": "message", "user": 1, "group": "g1", "text": "these two?", "photos": [{"file": "b"}]},
+    {"type": "message", "user": 1, "group": "", "text": "and this", "photos": []},
+    {"type": "message", "user": 2, "group": "g1", "text": "", "photos": [{"file": "c"}]}])
+check("an album's pictures are one message, with the words one of them had",
+      len(alb) == 3 and [p_["file"] for p_ in alb[0]["photos"]] == ["a", "b"]
+      and alb[0]["text"] == "these two?" and alb[1]["text"] == "and this" and alb[2]["user"] == 2, alb)
+
+# ── the listener ──
+spooled = []
+lst = channeld.Daemon(channel.transport(), spawn=lambda job: spooled.append(job) or "")
+said_back = []
+lst.reply = lambda ev_, text, mono=False: said_back.append(text)
+lst.handle({"type": "message", "user": OWNER, "chat": OWNER, "private": True, "text": "",
+            "msg": 50, "date": int(time.time()), "photos": [{"file": "m", "name": "photo.jpg"}]})
+sp = channel.spool_take(spooled[-1]) if spooled else {}
+check("a photo with no words starts a task, and its picture goes with it",
+      sp.get("photos") == [{"file": "m", "name": "photo.jpg"}] and sp.get("task") == "", (sp, said_back))
+lst.handle({"type": "message", "user": OWNER, "chat": OWNER, "private": True, "text": "yes",
+            "msg": 51, "date": int(time.time()), "photos": [{"file": "m", "name": "photo.jpg"}]})
+check("…\"yes\" with a picture is a task, not an answer to a question",
+      len(spooled) == 2 and channel.spool_take(spooled[-1]).get("task") == "yes", said_back)
+lst.handle({"type": "message", "user": OWNER, "chat": OWNER, "private": True, "text": "",
+            "msg": 52, "date": int(time.time()), "photos": [], "other": True})
+check("…a sticker is neither words nor a picture, and it says so",
+      said_back and said_back[-1] == "I read words and pictures, and that was neither.", said_back)
+
+# ── the phone, end to end ──
+replies[:] = [{"role": "assistant", "content": "It is a blue square."}]
+seen.clear()
+CALLS.clear()
+channel.spool_write("pin1", {"task": "", "chat": OWNER, "msg": 60,
+                             "photos": [{"file": "m", "name": "photo.jpg"}]})
+with contextlib.redirect_stderr(io.StringIO()):
+    channel_cli.run_job("pin1")
+u = user_turn(seen[-1]) if seen else {}
+check("a photo from the phone reaches the model as a picture",
+      isinstance(u.get("content"), list) and u["content"][1]["type"] == "image_url"
+      and base64.b64decode(u["content"][1]["image_url"]["url"].split(",", 1)[1]) == PNG
+      and "(a picture, sent with no words)" in u["content"][0]["text"], str(u)[:300])
+sent = [c_[1].get("text", "") for c_ in CALLS if c_[0].endswith("/sendMessage")]
+check("…and the answer comes back", any("It is a blue square." in t_ for t_ in sent), sent)
+check("…kept where the run can find it again",
+      any(q.name.endswith("-photo.png") for q in pictures.inbox_dir().iterdir()))
+
+replies[:] = [{"role": "assistant", "content": "Six squares."}]
+seen.clear()
+channel.spool_write("pin3", {"task": "and these?", "chat": OWNER, "msg": 62,
+                             "photos": [{"file": "m", "name": f"p{i}.jpg"} for i in range(6)]})
+with contextlib.redirect_stderr(io.StringIO()):
+    channel_cli.run_job("pin3")
+u = user_turn(seen[-1]) if seen else {}
+check("an album of six: four go to the model, and it is told of the rest",
+      isinstance(u.get("content"), list)
+      and sum(1 for p_ in u["content"] if p_["type"] == "image_url") == 4
+      and "6 pictures were sent; only the first 4" in u["content"][0]["text"], str(u)[:200])
+
+TG_FILE["fail"] = True
+replies[:] = [{"role": "assistant", "content": "The picture did not come through."}]
+seen.clear()
+channel.spool_write("pin2", {"task": "what is it?", "chat": OWNER, "msg": 61,
+                             "photos": [{"file": "m", "name": "photo.jpg"}]})
+with contextlib.redirect_stderr(io.StringIO()):
+    channel_cli.run_job("pin2")
+TG_FILE["fail"] = False
+u = user_turn(seen[-1]) if seen else {}
+check("one that cannot be fetched: the model is told why, and answers",
+      isinstance(u.get("content"), str) and "could not be fetched" in u["content"]
+      and "file is too big" in u["content"],
+      str(u)[:300])
+
+# ── the window ──
+wout = io.StringIO()
+eng = serve.Server(serve.Wire(wout))
+
+
+def recs(tag):
+    return [ln.split("\t") for ln in wout.getvalue().splitlines() if ln.split("\t")[0] == tag]
+
+
+eng.command("attach " + urllib.parse.quote(photo))
+att = json.loads(urllib.parse.unquote(recs("S")[-1][2]))
+check("the window: a picture attached is listed with its size",
+      att == [{"path": str(pathlib.Path(photo).resolve()), "name": "a photo.png", "w": 400, "h": 300}],
+      att)
+eng.command("attach " + urllib.parse.quote(str(notpic)))
+check("…one that is not a picture is refused, saying why",
+      "Not attached: notes.png is not a PNG" in urllib.parse.unquote(recs("A")[-1][1]))
+eng.command("detach")
+check("…detach takes them off",
+      json.loads(urllib.parse.unquote(recs("S")[-1][2])) == [])
+for i in range(5):
+    eng.command("attach " + urllib.parse.quote(png_file(SCRATCH / f"many{i}.png", 4, 4)))
+check("…at most four go with one message",
+      len(json.loads(urllib.parse.unquote(recs("S")[-1][2]))) == 4
+      and "At most 4" in urllib.parse.unquote(recs("A")[-1][1]))
+eng.command("detach")
+eng.command("attach " + urllib.parse.quote(photo))
+replies[:] = [{"role": "assistant", "content": "A square, blue."}]
+seen.clear()
+wout.truncate(0)
+wout.seek(0)
+eng.command("ask " + urllib.parse.quote("what colour is it?"))
+eng._turn.join(timeout=30)
+u = user_turn(seen[-1]) if seen else {}
+g = [json.loads(urllib.parse.unquote(r_[1])) for r_ in recs("G")]
+check("…the next line takes it to the model",
+      isinstance(u.get("content"), list) and u["content"][1]["type"] == "image_url", str(u)[:200])
+check("…and it is shown with the line, as the person's own",
+      g and g[0]["mine"] is True and g[0]["src"] == str(pathlib.Path(photo).resolve())
+      and [r_[0] for r_ in wout.getvalue().splitlines() if r_[:1] in "UG"][:2] == ["U", "G"], g)
+check("…and is not attached any more",
+      json.loads(urllib.parse.unquote(recs("S")[0][2])) == [] if recs("S") else False)
+eng.command("attach " + urllib.parse.quote(photo))
+replies[:] = [{"role": "assistant", "content": "That is not a folder, it is a picture."}]
+seen.clear()
+wout.truncate(0)
+wout.seek(0)
+eng.command("ask " + urllib.parse.quote("open downloads"))
+eng._turn.join(timeout=30)
+m_recs = [urllib.parse.unquote(r_[1]) for r_ in recs("M")]
+check("…a line with a picture goes to the model, never a desktop shortcut",
+      seen and "image_url" in json.dumps(seen[-1]) and "direct" not in m_recs, m_recs)
+wout.truncate(0)
+wout.seek(0)
+eng.command("ask " + urllib.parse.quote("/attach " + photo))
+eng._turn.join(timeout=10)
+check("/attach PATH in the window attaches it, and says it goes with the next message",
+      any("They go with your next message" in urllib.parse.unquote(r_[1]) for r_ in recs("K")), recs("K"))
+eng.command("detach")
+
+# ── vibe run --image ──
+ran = {}
+real_run = runner.run
+runner.run = lambda task, **kw: ran.update(task=task, **kw) or 0
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc_ok = routine_cli.verb_run(["what is this?", "--image", photo])
+    rc_bad = routine_cli.verb_run(["what is this?", "--image", str(notpic)])
+runner.run = real_run
+check("vibe run --image sends the picture with the task",
+      rc_ok == 0 and ran.get("images") == [str(pathlib.Path(photo).resolve())]
+      and ran.get("task") == "what is this?", ran)
+check("…and one that is not a picture stops it, saying why",
+      rc_bad == 2 and "--image" in out.getvalue() and "not a PNG" in out.getvalue(), out.getvalue())
 
 os.environ["VIBE_BACKEND"] = "synapd"
 cfg.BACKEND = real_backend

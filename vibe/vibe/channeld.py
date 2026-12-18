@@ -51,7 +51,7 @@ import threading
 import time
 from pathlib import Path
 
-from vibe import channel
+from vibe import channel, chatlink
 
 # (name, what it does, its argument — "" for none, ending in "?" if optional).
 # Telegram shows the first two as its menu; Discord registers each as a
@@ -458,11 +458,12 @@ class Daemon:
             self.reply(ev, f"This arrived while vibe was not listening (sent "
                            f"{sent}), so it was not run. Send it again to run it.")
             return
-        if not text:
-            self.reply(ev, "I read text only.")
+        photos = list(ev.get("photos") or [])
+        if not text and not photos:
+            self.reply(ev, "I read words and pictures, and that was neither.")
             return
         word = text.lower().rstrip(".!")
-        if not cmd and (word in YES or word in NO):
+        if not cmd and not photos and (word in YES or word in NO):
             said = self._answer_by_text(ev, "yes" if word in YES else "no")
             if said:
                 self.reply(ev, said)
@@ -470,7 +471,7 @@ class Daemon:
         if cmd:
             self.command(ev, cmd, arg)
             return
-        self.start_job(ev, text)
+        self.start_job(ev, text, photos)
 
     def pair(self, ev: dict, code: str) -> None:
         r = channel.try_code(code, ev["user"], ev["chat"], ev.get("name", ""))
@@ -504,7 +505,7 @@ class Daemon:
                 self.started.pop(job, None)
         return live
 
-    def start_job(self, ev: dict, text: str) -> None:
+    def start_job(self, ev: dict, text: str, photos: list | None = None) -> None:
         from vibe import spend
         agent = flow = ""
         if text.startswith("@"):
@@ -535,9 +536,12 @@ class Daemon:
             self.learn_from(ev, text, conv, job)
         except Exception as e:                      # noqa: BLE001
             log(f"could not keep what that message taught: {e}")
+        # The pictures go as the app's references: the job's own process
+        # fetches them, so a slow download holds up nobody else's message.
         channel.spool_write(job, {"task": text, "chat": ev["chat"],
                                   "msg": ev.get("msg", 0), "history": history,
-                                  "agent": agent, "flow": flow})
+                                  "agent": agent, "flow": flow,
+                                  "photos": list(photos or [])})
         why = self.spawn(job)
         if why:
             channel.spool_take(job)
@@ -905,7 +909,7 @@ class Daemon:
                         log(f"{e} — trying again in {delay}s")
                     self.done.wait(delay)
                     continue
-                for ev in events:
+                for ev in chatlink.albums(events):
                     try:
                         self.handle(ev)
                     except Exception as e:          # noqa: BLE001

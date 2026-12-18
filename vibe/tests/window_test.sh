@@ -642,5 +642,70 @@ for size in "460 380" "1200 800"; do
 done
 check "a dark window shows the dark chart; the light one is there too" "true,true" "$(field PTHEME "$pp")"
 
+# ── pictures sent: attached for the next line (serve.attach) ────────────────
+attachprobe() {  # attachprobe <width> <height>
+    python3 - "$QML" "$T/a photo.png" "$1" "$2" > "$T/attachprobe.qml" <<'PY'
+import json, sys
+src, photo, w, h = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3], sys.argv[4]
+i = src.rstrip().rfind("}")
+rows = json.dumps([{"path": photo, "name": "a photo.png", "w": 400, "h": 300},
+                   {"path": "/nowhere/a-very-long-name-for-a-holiday-picture-2026.jpg",
+                    "name": "a-very-long-name-for-a-holiday-picture-2026.jpg", "w": 0, "h": 0}])
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function rec() { return Array.prototype.slice.call(arguments).map(encodeURIComponent).join("\\t") }
+    property real askBefore: 0
+    Timer { running: true; interval: 1200; onTriggered: {
+        root.askBefore = ask.height
+        root.onRecord(root.rec("S", "attached", %s))
+        att2.start() } }
+    Timer { id: att2; interval: 500; onTriggered: {
+        console.log("ACHIPS=" + attachRow.visible + "," + root.attached.length)
+        var r = attachRow.mapToItem(ask, 0, 0)
+        console.log("AFIT=" + Math.round(r.x + attachRow.childrenRect.width) + "/" + Math.round(ask.width)
+                    + "," + (ask.height > root.askBefore + 20))
+        console.log("AHINT=" + (input.placeholderText.indexOf("Say what to do with it") === 0))
+        input.text = ""
+        input.submit({ modifiers: 0, accepted: false })
+        console.log("ASENT=" + root.lastSent)
+        root.dropping = true
+        console.log("ADROP=" + dropper.children[0].visible)
+        root.dropping = false
+        root.onRecord(root.rec("S", "attached", "[]"))
+        att3.start() } }
+    Timer { id: att3; interval: 400; onTriggered: {
+        console.log("AGONE=" + attachRow.visible + "," + (Math.abs(ask.height - root.askBefore) < 1))
+        root.lastSent = ""
+        input.submit({ modifiers: 0, accepted: false })
+        console.log("AEMPTY=" + (root.lastSent === "" ? "nothing" : root.lastSent))
+        Qt.quit() } }
+""" % (w, h, json.dumps(rows)) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/attachprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    at=$(attachprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$at")
+    check "attached pictures load with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$at" | head -5
+    check "two attached pictures are two chips over the input, at $w wide" "true,2" "$(field ACHIPS "$at")"
+    a=$(field AFIT "$at")
+    if [ "${a%%,*}" != "" ] && [ "${a%%/*}" -le "$(cut -d/ -f2 <<<"${a%%,*}")" ] 2>/dev/null && [ "${a#*,}" = true ]; then
+        check "the chips stay inside the input, which grows to hold them, at $w wide" "yes" "yes"
+    else
+        check "the chips stay inside the input, which grows to hold them, at $w wide" "yes" "no ($a)"
+    fi
+    check "the input says a picture can go on its own, at $w wide" "true" "$(field AHINT "$at")"
+    check "with a picture attached, Enter on no words sends it, at $w wide" "ask" "$(field ASENT "$at")"
+    check "a picture held over the window says what dropping it does, at $w wide" "true" "$(field ADROP "$at")"
+    check "with nothing attached the chips go and the input is its own height, at $w wide" "false,true" "$(field AGONE "$at")"
+    check "with nothing attached, Enter on no words sends nothing, at $w wide" "nothing" "$(field AEMPTY "$at")"
+done
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

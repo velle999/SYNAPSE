@@ -49,7 +49,7 @@ import urllib.request
 from datetime import datetime
 
 from vibe.channel import TransportError
-from vibe.chatlink import Listener, closed_code, connect, fit, multipart, photo
+from vibe.chatlink import Listener, closed_code, connect, fetch, fit, multipart, photo
 
 LIMIT = 2000                    # characters a message
 INTENTS = 1 << 12               # DIRECT_MESSAGES
@@ -241,6 +241,11 @@ class Discord(Listener):
                 first = str((r or {}).get("id") or "")
         return first
 
+    def fetch_photo(self, ref: dict) -> bytes:
+        """A picture somebody sent: an attachment's own address needs no
+        token, and is given none."""
+        return fetch(str(ref.get("url") or ""), {"User-Agent": USER_AGENT}, title="Discord")
+
     def send_photo(self, chat, path: str, caption: str = "", reply_to=0) -> str:
         """Send a picture as an attachment, with `caption` as its text."""
         name, data, ctype = photo(path)
@@ -403,14 +408,20 @@ class Discord(Listener):
         if d.get("type", 0) not in (0, 19):     # ordinary, and a reply
             return
         text = d.get("content") or ""
+        photos = [{"url": str(x.get("url") or ""), "name": str(x.get("filename") or "picture")}
+                  for x in d.get("attachments") or []
+                  if str(x.get("content_type") or "").startswith("image/")
+                  or str(x.get("filename") or "").lower().endswith((".png", ".jpg", ".jpeg",
+                                                                    ".gif", ".webp"))]
         self.emit({"type": "message", "user": str(a["id"]), "name": _who(a),
                    "chat": str(d.get("channel_id") or ""),
                    "private": not d.get("guild_id"),
                    "text": text, "msg": str(d.get("id") or ""),
                    "reply_to": str((d.get("message_reference") or {})
                                    .get("message_id") or ""),
-                   "date": _epoch(d.get("timestamp")),
-                   "other": not text and bool(d.get("attachments") or d.get("sticker_items"))})
+                   "date": _epoch(d.get("timestamp")), "photos": photos,
+                   "other": not text and not photos
+                            and bool(d.get("attachments") or d.get("sticker_items"))})
 
     def _callback(self, iid: str, tok: str, kind: int) -> None:
         try:

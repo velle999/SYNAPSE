@@ -187,8 +187,9 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         mode: str = "", budget: float | None = None, job: str = "",
         notify: bool = True, confirm=None, out=None, agent: str = "",
         asker=None, history=None, origin: str = "", flow: str = "",
-        allow=None, hook: str = "") -> int:
+        allow=None, hook: str = "", images=None) -> int:
     """Carry out one job. Prints the answer to `out`; returns an exit code.
+    `images` are pictures sent with the task (paths, vibe/pictures.py).
 
     `confirm`, when given, is the yes/no of a person at the terminal. Without
     it the tools that ask first are asked over the chat app — `asker`, or one
@@ -343,7 +344,9 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             # finishes this job itself — after a hand-off the answer is the
             # NEXT flow's, which must not be written over this one's.
             from vibe import flows
-            gen = flows.conduct(m, flow, task,
+            # A workflow's steps are handed words: a picture goes as its path.
+            from vibe import pictures
+            gen = flows.conduct(m, flow, pictures.named(task, images or []),
                                 mode=mode if mode in (modes.AGENT, modes.PLAN) else modes.AGENT,
                                 job=job, create=False, budget=budget, origin=origin)
             try:
@@ -363,7 +366,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         # the result — a toast or a log that kept both reads twice. Everything
         # is kept only when the last round said nothing. A RETRY means the
         # text before it was a stalled attempt that the model then redid.
-        for piece in (() if fl is not None else m.chat(task)):
+        for piece in (() if fl is not None else m.chat(task, images=images)):
             if piece.startswith("\x00TOOL_START\x00"):
                 parts = piece.split("\x00")
                 if len(parts) > 3:

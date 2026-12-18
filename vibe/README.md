@@ -35,6 +35,17 @@ the path of its file. Neither tool asks first, since neither changes anything.
 The newest 300 pictures are kept in `~/.local/share/vibe/pictures`, and `vibe
 jobs show` lists a run's pictures.
 
+**It can look at a picture you send.** Drop a picture on the chat window, or
+type `/attach PATH`. It waits over the input until the next line is sent, and
+✕ takes it off. Up to four go with one message, and a picture can go with no
+words. At the `vibe ❯` prompt it is `/attach PATH` and `/detach`; for one task,
+`vibe run --image PATH "…"`. A photo sent to the chat app's bot goes the same
+way. PNG, JPEG, GIF and WebP are taken. A model that can see is sent the
+picture itself, made smaller past 1568 pixels (with `python-pillow`, or
+ImageMagick). The local model, llama.cpp and Claude Code cannot see pictures:
+they are told one was sent, and where the file is, and the answer says so. The
+same happens when a cloud model refuses a picture.
+
 **Everyday requests never reach a model.** "what time is it", "open youtube",
 "is firefox installed" are answered by `synsh`, which already answers them from
 a table in milliseconds. synsh is asked whether it claims a line — the list
@@ -271,6 +282,7 @@ the terminal and in the chat app prints the text calendar.
 vibe run "what is on my todo list today, and what is overdue?"
 vibe run --provider claude_code --budget 0.50 "summarise the files in ~/notes"
 echo "what changed in ~/projects this week?" | vibe run --unattended
+vibe run --image ~/Pictures/receipt.jpg "what did this cost, and where?"
 
 vibe routine add morning "Mon..Fri 07:30" "what is on my list today, and what is overdue?"
 vibe routine add tidy "Sun 21:00" "list what is in ~/Downloads, oldest first" \
@@ -706,10 +718,13 @@ Give each computer a bot of its own.
 Send the bot a task in plain words; the answer comes back as a reply. A chart
 or picture in the answer comes first, as a photo; a routine's report sends its
 pictures after the report. A chart needs `librsvg` to become a photo, and is
-sent as text without it. In Slack a picture needs the `files:write` scope,
-which apps made from the manifest before vibe 63 lack: add it under **OAuth &
-Permissions ▸ Scopes** and reinstall the app. Until then, charts arrive as
-text. Each task
+sent as text without it. A photo sent to the bot is a task too: its caption
+is the words, and an album is one task. In Slack, sending a picture needs the
+`files:write` scope and receiving one needs `files:read`. Apps made from the
+manifest before vibe 63 lack `files:write`, and before vibe 64 lack
+`files:read`: add them under **OAuth & Permissions ▸ Scopes** and reinstall the
+app. Until then, charts arrive as text, and a photo sent is answered as one
+that could not be fetched. Each task
 is a job of its own (`vibe jobs` lists it as `chat`), in Agent mode, under the
 same spending limits. A task carries on from the last six in the chat; `/new`
 starts afresh, and so do six hours without a message. `@researcher <task>`
@@ -863,6 +878,7 @@ is written down.
 - Agentic tool-call loop: reads files, writes files, edits files, runs bash commands, globs, greps
 - Reports what this machine actually is — CPU, memory, GPUs, drives — read off the machine, never guessed
 - Answers with a chart or a picture: drawn in the chat window, as text in the terminal, a photo in the chat app
+- Looks at a picture you send: dropped on the chat window, `/attach PATH`, `vibe run --image`, or a photo to the chat app's bot
 - System control: GPU stats, process management, systemd services, network info
 - Qwen3/Qwen3.5 thinking mode (chain-of-thought reasoning, toggleable at runtime)
 - Streaming output with Rich UI

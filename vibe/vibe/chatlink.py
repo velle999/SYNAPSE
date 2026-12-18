@@ -51,6 +51,53 @@ def photo(path: str) -> tuple[str, bytes, str]:
     return name, data, PHOTO_TYPES.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
 
 
+# A picture sent to vibe is fetched at most this large (vibe/pictures.py
+# keeps nothing bigger), in this long.
+FETCH_MAX = 20 * 1024 * 1024
+
+
+def fetch(url: str, headers: dict | None = None, title: str = "the app") -> bytes:
+    """The bytes at `url` (http or https only), at most FETCH_MAX."""
+    import urllib.error
+    import urllib.request
+    from vibe.channel import TransportError
+    if not url.startswith(("https://", "http://")):
+        raise TransportError(f"{title} gave no address for the picture")
+    req = urllib.request.Request(url)
+    # ⚠ UNREDIRECTED: urllib copies a request's headers onto a redirect, to
+    # whatever host it names, and a Slack token must reach Slack alone.
+    for k, v in (headers or {}).items():
+        req.add_unredirected_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read(FETCH_MAX + 1)
+    except urllib.error.HTTPError as e:
+        raise TransportError(f"{title} refused the picture: HTTP {e.code}", e.code) from None
+    except (urllib.error.URLError, OSError) as e:
+        raise TransportError(f"cannot fetch the picture from {title}: {e}") from None
+    if len(data) > FETCH_MAX:
+        raise TransportError(f"the picture is over {FETCH_MAX // (1024 * 1024)} MB")
+    return data
+
+
+def albums(events: list) -> list:
+    """Messages that are one album (Telegram sends each of its pictures as a
+    message of its own, sharing a `group`) as one message: every picture,
+    and the words the first that had any."""
+    out = []
+    for ev in events:
+        g = ev.get("group") if ev.get("type") == "message" else ""
+        prev = out[-1] if out else None
+        if g and prev is not None and prev.get("group") == g and prev.get("user") == ev.get("user"):
+            prev["photos"] = list(prev.get("photos") or []) + list(ev.get("photos") or [])
+            if not prev.get("text") and ev.get("text"):
+                prev["text"] = ev["text"]
+            prev["other"] = False
+            continue
+        out.append(dict(ev))
+    return out
+
+
 def multipart(fields: dict, files: list) -> tuple[bytes, str]:
     """A multipart/form-data body and its Content-Type: `fields` {name:
     text}, `files` [(field, file name, bytes, content type)]."""

@@ -886,6 +886,9 @@ def main():
     from vibe import learn as _learn
     follow = _learn.Followup()
     model.on_brief = _briefer()
+    # Pictures for the next line (/attach): paths, vibe/pictures.py.
+    from vibe import pictures
+    attached: list[str] = []
 
     print_welcome(_model_label())
 
@@ -994,6 +997,23 @@ def main():
                     argv = rest.split()
                 _cli(_verb_learn, argv)
                 model.on_brief.reset()
+            elif cmd == "/attach":
+                if rest.strip():
+                    full, why = pictures.attachable(rest.strip())
+                    if why:
+                        print_error(f"Not attached: {why}.")
+                    elif len(attached) >= 4 and full not in attached:
+                        print_error("At most 4 pictures go with one message.")
+                    elif full not in attached:
+                        attached.append(full)
+                if attached:
+                    print_info("Attached: " + ", ".join(attached)
+                               + " — they go with your next message.")
+                else:
+                    print_info("Nothing is attached. /attach PATH adds a picture.")
+            elif cmd == "/detach":
+                attached.clear()
+                print_info("Nothing is attached.")
             elif cmd in ("/xp", "/station", "/usage"):
                 _cli({"/xp": _verb_xp, "/station": _verb_station,
                       "/usage": _verb_usage}[cmd], rest.split())
@@ -1085,7 +1105,7 @@ def main():
         # already resident, so this buys accuracy rather than the cold-start
         # time it saves in the window — and accuracy was the reason: the local
         # model emitted the call for "open downloads" in 2 runs out of 8.
-        _hit = _intents.match(text)
+        _hit = None if attached else _intents.match(text)
         if _hit is not None:
             if _hit.answer:
                 console.print(_hit.answer)
@@ -1100,7 +1120,8 @@ def main():
         # redo it asks for is briefed with it — and it is still answered.
         rc = follow.hear(text)
         _learned(rc)
-        response = stream_response(model.chat(text))
+        images, attached[:] = list(attached), []
+        response = stream_response(model.chat(text, images=images or None))
         agents = _offer_rating(model, rate_target, text)
         if (response or "").strip():
             follow.did(model.job, text, agents or ["assistant"],

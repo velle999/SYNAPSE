@@ -1180,13 +1180,14 @@ try:
 except ValueError:
     man = {}
 check("`vibe channel manifest slack` is a manifest: Socket Mode, /vibe, the DM event, the scopes"
-      " (files:write for pictures)",
+      " (files:read and files:write for pictures)",
       rc == 0 and man.get("settings", {}).get("socket_mode_enabled") is True
       and man["features"]["slash_commands"][0]["command"] == "/vibe"
       and "url" not in man["features"]["slash_commands"][0]
       and man["settings"]["event_subscriptions"]["bot_events"] == ["message.im"]
       and set(man["oauth_config"]["scopes"]["bot"]) == {"chat:write", "im:history",
-                                                       "im:write", "commands", "files:write"}
+                                                       "im:write", "commands", "files:read",
+                                                       "files:write"}
       and man["features"]["app_home"]["messages_tab_read_only_enabled"] is False, out)
 rc, out, err = vibe("channel", "rm")
 check("`vibe channel rm` forgets both Slack tokens",

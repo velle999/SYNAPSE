@@ -1206,6 +1206,12 @@ FloatingWindow {
     // id is not shown as undone, and a card scrolled out and drawn again
     // still knows.
     property bool learningOn: true
+    // Pictures waiting to go with the next line ([{path, name, w, h}], the
+    // engine's S attached), and whether one is being dragged over the window.
+    property var attached: []
+    property bool dropping: false
+    // The last command sent to the engine, for tests/window_test.sh.
+    property string lastSent: ""
     property bool lessonsOn: false
     property var lessonList: []
     property var lessonGone: ({})
@@ -1508,6 +1514,7 @@ FloatingWindow {
             else if (a === "spendtoday") root.spendToday = b
             else if (a === "linger")   root.lingerOn = (b === "on")
             else if (a === "learning") root.learningOn = (b === "on")
+            else if (a === "attached") { try { root.attached = JSON.parse(b) } catch (e) { root.attached = [] } }
             else if (a === "reset")    { log.clear(); root.flowRuns = ({}) }
             root.firstRecord = true
         } else if (tag === "V") {
@@ -1617,6 +1624,7 @@ FloatingWindow {
     property var queued: []
 
     function send(cmd) {
+        root.lastSent = cmd
         if (!root.firstRecord) { root.queued.push(cmd); return }
         eng.write(cmd + "\n")
     }
@@ -2957,6 +2965,7 @@ FloatingWindow {
                             ["/learn",   "what ratings and corrections taught it; add a rule of your own"],
                             ["/station", "who on the crew is working now, and on what"],
                             ["/usage",   "what was used, day by day, the last 20 weeks"],
+                            ["/attach",  "a picture to send with your next message — or drop one on the window"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]
@@ -3002,6 +3011,43 @@ FloatingWindow {
             }
         }
 
+        // A picture dropped anywhere on the conversation goes with the next
+        // line; while one is held over it, the window says so.
+        DropArea {
+            id: dropper
+            anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            z: 30
+            onEntered: (drag) => { drag.accepted = drag.hasUrls; root.dropping = drag.hasUrls }
+            onExited: root.dropping = false
+            onDropped: (drop) => {
+                root.dropping = false
+                for (let i = 0; i < drop.urls.length; i++) {
+                    const u = String(drop.urls[i])
+                    if (u.indexOf("file://") === 0)
+                        root.send("attach " + encodeURIComponent(decodeURIComponent(u.slice(7))))
+                }
+                drop.accept()
+            }
+            Rectangle {
+                anchors { fill: parent; margins: 8 }
+                visible: root.dropping
+                radius: 10
+                color: Qt.rgba(root.cBg.r, root.cBg.g, root.cBg.b, 0.88)
+                border.width: 2
+                border.color: root.cAccent
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - root.ui(30)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: "Drop a picture to send it with your next message"
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(15)
+                }
+            }
+        }
+
         Rectangle {            // the input
             id: ask
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -3010,11 +3056,76 @@ FloatingWindow {
             // the text's height plus anything less than that clips the line
             // being typed, top and bottom, from the very first character.
             readonly property int chrome: 7 * 2 + 8 * 2
+            // The chips' own height and the gap over them, when there are any.
             height: Math.min(160, input.implicitHeight + ask.chrome)
+                    + (attachRow.visible ? attachRow.height + 7 : 0)
             color: root.cPanel
 
+            // The pictures that go with the next line: dropped on the window
+            // or `/attach PATH`. ✕ takes one off.
+            Flow {
+                id: attachRow
+                visible: root.attached.length > 0
+                anchors { left: parent.left; right: parent.right; top: parent.top
+                          leftMargin: 9; rightMargin: 9; topMargin: visible ? 7 : 0 }
+                height: visible ? implicitHeight : 0
+                spacing: root.ui(6)
+                Repeater {
+                    model: root.attached
+                    delegate: Rectangle {
+                        id: chip
+                        required property var modelData
+                        width: chipRow.implicitWidth + root.ui(12)
+                        height: root.ui(30)
+                        radius: root.ui(5)
+                        color: root.cMine
+                        border.width: 1
+                        border.color: root.cLine
+                        Row {
+                            id: chipRow
+                            anchors { left: parent.left; leftMargin: root.ui(4); verticalCenter: parent.verticalCenter }
+                            spacing: root.ui(6)
+                            Image {
+                                width: root.ui(22)
+                                height: root.ui(22)
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: "file://" + String(chip.modelData.path).split("/").map(encodeURIComponent).join("/")
+                                sourceSize.width: root.ui(44)
+                                sourceSize.height: root.ui(44)
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, root.ui(180))
+                                text: chip.modelData.name
+                                elide: Text.ElideMiddle
+                                color: root.cText
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(12)
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "✕"
+                                color: chipX.containsMouse ? root.cBad : root.cDim
+                                font.family: root.uiFont || "sans-serif"
+                                font.pixelSize: root.ui(12)
+                                MouseArea {
+                                    id: chipX
+                                    anchors { fill: parent; margins: -6 }
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.send("detach " + encodeURIComponent(chip.modelData.path))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Rectangle {
-                anchors { fill: parent; margins: 7 }
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                          top: attachRow.bottom; margins: 7 }
                 radius: 6
                 color: root.cBg
                 border.width: 1
@@ -3046,6 +3157,7 @@ FloatingWindow {
                         color: root.cText
                         placeholderText: root.busy ? "thinking…"
                                          : root.rateAsk ? "What should it have done? It will remember."
+                                         : root.attached.length ? "Say what to do with it, or just send it"
                                          : "Ask, or say what you want done"
                         placeholderTextColor: root.cDim
                         font.family: root.uiFont || "sans-serif"
@@ -3068,7 +3180,8 @@ FloatingWindow {
                             if (e.modifiers & Qt.ShiftModifier) { e.accepted = false; return }
                             e.accepted = true
                             const t = input.text.trim()
-                            if (t === "" || root.busy) return
+                            // A picture may go on its own, with no words.
+                            if ((t === "" && root.attached.length === 0) || root.busy) return
                             root.send("ask " + encodeURIComponent(t))
                             input.text = ""
                         }

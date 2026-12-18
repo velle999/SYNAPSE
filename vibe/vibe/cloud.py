@@ -136,6 +136,10 @@ def _anthropic_messages(messages: list) -> tuple:
                 })
             out.append({"role": "assistant", "content": blocks})
             continue
+        if m.get("images"):
+            from vibe import pictures
+            out.append({"role": "user", "content": pictures.anthropic_blocks(content, m["images"])})
+            continue
         out.append({"role": role or "user", "content": content or "(empty)"})
     return system, out
 

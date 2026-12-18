@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 
 from vibe.channel import TransportError
-from vibe.chatlink import multipart, photo, split
+from vibe.chatlink import fetch, multipart, photo, split
 
 # Telegram's limit is 4096 characters a message; a long answer is sent in
 # parts of at most this many, split at a line where one is near.
@@ -142,14 +142,16 @@ class Telegram:
                 text = m.get("caption") or ""
             chat = m.get("chat") or {}
             user = m.get("from") or {}
+            photos = self._photos(m)
             return {"type": "message", "user": int(user.get("id") or 0),
                     "name": self._who(user), "chat": int(chat.get("id") or 0),
                     "private": chat.get("type") == "private",
                     "text": text, "msg": int(m.get("message_id") or 0),
                     "reply_to": int((m.get("reply_to_message") or {})
                                     .get("message_id") or 0),
-                    "date": int(m.get("date") or 0),
-                    "other": not m.get("text") and not m.get("caption")}
+                    "date": int(m.get("date") or 0), "photos": photos,
+                    "group": str(m.get("media_group_id") or ""),
+                    "other": not m.get("text") and not m.get("caption") and not photos}
         if "callback_query" in u:
             q = u["callback_query"]
             m = q.get("message") or {}
@@ -160,6 +162,34 @@ class Telegram:
                     "msg": int(m.get("message_id") or 0),
                     "data": q.get("data") or "", "query": q.get("id") or ""}
         return None
+
+    # A photo comes in several sizes; this is the size a model is given
+    # (vibe/pictures.py MODEL_EDGE), so the largest that is no bigger.
+    EDGE = 1600
+
+    @classmethod
+    def _photos(cls, m: dict) -> list[dict]:
+        """The pictures a message carries: a photo, or an image sent as a
+        file. Each is {"file": file_id, "name"} for fetch_photo()."""
+        out = []
+        sizes = [p for p in (m.get("photo") or []) if p.get("file_id")]
+        if sizes:
+            fit = [p for p in sizes if max(p.get("width", 0), p.get("height", 0)) <= cls.EDGE]
+            pick = (max(fit, key=lambda p: p.get("width", 0) * p.get("height", 0)) if fit
+                    else min(sizes, key=lambda p: p.get("width", 0) * p.get("height", 0)))
+            out.append({"file": pick["file_id"], "name": "photo.jpg"})
+        doc = m.get("document") or {}
+        if str(doc.get("mime_type") or "").startswith("image/") and doc.get("file_id"):
+            out.append({"file": doc["file_id"], "name": doc.get("file_name") or "picture"})
+        return out
+
+    def fetch_photo(self, ref: dict) -> bytes:
+        """A picture somebody sent, by the reference its message carried."""
+        f = self.call("getFile", wait=30, file_id=str(ref.get("file") or "")) or {}
+        path = str(f.get("file_path") or "")
+        if not path:
+            raise TelegramError("Telegram gave no file for the picture")
+        return fetch(f"{_api()}/file/bot{self._token}/{path}", title="Telegram")
 
     def send(self, chat: int, text: str, *, buttons=None, reply_to: int = 0,
              mono: bool = False) -> int:

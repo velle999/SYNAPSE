@@ -520,7 +520,31 @@ pkgver=0.1.0
 #   (pictures.for_model), so it cannot say it back. tests/pictures_test.py:
 #   108 assertions, fakes of all three APIs; window_test +15; chatapps_test
 #   pins files:write.
-pkgrel=63
+# 64: pictures sent TO vibe (StarNet 0.16.0: "your phone chat can send
+#   pictures"). A photo sent to the bot — Telegram's photo (the largest size
+#   no bigger than a model takes) or an image sent as a file, a Discord image
+#   attachment, a Slack file_share (which used to be dropped unseen, as every
+#   subtype was) — goes as the app's reference in the spool; the job's own
+#   process fetches it (getFile; the attachment's own address; url_private
+#   with the bot token, to Slack's host only and never onto a redirect — the
+#   manifest gains files:read) and keeps it in pictures/in, the newest 100. A
+#   Telegram album is one task (four pictures go to the model, which is told
+#   of the rest). A photo with no words is a task; one that cannot be fetched
+#   is a task that says why. The window: `attach PATH` / `detach [PATH]` (S
+#   attached says which wait), a picture dropped on the conversation, `/attach
+#   PATH`; chips over the input with ✕; the line goes with them, shown first
+#   as the person's own picture (G with mine), to the model whatever its words
+#   (no synsh, shortcut or shell for it); a workflow's task names the file.
+#   The REPL has /attach and /detach; `vibe run --image PATH`. The model gets
+#   each in its provider's form — OpenAI image_url data URLs (every
+#   OpenAI-style provider, and ollama), Anthropic image blocks — over 1568 px
+#   or 3.5 MB made smaller (Pillow, else ImageMagick); the words name each
+#   file. synapd, llama.cpp and Claude Code are told a picture was sent and
+#   cannot be seen; a cloud model that refuses one is asked again the same
+#   way, the answer saying so. The code-block retry keeps the turn's pictures.
+#   Both stores prune by age, not by id. pictures_test +54; window_test +16;
+#   chatapps_test pins files:read.
+pkgrel=64
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
@@ -555,6 +579,7 @@ optdepends=(
     'synapse-voice: the voice — reads answers aloud, and takes dictation (Super+Shift+V)'
     'espeak-ng: the fallback voice, where synapse-voice is not installed'
     'librsvg: charts sent to the chat app as photos (without it, as text)'
+    'python-pillow: a big picture sent to vibe made small enough for the model (or imagemagick)'
     'synsh: answers everyday requests itself, classifies a line as a command,\n            and runs the ones you confirm'
     'syn-arcade: plays music by name — "play steely dan"'
     # ⚠ The OFFICIAL SDK, and an optdepend because it is not in the repos. A

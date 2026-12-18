@@ -355,6 +355,10 @@ def _rm() -> int:
     return 0
 
 
+# The most pictures one message takes to the model, as in the window.
+PHOTOS_MAX = 4
+
+
 def run_job(job: str) -> int:
     """`vibe channel job <id>`: one task from the chat, in its own process.
     The daemon wrote the task to the spool and started this; it answers in
@@ -371,10 +375,22 @@ def run_job(job: str) -> int:
         if j is not None and j["status"] == "done" and j["result"]:
             history.append((j["task"], j["result"]))
     asker = channel.Asker(job, "this task", chat=chat, reply_to=msg)
-    rc = runner.run(str(d.get("task", "")), job=job, agent=str(d.get("agent") or ""),
+    task = str(d.get("task", "")).strip()
+    refs = list(d.get("photos") or [])
+    images, missed = channel.fetch_photos(refs[:PHOTOS_MAX])
+    # The model is told what did not come, so the answer can say so, rather
+    # than answering as if nothing had been sent.
+    if missed:
+        task = (task + "\n\n" if task else "") + f"[A picture was sent, but it could not be fetched: {missed}]"
+    if len(refs) > PHOTOS_MAX:
+        task = (task + "\n\n" if task else "") + (f"[{len(refs)} pictures were sent; only the "
+                                                  f"first {PHOTOS_MAX} came with this message.]")
+    if not task:
+        task = "(a picture, sent with no words)"
+    rc = runner.run(task, job=job, agent=str(d.get("agent") or ""),
                     flow=str(d.get("flow") or ""),
                     notify=False, asker=asker, history=history, origin="chat",
-                    out=io.StringIO())
+                    out=io.StringIO(), images=images)
     # The pictures first, then the words about them with the buttons under
     # them: a chart and what it shows, then the ask.
     shown = channel.show(jobs.pictures(job), chat=chat, reply_to=msg)

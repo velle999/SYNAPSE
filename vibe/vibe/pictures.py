@@ -154,7 +154,7 @@ def _new_id() -> str:
 
 
 def _prune() -> None:
-    metas = sorted(pictures_dir().glob("*.json"), key=lambda p: p.name)
+    metas = sorted(pictures_dir().glob("*.json"), key=_age)
     for old in metas[:-KEEP] if len(metas) > KEEP else []:
         for f in pictures_dir().glob(old.stem + ".*"):
             try:
@@ -789,6 +789,189 @@ def show_image(path: str = "", caption: str = "") -> str:
     (pictures_dir() / f"{pid}.json").write_text(json.dumps(meta, ensure_ascii=False))
     _prune()
     return f"Shown to the person under your answer: {p.name} (picture {pid})."
+
+
+# ── pictures IN: a photo from the phone, or one attached in the window ──────
+#
+# The message keeps its text a string, as everything that reads a message
+# expects, and carries the pictures beside it: {"role": "user", "content":
+# "…", "images": [path, …]}. Each backend's request is made from that here —
+# an OpenAI-style image part (the cloud providers and ollama), an Anthropic
+# image block, or, for a model that cannot see, a note saying a picture came
+# and where it is. The text always names the file, so a task can do
+# something with it ("set this as my wallpaper").
+
+INBOX_KEEP = 100
+MODEL_EDGE = 1568           # the longest edge a model is sent: Claude's own cap
+MODEL_BYTES = 3_500_000     # and the most bytes, well under every provider's limit
+MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+         ".gif": "image/gif", ".webp": "image/webp"}
+BLIND = re.compile(r"image|vision|multimodal|modalit|content must be a string|"
+                   r"unknown variant|does not support", re.I)
+
+
+def inbox_dir() -> Path:
+    d = pictures_dir() / "in"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _age(q: Path) -> tuple:
+    try:
+        return (q.stat().st_mtime_ns, q.name)
+    except OSError:
+        return (0, q.name)
+
+
+def receive(data: bytes, name: str = "") -> str:
+    """Keep a picture somebody sent, and return its path — or "" when it is
+    not a picture this can use (PNG, JPEG, GIF or WebP, at most MAX_IMAGE)."""
+    if not data or len(data) > MAX_IMAGE:
+        return ""
+    head = data[:16]
+    ext = (".png" if head.startswith(b"\x89PNG\r\n\x1a\n") else
+           ".jpg" if head.startswith(b"\xff\xd8\xff") else
+           ".gif" if head[:6] in (b"GIF87a", b"GIF89a") else
+           ".webp" if head[:4] == b"RIFF" and data[8:12] == b"WEBP" else "")
+    if not ext:
+        return ""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name or "").stem)[:40].strip("-.") or "picture"
+    out = inbox_dir() / f"{_new_id()}-{stem}{ext}"
+    out.write_bytes(data)
+    # By when each came, not by name: two in the same second sort by the
+    # random half of their ids.
+    olds = sorted(inbox_dir().iterdir(), key=_age)
+    for old in olds[:-INBOX_KEEP] if len(olds) > INBOX_KEEP else []:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return str(out)
+
+
+def attachable(path: str) -> tuple[str, str]:
+    """(the picture's full path, "") when `path` is one a message can carry,
+    or ("", what is wrong) in words."""
+    p = Path(os.path.expanduser(str(path or "").strip())).resolve() if str(path or "").strip() else None
+    if p is None:
+        return "", "give the picture's path"
+    if not p.is_file():
+        return "", f"no such file: {p}"
+    if p.suffix.lower() not in MEDIA or not _is_image(p) or p.suffix.lower() == ".svg":
+        return "", f"{p.name} is not a PNG, JPEG, GIF or WebP picture"
+    if p.stat().st_size > MAX_IMAGE:
+        return "", f"{p.name} is over {MAX_IMAGE // (1024 * 1024)} MB"
+    return str(p), ""
+
+
+def _sized(path: str) -> tuple[bytes, str]:
+    """The picture's bytes and type as a model is sent them: made smaller
+    when its longest edge is over MODEL_EDGE or it is over MODEL_BYTES —
+    with Pillow, or ImageMagick, whichever is here — and as it is otherwise."""
+    p = Path(path)
+    media = MEDIA.get(p.suffix.lower(), "image/png")
+    data = p.read_bytes()
+    w, h = dims(p)
+    if max(w, h) <= MODEL_EDGE and len(data) <= MODEL_BYTES:
+        return data, media
+    small = p.with_name(p.stem + ".fit.jpg")
+    if small.is_file():
+        return small.read_bytes(), "image/jpeg"
+    try:
+        from PIL import Image
+        with Image.open(p) as im:
+            im = im.convert("RGB")
+            im.thumbnail((MODEL_EDGE, MODEL_EDGE))
+            im.save(small, "JPEG", quality=85)
+        return small.read_bytes(), "image/jpeg"
+    except Exception:                               # noqa: BLE001
+        pass
+    tool = shutil.which("magick") or shutil.which("convert")
+    if tool:
+        try:
+            subprocess.run([tool, f"{p}[0]", "-resize", f"{MODEL_EDGE}x{MODEL_EDGE}>",
+                            "-quality", "85", str(small)], check=True, capture_output=True,
+                           timeout=60)
+            return small.read_bytes(), "image/jpeg"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return data, media
+
+
+def _b64(path: str) -> tuple[str, str]:
+    import base64
+    data, media = _sized(path)
+    return base64.b64encode(data).decode(), media
+
+
+def named(text: str, images: list) -> str:
+    """The message's words, with the pictures it carries named under them."""
+    if not images:
+        return text
+    lines = "\n".join(f"[Picture attached: {p}]" for p in images)
+    return f"{text}\n\n{lines}" if (text or "").strip() else lines
+
+
+def openai_messages(messages: list) -> list:
+    """Messages for an OpenAI-style API (the cloud providers, ollama): a
+    message with pictures becomes text and image parts; none keeps `images`."""
+    out = []
+    for m in messages:
+        imgs = m.get("images")
+        if not imgs:
+            out.append({k: v for k, v in m.items() if k != "images"} if "images" in m else m)
+            continue
+        parts = [{"type": "text", "text": m.get("content") or ""}]
+        for path in imgs:
+            try:
+                b, media = _b64(path)
+            except OSError:
+                continue
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{media};base64,{b}"}})
+        out.append({**{k: v for k, v in m.items() if k != "images"}, "content": parts})
+    return out
+
+
+def anthropic_blocks(text: str, images: list) -> list:
+    """An Anthropic user turn's content: the pictures, then the words."""
+    blocks = []
+    for path in images:
+        try:
+            b, media = _b64(path)
+        except OSError:
+            continue
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": b}})
+    blocks.append({"type": "text", "text": text or "(a picture)"})
+    return blocks
+
+
+def go_blind(messages: list) -> bool:
+    """For a model that refused a picture: the same messages, changed in
+    place (a retry finds its turn again by identity), as blind_messages()
+    makes them. True when there was a picture to take out."""
+    changed = False
+    for m, b in zip(messages, blind_messages(messages)):
+        if m.get("images"):
+            m["content"] = b["content"]
+            del m["images"]
+            changed = True
+    return changed
+
+
+def blind_messages(messages: list) -> list:
+    """Messages for a model that cannot see: the pictures dropped, and the
+    message saying so (its text already names each file)."""
+    out = []
+    for m in messages:
+        if not m.get("images"):
+            out.append({k: v for k, v in m.items() if k != "images"} if "images" in m else m)
+            continue
+        n = len(m["images"])
+        out.append({**{k: v for k, v in m.items() if k != "images"},
+                    "content": (m.get("content") or "")
+                    + f"\n\n[{'A picture was' if n == 1 else f'{n} pictures were'} sent with this, "
+                      "but this model cannot see pictures: it has only the file's path. Say so.]"})
+    return out
 
 
 MAP = {"draw_chart": lambda args: draw_chart(**(args or {})),

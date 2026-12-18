@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 
-from vibe import allow, jobs, modes, providers, routines, runner, spend
+from vibe import allow, jobs, modes, pictures, providers, routines, runner, spend
 from vibe.routines import RoutineError
 
 _VALUED = {"provider", "model", "mode", "budget", "routine", "agent", "flow",
@@ -25,7 +25,7 @@ _FLAGS = {"unattended", "no-notify", "off", "replace", "background", "quiet",
           "all"}
 # Options that may be given more than once, each adding one value. ⚠ NOT
 # comma-split: a command rule (`bash:echo a,b`) may contain a comma.
-_MULTI = {"allow"}
+_MULTI = {"allow", "image"}
 
 
 def _opts(argv: list[str], valued=_VALUED, flags=_FLAGS) -> tuple[list[str], dict]:
@@ -80,19 +80,28 @@ def _usd(x: float) -> str:
 
 RUN_USAGE = """usage: vibe run "<task>" [--agent NAME | --flow NAME] [--provider P] [--model M]
                 [--mode agent|plan|ask] [--budget USD] [--allow RULE]…
-                [--unattended] [--no-notify]
+                [--image PATH]… [--unattended] [--no-notify]
        vibe run --routine NAME
 
 --agent gives the task to a member of the crew (`vibe crew`); --flow carries
 it through a workflow (`vibe flow`). --allow lets the run do one thing without
-asking — see `vibe routine allow`."""
+asking — see `vibe routine allow`. --image sends a picture with the task
+(PNG, JPEG, GIF or WebP; up to four)."""
 
 
 def verb_run(argv: list[str], confirm=None) -> int:
     """`confirm` is the terminal's yes/no prompt; it is used only when a person
     is at a terminal and --unattended was not given."""
     try:
-        pos, opt = _opts(argv)
+        pos, opt = _opts(argv, valued=_VALUED | {"image"})
+        images = []
+        for path in opt.get("image") or []:
+            full, why = pictures.attachable(path)
+            if why:
+                raise RoutineError(f"--image {path}: {why}")
+            images.append(full)
+        if len(images) > 4:
+            raise RoutineError("at most four pictures go with one task")
         if opt.get("routine"):
             r = routines.load(opt["routine"])
             return runner.run(r["task"], routine=r["name"],
@@ -126,7 +135,7 @@ def verb_run(argv: list[str], confirm=None) -> int:
                           agent=opt.get("agent", ""),
                           flow=opt.get("flow", ""),
                           notify=bool(opt.get("unattended")) and not opt.get("no-notify"),
-                          confirm=confirm if attended else None)
+                          confirm=confirm if attended else None, images=images)
     except RoutineError as e:
         print(f"vibe run: {e}")
         return 2
