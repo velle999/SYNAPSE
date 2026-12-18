@@ -109,7 +109,12 @@ pkgver=0.1.0
 #   vibe 50's station (vibe/station.py) through assistant_bridge; nothing is
 #   drawn without it. "Crew at work" in the gear turns it off (chibi-llm
 #   b36913c, tools/check-station.py).
-pkgrel=41
+# 42: WHAT THE CREW LEARNED. vibe 59 keeps a lesson from a rating, a
+#   correction typed after a piece of work, or a rule, and its station carries
+#   the newest; she sparkles each new one — who learned it and the lesson,
+#   green keep doing, amber avoid, violet a rule — and cheers when idle. The
+#   first snapshot only primes (chibi-llm 1248c12, tools/check-station.py).
+pkgrel=42
 pkgdesc="Chibi — voice-interactive AI companion, with a sentinel aspect over synguard's security feed"
 arch=('x86_64')   # binary wheels (ctranslate2, onnxruntime, opencv) are arch-specific
 url="https://github.com/velle999/chibi-llm"
@@ -123,7 +128,7 @@ url="https://github.com/velle999/chibi-llm"
 license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0')
 
 # Pinned upstream commit — bump alongside pkgrel when rolling the app.
-_commit=b36913cc0eaab52396707df9637dd12737823229
+_commit=1248c1214c38b3a774c7d2e7a7430a0b3ef1b48a
 
 # Runtime deps.
 #
