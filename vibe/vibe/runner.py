@@ -153,6 +153,7 @@ def _report(routine: str, job: str, status: str, error: str = "",
             return
         head = {"done": "done", "skipped": "not run", "failed": "failed",
                 "stopped": "stopped" if error == STOPPED_BY_PERSON
+                           else "stopped by E-STOP" if "E-STOP" in error
                            else "stopped by its spending limit"}.get(status, status)
         if refused and status == "done":
             head = f"done, but {jobs.not_allowed(refused)}"
@@ -271,6 +272,19 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
                 model=providers.model(name), mode=mode, agent=agent,
                 origin=origin, flow=flow)
 
+    # ⛔ E-STOP IS CHECKED HERE, where a run starts — not where one is
+    # scheduled — so a routine turned on again while held is held too.
+    # Not run, not failed: nothing is reported for it as a failure.
+    from vibe import halt
+    if halt.held() is not None:
+        why = halt.WHY
+        jobs.event(job, "skipped", why)
+        jobs.finish(job, "skipped", error=why)
+        print(f"not run: {why} — `vibe resume` starts work again", file=out)
+        if confirm is None:
+            _report(reporter[0], job, "skipped", why, kind=reporter[1])
+        return EXIT_STOPPED
+
     from vibe import allow as allow_mod
     try:
         rules = allow_mod.parse(allow)
@@ -387,7 +401,9 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
             status, error = "stopped", m.stop_reason
             jobs.event(job, "stopped", m.stop_reason)
     except Stopped:
-        status, error = "stopped", STOPPED_BY_PERSON
+        from vibe import halt
+        status, error = "stopped", (halt.STOPPED if halt.held() is not None
+                                    else STOPPED_BY_PERSON)
         text = "".join(last).strip() or "".join(everything).strip()
         jobs.event(job, "stopped", error)
     except Exception as e:                        # noqa: BLE001

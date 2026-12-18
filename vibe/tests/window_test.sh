@@ -707,5 +707,54 @@ for size in "460 380" "1200 800"; do
     check "with nothing attached, Enter on no words sends nothing, at $w wide" "nothing" "$(field AEMPTY "$at")"
 done
 
+# ── E-STOP: the banner while everything is stopped (serve S halted) ─────────
+haltprobe() {  # haltprobe <width> <height>
+    python3 - "$QML" "$1" "$2" > "$T/haltprobe.qml" <<'PY'
+import json, sys
+src, w, h = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function rec() { return Array.prototype.slice.call(arguments).map(encodeURIComponent).join("\\t") }
+    property real chatTop: 0
+    Timer { running: true; interval: 1200; onTriggered: {
+        root.chatTop = chat.mapToItem(null, 0, 0).y
+        root.onRecord(root.rec("S", "halted", %s))
+        h2.start() } }
+    Timer { id: h2; interval: 400; onTriggered: {
+        console.log("HSHOWN=" + haltBar.visible + "," + (haltText.text.indexOf("since Fri 14:02, from the phone") > 0))
+        var bar = haltBar.mapToItem(null, 0, 0)
+        console.log("HPUSH=" + (chat.mapToItem(null, 0, 0).y >= bar.y + haltBar.height - 1)
+                    + "," + (chat.mapToItem(null, 0, 0).y > root.chatTop))
+        var b = haltResume.mapToItem(null, 0, 0)
+        console.log("HFIT=" + (b.x + haltResume.width <= root.width) + "," + (haltText.width > 40))
+        haltResumeArea.clicked(null)
+        console.log("HRESUME=" + root.lastSent)
+        root.onRecord(root.rec("S", "halted", ""))
+        h3.start() } }
+    Timer { id: h3; interval: 400; onTriggered: {
+        console.log("HGONE=" + haltBar.visible + "," + (Math.abs(chat.mapToItem(null, 0, 0).y - root.chatTop) < 1))
+        Qt.quit() } }
+""" % (w, h, json.dumps(json.dumps({"since": "since Fri 14:02, from the phone"}))) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/haltprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    hp=$(haltprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$hp")
+    check "the E-STOP banner loads with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$hp" | head -5
+    check "while held, the banner says so, and since when and from where, at $w wide" "true,true" "$(field HSHOWN "$hp")"
+    check "…pushing the conversation down rather than covering it, at $w wide" "true,true" "$(field HPUSH "$hp")"
+    check "…with Resume inside the window and room for the words, at $w wide" "true,true" "$(field HFIT "$hp")"
+    check "…and Resume sends resume, at $w wide" "resume" "$(field HRESUME "$hp")"
+    check "resumed, the banner goes and the conversation is where it was, at $w wide" "false,true" "$(field HGONE "$hp")"
+done
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

@@ -1209,6 +1209,11 @@ FloatingWindow {
     // Pictures waiting to go with the next line ([{path, name, w, h}], the
     // engine's S attached), and whether one is being dragged over the window.
     property var attached: []
+    // E-STOP (vibe/halt.py): held, and since when and from where — the
+    // engine's S halted, which it re-sends when the phone or a terminal
+    // changes it.
+    property bool haltedOn: false
+    property string haltedSince: ""
     property bool dropping: false
     // The last command sent to the engine, for tests/window_test.sh.
     property string lastSent: ""
@@ -1515,6 +1520,11 @@ FloatingWindow {
             else if (a === "linger")   root.lingerOn = (b === "on")
             else if (a === "learning") root.learningOn = (b === "on")
             else if (a === "attached") { try { root.attached = JSON.parse(b) } catch (e) { root.attached = [] } }
+            else if (a === "halted") {
+                root.haltedOn = b !== ""
+                try { root.haltedSince = b !== "" ? (JSON.parse(b).since || "") : "" }
+                catch (e) { root.haltedSince = "" }
+            }
             else if (a === "reset")    { log.clear(); root.flowRuns = ({}) }
             root.firstRecord = true
         } else if (tag === "V") {
@@ -2014,6 +2024,17 @@ FloatingWindow {
 
                     SynMenuSeparator {}
 
+                    // E-STOP: every run stopped and none started until
+                    // Resume. It says which way it goes, as the focus timer
+                    // does — this is the one entry that must never be a
+                    // coin toss.
+                    SynMenuItem {
+                        text: root.haltedOn ? "Resume after E-STOP" : "E-STOP — stop everything"
+                        onTriggered: root.send(root.haltedOn ? "resume" : "estop")
+                    }
+
+                    SynMenuSeparator {}
+
                     // ⚠ HIDDEN, NOT GREYED, where the box cannot do it. A
                     // microphone that cannot be pressed is a question the user
                     // has to go and answer somewhere else; no microphone is a
@@ -2295,9 +2316,61 @@ FloatingWindow {
             }
         }
 
+        // While everything is stopped it says so, over the conversation and
+        // not on top of it, with the one button that ends it.
+        Rectangle {
+            id: haltBar
+            visible: root.haltedOn
+            anchors { top: head.bottom; left: parent.left; right: parent.right }
+            height: visible ? Math.max(root.ui(36), haltText.implicitHeight + root.ui(12)) : 0
+            color: Qt.rgba(root.cBad.r, root.cBad.g, root.cBad.b, 0.16)
+            Rectangle {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 1
+                color: root.cBad
+            }
+            Text {
+                id: haltText
+                anchors { left: parent.left; leftMargin: 12; right: haltResume.left; rightMargin: 10
+                          verticalCenter: parent.verticalCenter }
+                text: "⛔ E-STOP: everything is stopped"
+                      + (root.haltedSince !== "" ? " (" + root.haltedSince + ")" : "")
+                      + ". Nothing starts until you resume."
+                wrapMode: Text.Wrap
+                color: root.cText
+                font.family: root.uiFont || "sans-serif"
+                font.pixelSize: root.ui(12)
+            }
+            Rectangle {
+                id: haltResume
+                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                width: haltResumeText.implicitWidth + root.ui(20)
+                height: root.ui(26)
+                radius: root.ui(5)
+                color: haltResumeArea.containsMouse ? Qt.lighter(root.cPanel, 1.3) : root.cPanel
+                border.width: 1
+                border.color: root.cBad
+                Text {
+                    id: haltResumeText
+                    anchors.centerIn: parent
+                    text: "Resume"
+                    color: root.cText
+                    font.family: root.uiFont || "sans-serif"
+                    font.pixelSize: root.ui(12)
+                }
+                MouseArea {
+                    id: haltResumeArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.send("resume")
+                }
+            }
+        }
+
         ListView {             // the conversation
             id: chat
-            anchors { top: head.bottom; left: parent.left; bottom: ask.top
+            anchors { top: haltBar.bottom; left: parent.left; bottom: ask.top
                       right: root.panelOn ? panel.left : parent.right }
             anchors.margins: 10
             // Room for the rating strip, so it never sits over the answer it
@@ -2424,7 +2497,7 @@ FloatingWindow {
         Rectangle {
             id: panel
             visible: root.panelOn
-            anchors { top: head.bottom; right: parent.right; bottom: ask.top }
+            anchors { top: haltBar.bottom; right: parent.right; bottom: ask.top }
             width: root.panelOn ? Math.min(root.ui(320), Math.round(root.width * 0.34)) : 0
             color: root.isLight ? Qt.darker(root.cBg, 1.04) : Qt.lighter(root.cBg, 1.5)
 
@@ -2966,6 +3039,7 @@ FloatingWindow {
                             ["/station", "who on the crew is working now, and on what"],
                             ["/usage",   "what was used, day by day, the last 20 weeks"],
                             ["/attach",  "a picture to send with your next message — or drop one on the window"],
+                            ["/estop",   "E-STOP: stop every run, and start none until /resume"],
                             ["/mcp",     "MCP servers whose tools it may use — add, import, login, tools, allow, rm"],
                             ["/skill",   "skills it loads for a kind of task — new, add, show, on, off, rm"],
                             ["/channel", "the chat app — add telegram|discord|slack, pair, set, test"]]

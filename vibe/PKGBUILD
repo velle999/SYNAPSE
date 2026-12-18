@@ -544,7 +544,29 @@ pkgver=0.1.0
 #   way, the answer saying so. The code-block retry keeps the turn's pictures.
 #   Both stores prune by age, not by id. pictures_test +54; window_test +16;
 #   chatapps_test pins files:read.
-pkgrel=64
+# 65: E-STOP (StarNet 0.16.0: "asking an agent to E-STOP now stops everything
+#   even after scheduling was turned back on"). vibe/halt.py: a hold kept in
+#   data_dir()/estop.json (it outlasts a reboot). `vibe estop`, /estop in the
+#   window, the REPL and the chat app, the window's menu, and "stop
+#   everything" (e-stop, emergency stop, halt…) said anywhere hold it and
+#   SIGTERM every run going in a process of its own — `vibe run`, a chat job,
+#   a webhook's, a workflow run, found by /proc cmdline, never the window's
+#   engine, a REPL or itself; held again, it sweeps again. Every model loop
+#   checks it before each round, so a turn in the window, a crew member and a
+#   workflow step stop at their next step, and a workflow starts no further
+#   step (flows._over). While held: runner records a run as not run (skipped,
+#   so a routine is no failure report) — checked where a run starts, so a
+#   routine turned on again is held too; `vibe routine run` and /run refuse;
+#   the chat app answers a task with how to resume and /status says so; a
+#   webhook gets 503; the window and the REPL answer a line without a model;
+#   `vibe jobs` says so first. A run SIGTERM'd while held records "stopped by
+#   E-STOP" (its report says so). The window: S halted ({"since"} or ""),
+#   re-sent when the phone or a terminal changes it (the engine looks every 2
+#   s); a red band under the title with Resume; ☰ ▸ E-STOP — stop everything /
+#   Resume after E-STOP. `vibe resume`, /resume, "resume" (only while held)
+#   end it. Shortcuts that never reach a model still run. tests/estop_test.py
+#   66; window_test +12.
+pkgrel=65
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

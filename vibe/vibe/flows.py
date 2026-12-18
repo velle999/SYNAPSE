@@ -675,7 +675,12 @@ def _brief(ctx: _Ctx, inp: str, frm: str, how: str, note: str = "") -> str:
 
 
 def _over(ctx: _Ctx) -> str:
-    from vibe import spend
+    """Why the workflow stops before its next step: E-STOP, or a spending
+    limit; "" to go on."""
+    from vibe import halt, spend
+    why = halt.why()
+    if why:
+        return why
     why = spend.over(ctx.conductor.job, ctx.conductor.job_cap)
     if not why and ctx.turn_job:
         why = spend.over(ctx.turn_job, ctx.turn_cap)

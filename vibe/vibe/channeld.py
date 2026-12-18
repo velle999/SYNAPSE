@@ -61,6 +61,8 @@ COMMANDS = [
     ("jobs", "the last runs", ""),
     ("job", "one run, by its ID from jobs", "ID"),
     ("stop", "stop what is running, or one run by its ID", "ID?"),
+    ("estop", "E-STOP: stop every run, and start none until /resume", ""),
+    ("resume", "start work again after an E-STOP", ""),
     ("new", "start a fresh conversation", ""),
     ("routines", "the routines", ""),
     ("run", "run a routine now", "NAME"),
@@ -83,6 +85,7 @@ A message carries on from the last few unless you send {p}new, or six hours have
 {p}status — what is running, and today's spend
 {p}jobs — the last runs · {p}job ID — one of them
 {p}stop — stop what is running · {p}stop ID — one
+{p}estop — stop everything, and start nothing until {p}resume ("stop everything" works too)
 {p}new — start a fresh conversation
 {p}routines — the routines · {p}run NAME — run one now
 {p}crew — the crew · {p}flows — the workflows
@@ -462,6 +465,12 @@ class Daemon:
         if not text and not photos:
             self.reply(ev, "I read words and pictures, and that was neither.")
             return
+        # "stop everything" is an E-STOP, and while held "resume" ends it.
+        from vibe import halt
+        halt_ask = "" if cmd else halt.asked(text)
+        if halt_ask:
+            self.command(ev, halt_ask, "")
+            return
         word = text.lower().rstrip(".!")
         if not cmd and not photos and (word in YES or word in NO):
             said = self._answer_by_text(ev, "yes" if word in YES else "no")
@@ -506,7 +515,10 @@ class Daemon:
         return live
 
     def start_job(self, ev: dict, text: str, photos: list | None = None) -> None:
-        from vibe import spend
+        from vibe import halt, spend
+        if halt.held() is not None:
+            self.reply(ev, halt.said_held(f"{self.p}resume"))
+            return
         agent = flow = ""
         if text.startswith("@"):
             name, _, rest = text[1:].partition(" ")
@@ -560,6 +572,7 @@ class Daemon:
         fn = {"start": self.cmd_help, "help": self.cmd_help,
               "status": self.cmd_status, "jobs": self.cmd_jobs,
               "job": self.cmd_job, "stop": self.cmd_stop, "new": self.cmd_new,
+              "estop": self.cmd_estop, "resume": self.cmd_resume,
               "routines": self.cmd_routines, "run": self.cmd_run,
               "crew": self.cmd_crew, "flows": self.cmd_flows, "xp": self.cmd_xp,
               "usage": self.cmd_usage,
@@ -604,7 +617,11 @@ class Daemon:
         rows = self._live_rows()
         with self.lock:
             waiting = sum(1 for q in self.questions.values() if not q.event.is_set())
+        from vibe import halt
         lines = [f"Listening as @{self.bot.lstrip('@')}." if self.bot else "Listening."]
+        if halt.held() is not None:
+            lines.append(f"E-STOP: everything is stopped ({halt.since() or 'held'}). "
+                         f"{self.p}resume starts work again.")
         lines.append(f"Running: {len(rows)}" if rows else "Nothing is running.")
         lines += [f"  {self._what(r)}" for r in rows]
         if waiting:
@@ -660,6 +677,15 @@ class Daemon:
                 stopped.append(f"{self._what(r)} — could not stop it: {e}")
         self.reply(ev, "Stopping:\n" + "\n".join(f"  {s}" for s in stopped))
 
+    def cmd_estop(self, ev, arg):
+        from vibe import halt
+        who = ev.get("name") or "the chat app"
+        self.reply(ev, halt.said_estop(halt.hold(f"the chat app ({who})"), f"{self.p}resume"))
+
+    def cmd_resume(self, ev, arg):
+        from vibe import halt
+        self.reply(ev, halt.said_resume(halt.release()))
+
     def cmd_new(self, ev, arg):
         self.convo.pop(ev["chat"], None)
         self.follow.pop(ev["chat"], None)
@@ -693,6 +719,10 @@ class Daemon:
             r = routines.load(arg.split()[0].lower())
         except RoutineError as e:
             self.reply(ev, str(e))
+            return
+        from vibe import halt
+        if halt.held() is not None:
+            self.reply(ev, halt.said_held(f"{self.p}resume"))
             return
         rc, msg = routines._systemctl("start", "--no-block",
                                       routines.service_name(r["name"]))

@@ -9,7 +9,7 @@ from typing import Iterator
 
 import vibe.config as cfg
 from vibe import cloud, modes
-from vibe import providers, spend
+from vibe import halt, providers, spend
 from vibe import chibi_bridge
 from vibe import personas
 from vibe import companion_tools
@@ -732,6 +732,16 @@ class VibeModel:
             _loop_count += 1
             if _loop_count > _MAX_TOOL_LOOPS:
                 yield "\n[max tool iterations reached — stopping]\n"
+                return
+
+            # ── E-STOP, before every request: a turn going when everything was
+            # stopped stops here, in the window, a run or a crew member alike.
+            _held = halt.why()
+            if _held:
+                self.stop_reason = _held
+                yield f"\n[stopped: {_held}]\n"
+                self._messages.append({"role": "assistant",
+                                       "content": f"[stopped: {_held}]"})
                 return
 
             # ── The spending limits, before every paid request ───────────────

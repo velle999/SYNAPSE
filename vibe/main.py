@@ -405,6 +405,16 @@ def _verb_learn(argv) -> int:
     return learn_cli.verb_learn(argv)
 
 
+def _verb_estop(argv) -> int:
+    from vibe import halt
+    return halt.verb_estop(argv)
+
+
+def _verb_resume(argv) -> int:
+    from vibe import halt
+    return halt.verb_resume(argv)
+
+
 def _verb_usage(argv) -> int:
     from vibe import usage
     return usage.verb_usage(argv)
@@ -840,6 +850,8 @@ _VERBS = {
     "learn": _verb_learn,
     "station": _verb_station,
     "usage": _verb_usage,
+    "estop": _verb_estop,
+    "resume": _verb_resume,
     "mcp": _verb_mcp,
     "skill": _verb_skill,
     "skills": _verb_skill,
@@ -907,6 +919,15 @@ def main():
         # ── Slash commands ───────────────────────────────────────────
         # `vibe crew add …` typed here is `/crew add …` (see _REPL_VERBS).
         text = slashform.as_slash(text, _REPL_VERBS)
+        # E-STOP: "stop everything" (or /estop) and, while held, "resume".
+        from vibe import halt as _halt
+        _ask = _halt.asked(text) or {"/estop": "estop", "/resume": "resume"}.get(text.strip().lower(), "")
+        if _ask == "estop":
+            console.print(_halt.said_estop(_halt.hold("the terminal"), "/resume"), markup=False)
+            continue
+        if _ask == "resume":
+            print_info(_halt.said_resume(_halt.release()))
+            continue
         if text.startswith("/"):
             cmd = text.split()[0].lower()
             rest = text[len(cmd):].strip()
@@ -1105,6 +1126,7 @@ def main():
         # already resident, so this buys accuracy rather than the cold-start
         # time it saves in the window — and accuracy was the reason: the local
         # model emitted the call for "open downloads" in 2 runs out of 8.
+        # While held, no line reaches a model; the shortcuts below it still run.
         _hit = None if attached else _intents.match(text)
         if _hit is not None:
             if _hit.answer:
@@ -1118,6 +1140,9 @@ def main():
         # ── Chat ─────────────────────────────────────────────────────
         # A line that corrects the last piece of work is kept first, so the
         # redo it asks for is briefed with it — and it is still answered.
+        if _halt.held() is not None:
+            print_info(_halt.said_held("/resume"))
+            continue
         rc = follow.hear(text)
         _learned(rc)
         images, attached[:] = list(attached), []

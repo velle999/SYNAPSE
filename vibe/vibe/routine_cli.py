@@ -343,6 +343,10 @@ def _set_enabled(name: str, on: bool) -> int:
 
 def _run_now(name: str, opt: dict) -> int:
     r = routines.load(name)
+    from vibe import halt
+    if halt.held() is not None:
+        print(f"not run: {halt.WHY} — `vibe resume` starts work again")
+        return runner.EXIT_STOPPED
     if opt.get("background"):
         # The window's way: its own process, under the same unit the timer
         # starts, so it cannot touch the window's backend or block its turn.
@@ -474,6 +478,10 @@ def verb_jobs(argv: list[str]) -> int:
             print(JOBS_USAGE)
             return 2
     rows = jobs.recent(n)
+    from vibe import halt
+    if halt.held() is not None:
+        print(f"E-STOP: everything is stopped ({halt.since() or 'held'}) — "
+              f"`vibe resume` starts work again\n")
     if not rows:
         print("no runs yet — `vibe run \"<task>\"`, or a routine")
         return 0

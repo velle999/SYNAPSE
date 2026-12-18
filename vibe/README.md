@@ -393,6 +393,17 @@ webhook jobs run at once; past either the caller gets `429` or `503` with
 `vibe hook listen` moves it: `vibe hook add` turns it on, removing the last hook
 turns it off, and its server runs only while it is being called.
 
+**E-STOP stops everything.** `vibe estop` stops every run going — routines,
+webhooks' runs, tasks from the chat app, `vibe run`, the crew and workflows —
+and starts none until `vibe resume`. A routine turned on again is held too. A
+turn in the chat window stops at its next step. "stop everything" typed in the
+window, at the `vibe ❯` prompt or to the chat app's bot does the same, and
+there **Resume**, `/resume` or "resume" ends it. While it holds, the window
+says so in a band under its title, the chat app answers a task with how to
+resume, a webhook is answered `503`, and `vibe jobs` says so first. Everyday
+requests that never reach a model, such as "open downloads", still work.
+`vibe estop status` says whether it holds.
+
 **It can hand work to a crew.**
 
 ```bash
@@ -750,6 +761,7 @@ default), only the ones that did not finish or were not allowed something
 | `/status` | what is running, open questions, and today's spend |
 | `/jobs`, `/job ID` | the last runs; one run in full |
 | `/stop`, `/stop ID` | stop the tasks and routines that are running |
+| `/estop`, `/resume` | E-STOP: stop every run and start none until `/resume` ("stop everything" works too) |
 | `/new` | start a fresh conversation |
 | `/routines`, `/run NAME` | the routines; run one now |
 | `/crew` | the crew |
@@ -879,6 +891,7 @@ is written down.
 - Reports what this machine actually is — CPU, memory, GPUs, drives — read off the machine, never guessed
 - Answers with a chart or a picture: drawn in the chat window, as text in the terminal, a photo in the chat app
 - Looks at a picture you send: dropped on the chat window, `/attach PATH`, `vibe run --image`, or a photo to the chat app's bot
+- E-STOP: `vibe estop`, "stop everything" or the window's menu stops every run and starts none until resumed
 - System control: GPU stats, process management, systemd services, network info
 - Qwen3/Qwen3.5 thinking mode (chain-of-thought reasoning, toggleable at runtime)
 - Streaming output with Rich UI

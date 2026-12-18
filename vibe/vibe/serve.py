@@ -52,6 +52,8 @@ quotes can contain bytes that are not valid UTF-8.
 Commands:
 
   ask TEXT               answer this (with the pictures attached, if any)
+  estop                  E-STOP: stop every run, start none until resume
+  resume                 start work again; S halted says which, as {"since"} or ""
   attach PATH            a picture to send with the next line; S attached says
                          which are waiting, as [{"path","name","w","h"}]
   detach [PATH]          take one off, or every one
@@ -103,7 +105,7 @@ from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wak
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
 from vibe import asking, flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage
-from vibe import pictures, xp, xp_cli
+from vibe import halt, pictures, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -260,6 +262,7 @@ class Server:
         # Pictures to send with the next line (attach / detach, or dropped on
         # the window): paths, at most ATTACH_MAX.
         self._attach: list[str] = []
+        self._halted_seen = False
         self._serial = itertools.count(1)
         self._turn: threading.Thread | None = None
         self._pending: dict[str, dict] = {}
@@ -310,6 +313,7 @@ class Server:
         self.wire.rec("V", "reading", "yes" if self.speaking else "no")
         self.wire.rec("V", "wake", "on" if (self._wake and self._wake.running) else "off")
         self.wire.rec("S", "learning", "on" if learn.enabled() else "off")
+        self.emit_halted()
         self.wire.rec("S", "ready", "yes" if self.model else "no")
 
     # ── the companion, as facts rather than as printed lines ────────────
@@ -507,6 +511,29 @@ class Server:
         slot["allow"] = allow
         slot["event"].set()
 
+    # ── E-STOP (vibe/halt.py) ───────────────────────────────────────────
+    def emit_halted(self) -> None:
+        """S halted: {"since"} while everything is stopped, "" when not."""
+        h = halt.held()
+        self._halted_seen = h is not None
+        self.wire.rec("S", "halted", "" if h is None else
+                      json.dumps({"since": halt.since()}, ensure_ascii=False))
+
+    def _watch_halt(self) -> None:
+        """An E-STOP from the phone or a terminal reaches the window too: the
+        file is looked at every two seconds, and a change is said."""
+        while not self._stop.wait(2.0):
+            if (halt.held() is not None) != self._halted_seen:
+                self.emit_halted()
+
+    def estop(self) -> None:
+        self.wire.rec("K", halt.said_estop(halt.hold("the chat window"), "Resume, above"))
+        self.emit_halted()
+
+    def resume(self) -> None:
+        self.wire.rec("K", halt.said_resume(halt.release()))
+        self.emit_halted()
+
     # ── pictures to send with the next line ─────────────────────────────
     ATTACH_MAX = 4
 
@@ -608,6 +635,11 @@ class Server:
         if verb == "host":
             self.wire.rec("U", text)
             self.set_host(dec(rest).strip() if rest.strip() else "")
+            return True
+        if verb in ("estop", "resume"):
+            self.wire.rec("U", text)
+            self.estop() if verb == "estop" else self.resume()
+            self.wire.rec("E", "", "")
             return True
         # A picture for the next line: `/attach PATH`, `/attach` lists them,
         # `/detach` takes them all off.
@@ -848,6 +880,14 @@ class Server:
         self._turn_corrected = False
         model_turn = False
         text = as_slash(text, self._WINDOW_VERBS)
+        # "stop everything" is an E-STOP, and while held "resume" ends it —
+        # both said back without a model.
+        halt_ask = halt.asked(text)
+        if halt_ask:
+            self.wire.rec("U", text)
+            self.estop() if halt_ask == "estop" else self.resume()
+            self.wire.rec("E", "", "")
+            return
         if self._flow_run(text) is None and self._slash(text):
             return
         # The pictures attached go with this line, and are shown with it.
@@ -869,6 +909,9 @@ class Server:
             # as they happen and ask in this window, which the slash table's
             # captured output could not do.
             run = self._flow_run(text)
+            if run is not None and halt.held() is not None:
+                self.wire.rec("A", halt.said_held("Resume, above"))
+                return
             if run is not None:
                 if not self.ensure_model():
                     return
@@ -916,6 +959,11 @@ class Server:
             if active == modes.SHELL:
                 self.wire.rec("M", modes.SHELL)
                 self._run_shell(text)
+                return
+
+            # While everything is stopped, no line reaches a model.
+            if halt.held() is not None:
+                self.wire.rec("A", halt.said_held("Resume, above"))
                 return
 
             if not self.ensure_model():
@@ -1028,6 +1076,12 @@ class Server:
             return True
         if verb == "attach":
             self.attach(dec(rest))
+            return True
+        if verb == "estop":
+            self.estop()
+            return True
+        if verb == "resume":
+            self.resume()
             return True
         if verb == "detach":
             self.detach(dec(rest))
@@ -1529,6 +1583,7 @@ class Server:
     def serve(self, stream=None):
         self._publish(wake="off")
         self.emit_state()
+        threading.Thread(target=self._watch_halt, daemon=True).start()
         stream = stream or sys.stdin
         try:
             for line in stream:

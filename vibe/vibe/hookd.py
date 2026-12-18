@@ -119,6 +119,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               {"WWW-Authenticate": "Bearer"})
         if not h.get("enabled", True):
             return self._send(403, {"error": "this webhook is turned off"})
+        from vibe import halt
+        if halt.held() is not None:
+            return self._send(503, {"error": "everything is stopped (E-STOP) until it is resumed"})
         with self.server.lock:
             if hooks.running() >= hooks.MAX_RUNNING:
                 return self._send(503, {"error": "busy — try again shortly"},
