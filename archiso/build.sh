@@ -1458,6 +1458,33 @@ ISO_FILE=$(ls -t "${OUT_DIR}"/*.iso 2>/dev/null | head -1)
 [[ -n "$ISO_FILE" ]] || err "ISO not found in ${OUT_DIR}"
 ok "ISO built: ${ISO_FILE}"
 
+# ── Every library our packages link is in the image ───────────
+#
+# Our packages were compiled above against THIS host's libraries; mkarchiso
+# filled the image from the mirror as it is now. If the host is behind and Arch
+# has moved a soname in between, a program links a library the image does not
+# carry. The first 1.0.3 image shipped synui linked to libdisplay-info.so.3 with
+# only .so.4 aboard: no desktop and no greeter, live or installed. See
+# check-sonames.sh.
+#
+# ⛔ BEFORE the checksums and the signature: an image that fails gets neither,
+# so publish-release.sh (which requires the .sha256) refuses it.
+step "Checking our packages' libraries against the image"
+_sonames_rc=0
+"${SCRIPT_DIR}/check-sonames.sh" "${ISO_FILE}" "${LOCAL_REPO}" || _sonames_rc=$?
+case "$_sonames_rc" in
+    0) ;;
+    1) err "this image cannot run the programs above. They were built against this
+     host's libraries, which are older than the mirror the image came from. Update
+     the host, rebuild what that breaks, then build again:
+       sudo pacman -Syu
+       syn-update apply
+     No checksums or signature were written for $(basename "${ISO_FILE}")." ;;
+    *) err "could not check the image's libraries (above). No checksums or signature
+     were written. Fix the cause, then check it alone with:
+       ./archiso/check-sonames.sh ${ISO_FILE}" ;;
+esac
+
 # ── Checksums ─────────────────────────────────────────────────
 step "Generating checksums"
 cd "${OUT_DIR}"

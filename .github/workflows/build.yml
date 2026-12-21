@@ -150,7 +150,11 @@ jobs:
             wayland-utils foot kitty grim ttf-dejavu \
             ffmpeg fontconfig \
             mesa libglvnd \
-            xorg-xwayland
+            xorg-xwayland \
+            squashfs-tools libisoburn
+        # squashfs-tools/libisoburn: the soname check's suite builds small real
+        # ISOs (mksquashfs, xorriso) to read them back the way build.sh does.
+        #
         # xorg-xwayland: without it smoke test 13 (an X11 toplevel re-mapped 6
         # times leaks no frames) SKIPS rather than runs — the frame-leak guard
         # was silently not being enforced in CI at all.
@@ -473,6 +477,14 @@ jobs:
         run: |
           su builder -c ./tools/tests/sign_iso_test.sh || rc=$?
           [ "${rc:-0}" = 0 ] || [ "${rc:-0}" = 77 ] || exit "$rc"
+
+      # build.sh compiles our packages against the build host's libraries and
+      # mkarchiso fills the image from the mirror, so a host behind the mirror
+      # links a soname the image no longer carries (the first 1.0.3 image: synui
+      # on libdisplay-info.so.3, only .so.4 aboard). check-sonames.sh reads a
+      # built ISO and fails that. Small real ISOs built in a temporary directory.
+      - name: the ISO's soname check fails a library that moved, and only that
+        run: ./tools/tests/check_sonames_test.sh
 
       # The language chosen at boot, and the two places it has to reach: the
       # SCREEN (a Linux VT cannot draw CJK, Arabic or Devanagari — 512 glyphs,
