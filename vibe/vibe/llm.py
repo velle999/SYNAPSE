@@ -97,6 +97,8 @@ recoverable; a failure reported as a success is not.
 
 ## Environment
 - Working directory: {cwd}
+- Home directory: {home} — `~`. The user's Documents, Downloads and other \
+folders are under it; never guess a /home/<name> path.
 - Arch Linux. `synpkg` or pacman; never apt/apt-get/brew.
 - Python packages: pip inside the active virtualenv, not system pip.
 
@@ -406,7 +408,11 @@ class VibeModel:
                     memory_section = f"\n## Memory from previous sessions\n{content}\n"
             except Exception:
                 pass
-        system_content = SYSTEM_PROMPT.format(cwd=cwd, memory_section=memory_section)
+        # ⚠ HOME, NOT ONLY cwd. Asked for "Documents/hedge.txt", the local model
+        # wrote /home/friend/Documents/hedge.txt: it knew the folder lives in a
+        # home and had to invent one.
+        system_content = SYSTEM_PROMPT.format(cwd=cwd, home=str(Path.home()),
+                                              memory_section=memory_section)
         # ⛔ APPENDED, NEVER SUBSTITUTED. The persona is a voice; everything
         # above it — the tools, this desktop's facts, and the rule about when
         # NOT to reach for a tool — is what makes this an assistant rather than

@@ -705,6 +705,103 @@ check("...and is rewritten when it goes", out.getvalue().endswith("then `/mcp to
       out.getvalue())
 check("isatty and friends are the real stream's", w.isatty() is out.isatty())
 
+# ─────────────────────────────────────────────────────────────────────────────
+# ⛔ WHAT THIS EXISTS TO CATCH. On the local model "Hand this to the researcher:
+# what files are in my Documents folder?" never reached the researcher: the
+# assistant listed the folder itself, and the rating credited "assistant".
+print("12. a line that names who should do it")
+on_crew = sorted(x["name"] for x in crew.members())
+check("the crew this section names", {"coder", "researcher"} <= set(on_crew), on_crew)
+for line, want in (
+        ("Hand this to the researcher: what files are in my Documents folder?",
+         ("researcher", "what files are in my Documents folder")),
+        ("Ask the researcher to read Documents/Budget 2026.csv and tell me which month cost the most",
+         ("researcher", "read Documents/Budget 2026.csv and tell me which month cost the most")),
+        ("Ask the researcher what is in my Budget 2026.csv",
+         ("researcher", "what is in my Budget 2026.csv")),
+        ("please have the coder fix the typo in a.txt", ("coder", "fix the typo in a.txt")),
+        ("give it to my researcher — find the boiler manual",
+         ("researcher", "find the boiler manual")),
+        ("@coder rename a.txt to b.txt", ("coder", "rename a.txt to b.txt")),
+        ("Researcher: look up the boiler's model number",
+         ("researcher", "look up the boiler's model number")),
+        ("hey vibe, ask the researcher to check the box folder",
+         ("researcher", "check the box folder"))):
+    check(f"{line[:46]!r} is handed to {want[0]}", crew.addressed(line) == want,
+          crew.addressed(line))
+for line in ("ask the writer of Dune who Paul is",          # nobody called writer
+             "ask the researcher of the year what she found",
+             "the researcher's notes are in Documents",
+             "what does a researcher do?",
+             "ask the researcher",                          # no task
+             "!ask the researcher to list /tmp",            # synsh's: a command
+             "?ask the researcher to list /tmp",            # synsh's: the model
+             "/crew add researcher --preset researcher",
+             "researchers: who are they"):
+    check(f"{line[:46]!r} is not a hand-off", crew.addressed(line) is None,
+          crew.addressed(line))
+aside = crew.crew_dir().rename(SCRATCH / "crew-aside-12")
+check("with no crew, nothing is a hand-off",
+      crew.addressed("ask the researcher to check the box folder") is None)
+aside.rename(crew.crew_dir())
+
+seen.clear()
+reply["next"] = [
+    answer("", call("list_dir", {"path": str(SCRATCH / "box")})),
+    answer("It holds one file, a.txt."),
+]
+o = overseer()
+o.job = ""
+pieces = list(crew.direct(o, "researcher", f"list {SCRATCH / 'box'} and say what is in it"))
+check("only the member is asked — no model chooses whether to dispatch",
+      [r["_path"].split("/")[1] for r in seen] == ["groq", "groq"], [r["_path"] for r in seen])
+check("the member sees the task, and only the task",
+      any(f"list {SCRATCH / 'box'}" in (mm.get("content") or "")
+          for mm in seen[0]["messages"] if mm["role"] == "user"))
+check("the window sees the dispatch and the member's tool, as a model's call shows them",
+      starts(pieces) == ["dispatch", "researcher › list_dir"], starts(pieces))
+check("the member's answer is the reply", text_of(pieces).strip() == "It holds one file, a.txt.",
+      text_of(pieces))
+ends = [p.split("\x00")[2] for p in pieces if p.startswith("\x00TOOL_END\x00")]
+check("…and the dispatch record says who answered", ends[-1:] == ["researcher answered"], ends)
+child = jobs.get(f"{o.job}.1")
+check("the ledger has it as job <turn>.1, by researcher, done",
+      child is not None and child["agent"] == "researcher" and child["status"] == "done", child)
+from vibe import xp                     # noqa: E402
+check("⛔ a rating credits the researcher, not the assistant",
+      xp.participants(o.job, assistant=bool(o.worked)) == ["researcher"],
+      xp.participants(o.job, assistant=bool(o.worked)))
+check("the conversation carries it for the next line",
+      o._messages[-1]["content"] == "It holds one file, a.txt."
+      and "Handed to researcher" in o._messages[-2]["content"], o._messages[-2:])
+pieces = list(crew.direct(o, "nobody", "x"))
+check("a name not on the crew is an error record, and nothing is asked",
+      any("nobody on the crew is called 'nobody'" in p for p in pieces) and len(seen) == 2)
+
+# The window: the line is the member's turn, and the rating names the member.
+seen.clear()
+reply["next"] = [
+    answer("", call("list_dir", {"path": str(SCRATCH / "box")})),
+    answer("One file: a.txt."),
+]
+eng.model = None
+recs = turn(f"Hand this to the researcher: list {SCRATCH / 'box'}")
+check("the window hands it over: only the member is asked",
+      [r["_path"].split("/")[1] for r in seen] == ["groq", "groq"], [r["_path"] for r in seen])
+check("…its records are the dispatch and the member's tool",
+      [serve.dec(r[1]) for r in recs if r[0] == "X" and len(r) > 2 and serve.dec(r[2]) == "…"]
+      == ["dispatch", "researcher › list_dir"], recs)
+check("…the answer is the member's",
+      "".join(serve.dec(r[1]) for r in recs if r[0] == "T") == "One file: a.txt.", recs)
+rate = [r for r in recs if r[0] == "R"]
+check("…and the rating offered names the researcher",
+      len(rate) == 1 and serve.dec(rate[0][2]) == "researcher", rate)
+seen.clear()
+reply["next"] = [answer("A researcher looks things up.")]
+recs = turn("what does a researcher do?")
+check("a line that only mentions a member is the assistant's as before",
+      [r["_path"].split("/")[1] for r in seen] == ["or"], [r["_path"] for r in seen])
+
 httpd.shutdown()
 print(f"\n  {npass} passed, {nfail} failed")
 sys.exit(1 if nfail else 0)

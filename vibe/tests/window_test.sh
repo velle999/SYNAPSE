@@ -858,5 +858,82 @@ for size in "460 380" "1200 800"; do
     check "a Done said once there is a conversation is a line of it, at $w wide" "true" "$(field QINLOG "$qp")"
 done
 
+# ── the end of the conversation stays in sight as strips come and go ────────
+#
+# ⛔ WHAT THIS EXISTS TO CATCH. A strip over the input (the rating, the quest's
+# question, an ask) raises the conversation's bottom edge. In a conversation
+# taller than the window that hid the answer's last lines, and "is the view at
+# its end?" — asked AFTER the edge had moved — said no, so the lesson card and
+# /xp that came next stayed below the fold too. An ask's strip did not raise
+# the edge at all, and the conversation ran on under it, showing through.
+stripprobe() {  # stripprobe <width> <height>
+    python3 - "$QML" "$1" "$2" > "$T/stripprobe.qml" <<'PY'
+import sys
+src, w, h = open(sys.argv[1]).read(), sys.argv[2], sys.argv[3]
+i = src.rstrip().rfind("}")
+print(src[:i] + """
+    Component.onCompleted: { root.width = %s; root.height = %s }
+    function rec() { return Array.prototype.slice.call(arguments).map(encodeURIComponent).join("\\t") }
+    function atEnd() { return chat.contentY + chat.height >= chat.contentHeight - 2 }
+    function above(strip) {
+        return chat.mapToItem(null, 0, chat.height).y <= strip.mapToItem(null, 0, 0).y + 0.5
+    }
+    Timer { running: true; interval: 1200; onTriggered: {
+        for (var n = 0; n < 40; n++) root.say("it", "line " + n + " of a reply taller than the window")
+        s2.start() } }
+    Timer { id: s2; interval: 400; onTriggered: {
+        console.log("SSTART=" + (chat.contentHeight > chat.height) + "," + root.atEnd())
+        root.onRecord(root.rec("R", "j1", "assistant researcher"))
+        s3.start() } }
+    Timer { id: s3; interval: 400; onTriggered: {
+        console.log("SRATE=" + rateStrip.visible + "," + root.atEnd() + "," + root.above(rateStrip))
+        root.say("note", "a lesson that came after the rating")
+        s4.start() } }
+    Timer { id: s4; interval: 300; onTriggered: {
+        console.log("SNEXT=" + root.atEnd())
+        root.onRecord(root.rec("C", "c1", "write_file", "{}", "300", "Create ~/hedge.txt (2 lines)"))
+        s5.start() } }
+    Timer { id: s5; interval: 400; onTriggered: {
+        console.log("SASK=" + confirm.visible + "," + root.atEnd() + "," + root.above(confirm))
+        root.onRecord(root.rec("C", "c1", "", "timeout"))
+        s6.start() } }
+    Timer { id: s6; interval: 400; onTriggered: {
+        // Scrolled up to re-read: a strip arriving does not pull them back.
+        chat.contentY = 0
+        root.onRecord(root.rec("R", "j2", "assistant"))
+        s7.start() } }
+    Timer { id: s7; interval: 400; onTriggered: {
+        console.log("SKEPT=" + rateStrip.visible + "," + (chat.contentY < 5))
+        root.onRecord(root.rec("S", "reset", "yes"))
+        s8.start() } }
+    Timer { id: s8; interval: 300; onTriggered: {
+        console.log("SRESET=" + (log.count === 0) + "," + rateStrip.visible + "," + (root.rateJob === ""))
+        root.onRecord(root.rec("R", "", "Kept: 25 XP each."))
+        root.onRecord(root.rec("S", "reset", "yes"))
+        console.log("SNOTE=" + rateStrip.visible + "," + (root.rateNote === ""))
+        Qt.quit() } }
+""" % (w, h) + src[i:])
+PY
+    HOME="$T/home" XDG_RUNTIME_DIR="$T/run" VIBE_BIN="$T/vibe" \
+    QT_QPA_PLATFORM=offscreen GSETTINGS_BACKEND=memory \
+    QT_ASSUME_STDERR_HAS_CONSOLE=1 \
+        timeout 40 quickshell -p "$T/stripprobe.qml" 2>&1
+}
+
+for size in "460 380" "1200 800"; do
+    sp=$(stripprobe $size)
+    w=${size% *}
+    bad=$(grep -cE 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$sp")
+    check "the strips load with no QML errors at $w wide" "0" "$bad"
+    [ "$bad" -eq 0 ] || grep -E 'ReferenceError|TypeError|Cannot assign|is not a type' <<<"$sp" | head -5
+    check "a conversation taller than the window opens at its end, at $w wide" "true,true" "$(field SSTART "$sp")"
+    check "the rating strip keeps the answer's end in sight, above it, at $w wide" "true,true,true" "$(field SRATE "$sp")"
+    check "…and what is said after it follows, at $w wide" "true" "$(field SNEXT "$sp")"
+    check "an ask keeps the end in sight, and the conversation stops above it, at $w wide" "true,true,true" "$(field SASK "$sp")"
+    check "scrolled up, a rating strip does not pull the view down, at $w wide" "true,true" "$(field SKEPT "$sp")"
+    check "a new conversation takes the rating strip with the old one, at $w wide" "true,false,true" "$(field SRESET "$sp")"
+    check "…and a rating's note too, at $w wide" "false,true" "$(field SNOTE "$sp")"
+done
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

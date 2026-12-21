@@ -111,7 +111,7 @@ from vibe import intents, keywords, modes, tools, voice as voicemod, wake as wak
 from vibe import companion_cli, notify, personas
 from vibe import channel_cli, crew_cli, hook_cli, provider_cli, providers, routine_cli, spend
 from vibe import asking, flow_cli, learn, learn_cli, mcp_cli, skill_cli, slashform, station, usage
-from vibe import halt, pictures, quests, xp, xp_cli
+from vibe import crew, halt, pictures, quests, xp, xp_cli
 from vibe import productivity as P
 
 
@@ -1043,6 +1043,22 @@ class Server:
                 self.model.worked = False
                 # A workflow's steps are handed words: a picture goes as its path.
                 self._stream(flows.direct(self.model, run[0], pictures.named(run[1], images)))
+                return
+            # A line that names who on the crew should do it ("ask the
+            # researcher to …"): that member is the turn, as a workflow is —
+            # the local model was never seen to choose `dispatch` itself.
+            # Before synsh and the shortcuts: the person chose who does it.
+            to = crew.addressed(text)
+            if to is not None and halt.held() is not None:
+                self.wire.rec("A", halt.said_held("Resume, above"))
+                return
+            if to is not None:
+                if not self.ensure_model():
+                    return
+                self.wire.rec("M", modes.AGENT if self.mode not in (modes.AGENT, modes.PLAN)
+                              else self.mode)
+                model_turn = True
+                self._stream(crew.direct(self.model, to[0], pictures.named(to[1], images)))
                 return
             # ⚠ A LINE WITH PICTURES IS FOR THE MODEL, whatever its words:
             # synsh, the desktop shortcuts and the shell cannot see them.

@@ -1541,7 +1541,12 @@ FloatingWindow {
                 if (log.count === 0) root.questDoneLine = b
                 else root.say("note", b)
             }
-            else if (a === "reset")    { log.clear(); root.flowRuns = ({}); root.questDoneLine = "" }
+            else if (a === "reset") {
+                log.clear(); root.flowRuns = ({}); root.questDoneLine = ""
+                // The rating asked about a turn that is no longer on screen.
+                root.rateJob = ""; root.rateNote = ""; root.rateAsk = false
+                rateNoteTimer.stop()
+            }
             root.firstRecord = true
         } else if (tag === "V") {
             if (a === "speak")          root.canSpeak = b
@@ -2396,10 +2401,29 @@ FloatingWindow {
                       right: root.panelOn ? panel.left : parent.right }
             anchors.margins: 10
             // Room for the rating strip, so it never sits over the answer it
-            // is asking about.
+            // is asking about — and for an ask, whose fill is a tint: text
+            // under it shows through.
             anchors.bottomMargin: (rateStrip.visible ? rateStrip.height + 10 : 10)
                                   + (questStrip.visible ? questStrip.height : 0)
+                                  + (confirm.visible ? confirm.height : 0)
             clip: true
+
+            // ⛔ A STRIP ARRIVING MUST NOT TAKE THE END OUT OF SIGHT. Raising
+            // the bottom edge leaves contentY where it was, so in a
+            // conversation taller than the window the answer's last lines went
+            // under the fold — and atTail(), asked after the edge had moved,
+            // said no, so every record after it (the lesson, /xp) stayed down
+            // there too. Whether the view WAS at its end is decided against
+            // the height it had before, and the end is put back in sight.
+            // Scrolled up, it stays where the reader left it.
+            property real lastHeight: 0
+            onHeightChanged: {
+                const was = chat.lastHeight
+                chat.lastHeight = chat.height
+                if (was > 0 && (chat.contentHeight <= was ||
+                                chat.contentY >= chat.contentHeight - was - root.followSlack))
+                    Qt.callLater(chat.positionViewAtEnd)
+            }
             spacing: 8
             model: log
 

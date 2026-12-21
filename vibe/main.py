@@ -1178,6 +1178,23 @@ def main():
                 print_error(f"Unknown command: {cmd}. Type /help for commands.")
             continue
 
+        # ── A line that names who on the crew should do it ───────────
+        #
+        # The window's rule too (serve.py): "ask the researcher to …" is that
+        # member's turn, with no model choosing whether to dispatch.
+        from vibe import crew as _crew
+        _to = _crew.addressed(text)
+        if _to is not None:
+            if _halt.held() is not None:
+                print_info(_halt.said_held("/resume"))
+                continue
+            from vibe import pictures as _pictures
+            images, attached[:] = list(attached), []
+            model.worked = False
+            stream_response(_crew.direct(model, _to[0], _pictures.named(_to[1], images)))
+            _offer_rating(model, rate_target, text)
+            continue
+
         # ── A plain desktop request is carried out, not described ────
         #
         # ⚠ THE SAME LAYER THE WINDOW USES, and it is here so that the two

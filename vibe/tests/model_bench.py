@@ -77,7 +77,7 @@ def main() -> int:
 
     from vibe.llm import SYSTEM_PROMPT
     from vibe.tools import TOOL_SCHEMAS
-    system = SYSTEM_PROMPT.format(cwd="/home/velle", memory_section="")
+    system = SYSTEM_PROMPT.format(cwd="/home/velle", home="/home/velle", memory_section="")
 
     right = 0
     total_s = 0.0

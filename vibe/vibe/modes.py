@@ -146,6 +146,13 @@ _THIS_MACHINE_RE = re.compile(
     r"\b(?:pc|system|computer|machine|hardware)\s+"
     r"(?:stats|statistics|specs|spec|specifications)\b|"
     r"\b(?:installed|running|on this (?:machine|box|system|computer))\b|"
+    # ⛔ A FILE NAMED BY ITS NAME. "what is in my Budget 2026.csv" has no path
+    # and no folder word, went to ASK, and was answered with a budget nobody
+    # had read. ⚠ The extensions are files people keep, not the ones that are
+    # also names: `.js`, `.io` and `.net` are how "what is node.js" is spelt.
+    r"\b[\w-]+\.(?:csv|tsv|txt|md|json|ya?ml|toml|ini|conf|cfg|log|"
+    r"py|sh|c|h|cpp|rs|go|html?|css|xml|pdf|docx?|xlsx?|odt|ods|"
+    r"png|jpe?g|gif|svg|webp|mp3|flac|ogg|wav|mp4|mkv|zip|tar|gz|zst|iso)\b|"
     r"\b(?:" + "|".join(sorted((re.escape(w) for w in _desktop._DIR_WORDS),
                                key=len, reverse=True)) + r")\b",
     re.I)
@@ -158,6 +165,18 @@ _ASK_RE = re.compile(
     r"\b(explain|define|summarise|summarize|translate|"
     r"write (me )?(a|an|the)? ?(poem|haiku|story|song|joke|essay|email|"
     r"letter|reply|message|note))\b", re.I)
+
+
+# ⛔ `which` AND `who` ARE PROGRAMS, so synsh calls a question that opens with
+# one a command — and _ASK_RE only knows "who is/was…", so "which month cost
+# the most in Documents/Budget 2026.csv?" was routed to the SHELL. A question
+# mark after three words, or a verb in the next three, is English; `which
+# python`, `which -a ls`, `who am i` and `who -b` are still the commands.
+_PROGRAM_QUESTION_RE = re.compile(
+    r"^\s*(?:which|who)\s+(?!-)\S+(?:\s+\S+)+\s*\?\s*$|"
+    r"^\s*(?:which|who)\s+(?!-)(?:\w+\s+){0,2}(?:is|are|was|were|does|do|did|"
+    r"has|have|had|can|could|should|would|will|won|wins|cost|costs|made|makes|"
+    r"wrote|writes)\b", re.I)
 
 
 def route(text: str, shell_class: str = "") -> str:
@@ -192,7 +211,8 @@ def route(text: str, shell_class: str = "") -> str:
     # answer except to invent the folder's contents, which is what it did.
     # A false AGENT still just answers — see this module's opening note — so
     # the veto is cheap and the failure it prevents is not.
-    if _ASK_RE.search(t) and not _THIS_MACHINE_RE.search(t):
+    asked = _PROGRAM_QUESTION_RE.search(t)
+    if (_ASK_RE.search(t) or asked) and not _THIS_MACHINE_RE.search(t):
         return ASK
     # A line the shell recognises as a command is answered by RUNNING it —
     # deterministic, instant, and with no model in the path to invent what the
@@ -203,7 +223,7 @@ def route(text: str, shell_class: str = "") -> str:
     # the same trap that makes "play music" hijack `play music.wav`. The
     # confirmation is what makes that survivable, and putting the English
     # forms first is what keeps it rare.
-    if shell_class in ("shell", "builtin"):
+    if shell_class in ("shell", "builtin") and not asked:
         return SHELL
 
     # ⚠ _THIS_MACHINE_RE ROUTES AS WELL AS VETOES, or the evidence is used

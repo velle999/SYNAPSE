@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 from __future__ import annotations
 
 import json
+import re
 import os
 from pathlib import Path
 
@@ -406,6 +407,88 @@ def dispatch(parent, args: dict):
         return (f"{name} was stopped: {error}"
                 + (f"\nWhat {name} had so far:\n{text}" if text else "") + note + end)
     return f"{name} answered:\n{text or '(nothing)'}" + note + end
+
+
+# ── A line addressed to a member by name ────────────────────────────────────
+#
+# ⛔ THE MODEL WAS THE FAILING PART, as it was for the desktop's own verbs
+# (intents.py). On the local model "Hand this to the researcher: what files are
+# in my Documents folder?" never reached the researcher in three tries: the
+# assistant listed the folder itself and the rating credited "assistant". A
+# person who names who should do it has already made the choice `dispatch`
+# exists for, so the window makes it — the same call, the same gate, the same
+# child job, with no model deciding whether to.
+#
+# ⚠ ONLY A NAME ON THE CREW, AND ONLY IN A HAND-OFF FORM. "ask the writer of
+# Dune who …" is not addressed to anybody unless somebody on the crew is called
+# writer, and then not by `of`; "the researcher's notes" is not a hand-off.
+_LEAD = r"(?:the\s+|my\s+|our\s+)?"
+_AFTER = r"(?:\s*[,:—–-]\s*|\s+)(?!of\b)"
+_FORMS = (
+    r"^@(?P<m>{n})" + _AFTER + r"(?P<task>.+)$",
+    r"^(?:hand|give|pass|send)\s+(?:this|it)\s+(?:over\s+)?to\s+" + _LEAD
+    + r"(?P<m>{n})" + _AFTER + r"(?P<task>.+)$",
+    r"^(?:ask|have|get)\s+" + _LEAD + r"(?P<m>{n})" + _AFTER
+    + r"(?:to\s+)?(?P<task>.+)$",
+    r"^(?P<m>{n})\s*:\s*(?P<task>.+)$",
+)
+
+
+def addressed(text: str) -> tuple[str, str] | None:
+    """(member, task) when the line hands its task to someone on the crew by
+    name — "ask the researcher to …", "hand this to the writer: …",
+    "@coder …", "reviewer: …" — else None."""
+    raw = (text or "").strip()
+    # synsh's prefixes: `!` is a command and `?` is a question for the model.
+    if not raw or raw[0] in "!?/":
+        return None
+    names = [m["name"] for m in members()]
+    if not names:
+        return None
+    from vibe import intents
+    line = intents.normalise(raw)
+    alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    for form in _FORMS:
+        hit = re.match(form.replace("{n}", alt), line, re.I | re.S)
+        if hit and hit.group("task").strip():
+            return hit.group("m").lower(), hit.group("task").strip()
+    return None
+
+
+def direct(parent, name: str, task: str):
+    """A line addressed to `name` (see addressed): the hand-off as the turn,
+    with no model choosing it. A generator: the dispatch record, the member's
+    own records, then the member's answer as the reply. `parent` is the
+    conversation's VibeModel; it does no work of its own, so the rating
+    credits the member alone."""
+    from vibe import modes, spend
+    parent.active_mode = (parent.mode if parent.mode in (modes.AGENT, modes.PLAN)
+                          else modes.AGENT)
+    parent.job = spend.new_job()
+    parent.stop_reason = ""
+    parent.worked = False
+    parent.ran = []
+    args = {"agent": name, "task": task}
+    yield f"\x00TOOL_START\x00dispatch\x00{json.dumps(args)}\x00"
+    m = load(name)
+    if m is None:
+        yield f"\x00TOOL_END\x00Error: nobody on the crew is called {name!r}.\x00"
+        return
+    r = yield from run_member(parent, m, task)
+    text, error = r["text"], r["error"]
+    if r["refused"] or r["status"] == "failed":
+        yield f"\x00TOOL_END\x00Error: {error}\x00"
+        return
+    head = f"{name} answered" if r["status"] == "done" else f"{name} was stopped: {error}"
+    if r["declined"]:
+        head += (f" ({len(r['declined'])} of {name}'s actions were declined: "
+                 f"{', '.join(sorted(set(r['declined'])))})")
+    yield f"\x00TOOL_END\x00{head}\x00"
+    # The conversation carries it, so "make it shorter" next turn has
+    # something to be about.
+    parent._messages.append({"role": "user", "content": f"(Handed to {name}:)\n{task}"})
+    parent._messages.append({"role": "assistant", "content": text or "(nothing)"})
+    yield text or "(nothing)"
 
 
 def run_member(parent, m: dict, task: str, *, mode: str = ""):

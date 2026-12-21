@@ -320,6 +320,12 @@ check("…and a Qwen still gets its directive",
       _m._user_content("open downloads") == "/no_think open downloads")
 _cfg.BACKEND = _was
 
+# ⚠ THE HOME DIRECTORY IS SAID, not left to be guessed. Asked for
+# "Documents/hedge.txt", the local model wrote /home/friend/Documents/hedge.txt.
+_sys = _llm.SYSTEM_PROMPT.format(cwd="/somewhere", home="/home/someone", memory_section="")
+check("the system prompt names the home directory, as ~",
+      "Home directory: /home/someone — `~`" in _sys and "never guess a /home/<name>" in _sys)
+
 # The rules the model reads. Announcing a tool costs a whole turn, so the
 # protocol says so before it happens rather than after.
 _proto = sc.tool_protocol_text(TOOL_SCHEMAS)
@@ -756,11 +762,36 @@ for line in ("show me my downloads", "what is in my downloads folder",
     check(f"'{line}' reaches a mode that can look",
           modes.route(line) != modes.ASK, modes.route(line))
 
+# ⛔ A FILE NAMED BY NAME IS ON THIS MACHINE TOO. "what is in my Budget
+# 2026.csv" carries no path and no folder word, went to ASK, and the answer
+# was a budget nobody had read ("Housing $15,000"; the file said 1150 a month).
+for line in ("Ask the researcher what is in my Budget 2026.csv and tell me the biggest expense",
+             "what is in report.csv", "summarize notes.txt",
+             "what does setup.sh do"):
+    check(f"'{line[:40]}' reaches a mode that can look",
+          modes.route(line) != modes.ASK, modes.route(line))
+
+# ⛔ `which` AND `who` ARE PROGRAMS, so synsh calls a question that starts with
+# one a command — and the question forms above did not cover them, so "which
+# month cost the most in Documents/Budget 2026.csv?" was routed to the shell.
+check("a which-question about a file is not run as a command",
+      modes.route("which month cost the most in Documents/Budget 2026.csv?", "shell")
+      == modes.AGENT,
+      modes.route("which month cost the most in Documents/Budget 2026.csv?", "shell"))
+for line in ("which team won the cup in 1998?", "who won the world cup in 2018?",
+             "which planet is the largest", "who was the first person on the moon?"):
+    check(f"'{line[:40]}' is a question, though synsh calls it a command",
+          modes.route(line, "shell") == modes.ASK, modes.route(line, "shell"))
+for line in ("which python", "which -a ls", "who am i", "who -b"):
+    check(f"'{line}' is still the command it is",
+          modes.route(line, "shell") == modes.SHELL, modes.route(line, "shell"))
+
 # ⚠ AND THE OTHER DIRECTION, which is the half a broad rule breaks. These need
 # no tools and must not grow any.
 for line in ("what is the speed of light", "who wrote the novel Dune",
              "write me a haiku about a cat", "explain what a pdf is",
-             "write me an email about the build failing"):
+             "write me an email about the build failing",
+             "what is node.js", "what is socket.io"):
     check(f"'{line}' still answers without tools",
           modes.route(line) == modes.ASK, modes.route(line))
 

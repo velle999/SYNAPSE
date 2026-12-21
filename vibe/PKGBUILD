@@ -586,7 +586,24 @@ pkgver=0.1.0
 #   the count and a daily streak on /xp, `vibe xp` and the card. /quest in
 #   the window, the REPL and the chat app (+ add); ☰ ▸ Quest. tests/
 #   quests_test.py 106; window_test +34.
-pkgrel=66
+# 67: what filming the StarNet demo found. (1) A line that names a member is
+#   that member's turn — "ask the researcher to …", "hand this to the writer:
+#   …", "@coder …", "reviewer: …" (crew.addressed / crew.direct, the window
+#   and the REPL): on synapd the assistant never chose `dispatch` in three
+#   tries and listed the folder itself. Only a name on the crew, only in a
+#   hand-off form; the same run_member, gate, child job and rating — which
+#   now credits the member, not "assistant". (2) The window: a strip arriving
+#   (rating, quest question, an ask) kept the answer's end in sight — it went
+#   under the fold, and atTail(), asked after the edge moved, kept everything
+#   after it there too; an ask's strip now has room of its own instead of the
+#   conversation running on under its tint; New conversation takes the
+#   rating strip with it. (3) AUTO: a file named by its name ("what is in my
+#   Budget 2026.csv") is a question about this machine, not one for ASK to
+#   invent an answer to; "which …?" and "who …?" questions are not run as
+#   the `which` and `who` commands. (4) The prompt names the home directory
+#   (a "Documents/…" write went to an invented /home/friend). crew_test +33,
+#   assistant_test +16, window_test +14.
+pkgrel=67
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
