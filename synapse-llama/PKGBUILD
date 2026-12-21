@@ -50,9 +50,23 @@
 _backend="${SYNAPSE_LLAMA_BACKEND:-cpu}"
 
 pkgver=0.1.0
-pkgrel=4
+# 5: llama.cpp b11612 -> b13572 (1,960 upstream commits, past the v1.2.0
+#    release at b13368 that Arch's extra/llama-cpp ships). The sonames move:
+#    libllama.so.0 -> .so.1, libggml and libggml-base .so.0 -> .so.1. synapd is
+#    the only installed binary that links them (every ELF under /usr, /opt and
+#    ~/.local on the reference desktop), and syn-update's REBUILD_WITH rebuilds
+#    it with this package. synapd HEAD compiles against b13572 unchanged and
+#    passes its 9 meson tests; 7 deprecation warnings (llama_decode,
+#    llama_batch_get_one/_init/_free), all still declared in b13572's llama.h.
+#    The CUDA package builds (native arch, gcc 16.2.1 + nvcc 13.5; only
+#    upstream's own -Wdeprecated-enum-enum-conversion warnings), and
+#    `llama-server --version` says build 13572. All four models in
+#    /var/lib/synapd/models load and decode on its CPU path through the calls
+#    inference.c makes, with the same greedy output as on b11612 (the
+#    embedder: dim 768, norm 21.576 against 21.575).
+pkgrel=5
 # The upstream llama.cpp release this builds. The only pin — see above.
-_llama_ref=b11612
+_llama_ref=b13572
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
 license=('MIT')
@@ -63,7 +77,7 @@ makedepends=('cmake')
 # this — for a tree it reads once. The tarball is ~38 MB and its checksum pins
 # the exact bytes, which a `#tag=` (movable upstream) does not.
 source=("llama.cpp-${_llama_ref}.tar.gz::https://github.com/ggml-org/llama.cpp/archive/refs/tags/${_llama_ref}.tar.gz")
-sha256sums=('4dd8a9ebd51aaa29c6757b4f6993059d42d2b9a69871c430d8597ddc4ae07540')
+sha256sums=('d23c3a29aad118c639a3aec3f6ddc3492d84b3f7d50efe994216256430d3237f')
 
 case "$_backend" in
 cuda)
@@ -191,9 +205,11 @@ build() {
     # UI, and from ~b11000 that UI is no longer in the source tree: CMake
     # downloads a prebuilt copy from upstream's Hugging Face bucket, checksum
     # verified, for the release being built — or "latest" when that release has
-    # none, as b11612 does not. LLAMA_USE_PREBUILT_UI=OFF would drop the web UI
-    # that llama-server has always had here, so it is left on; the cost is that
-    # two builds of one release can embed different UI assets.
+    # none, as b11612 did not. b13572 has its own ("ggml-org/llama-ui|b13572,
+    # resolved: b13572" at configure), so its builds embed the same UI.
+    # LLAMA_USE_PREBUILT_UI=OFF would drop the web UI that llama-server has
+    # always had here, so it is left on; the cost, for a release without its
+    # own UI, is that two builds of it can embed different UI assets.
 
     # A fresh build dir per backend, every time. See the note above args.
     rm -rf "build-${_backend}"

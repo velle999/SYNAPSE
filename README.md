@@ -2507,7 +2507,7 @@ the image — which is most of the difference between the two numbers.
 `archiso/build.sh` runs the whole pipeline: packages every component through
 its `PKGBUILD` into a local pacman repo, and invokes `mkarchiso`. llama.cpp is
 one of those packages — `synapse-llama/PKGBUILD` builds the upstream release
-named by its `_llama_ref` (currently `b11612`), and CI reads the same pin.
+named by its `_llama_ref` (currently `b13572`), and CI reads the same pin.
 
 ```bash
 sudo archiso/build.sh              # CPU llama.cpp, no model — what a release ships

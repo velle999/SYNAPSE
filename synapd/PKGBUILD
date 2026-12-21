@@ -138,7 +138,16 @@ pkgver=0.1.0
 #   of the connection; QUERY/SYSCALL_EVENT/SCHED_HINT check for POLLHUP when
 #   their turn on the model comes. New suite tests/socket_test.c (fails 3/3
 #   on 57, handed the quitter's answer); the stats line gains abandoned=.
-pkgrel=58
+# 59: rebuilt against llama.cpp b13572 (synapse-llama 0.1.0-5). No source
+#   change. b13572 moves the sonames (libllama.so.0 -> .so.1, libggml and
+#   libggml-base .so.0 -> .so.1), so a 58 left in place after the library
+#   update cannot start at all; the bump puts synapd in the same apply, built
+#   after the library (see ORDER MATTERS below). Built against b13572's
+#   headers with the installed b11612 masked: links libllama.so.1, meson test
+#   9/9. Seven deprecation warnings, none an error: llama_decode,
+#   llama_batch_get_one, llama_batch_init and llama_batch_free, which b13572
+#   replaces with llama_process and the llama_batch_ext_* calls.
+pkgrel=59
 pkgdesc="SynapseOS AI inference daemon — persistent llama.cpp backend"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
