@@ -509,6 +509,11 @@ jobs:
           ./syn-install/tools/gui-strings.py --check
           ./syn-install/tests/guilang_test.sh
 
+      # A single failed .sig request ends a pacstrap; the installer retries it.
+      - name: Installer download retry
+        run: |
+          ./syn-install/tests/fetch_retry_test.sh
+
       # syn-crypt aims LUKS operations at a block device. Resolving that wrongly
       # is not cosmetic — luksRemoveKey on the wrong device damages a disk, and
       # resolving to something that does not exist breaks every command that

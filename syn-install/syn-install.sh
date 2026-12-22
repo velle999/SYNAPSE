@@ -284,6 +284,31 @@ have_net() {
     ping -c1 -W3 8.8.8.8 &>/dev/null || ping -c1 -W3 1.1.1.1 &>/dev/null
 }
 
+# fetch_retry <command...> — run a download step, up to three times.
+#
+# libalpm asks for a package's .sig only from the mirror that served the
+# package, so ONE failed request for a 200-byte file ends a 321-package
+# transaction however many mirrors are listed. It did on 2026-12-21: 21
+# packages in, glibc's .sig missing, pacstrap gave up. Packages that arrived
+# stay in the target's cache, so another attempt only fetches the rest.
+FETCH_TRIES=3
+FETCH_PAUSE=3
+fetch_retry() {
+    local n=1 _
+    while :; do
+        "$@" && return 0
+        [ "$n" -lt "$FETCH_TRIES" ] || return 1
+        n=$((n + 1))
+        warn "That step failed — trying again. Packages already downloaded are kept."
+        sleep "$FETCH_PAUSE"
+        # A dropped link needs a moment; retrying into it only burns attempts.
+        for _ in 1 2 3 4 5; do
+            have_net && break
+            sleep "$FETCH_PAUSE"
+        done
+    done
+}
+
 # Disks that must never be wiped: whatever backs the running live system
 # (the boot media, the root fs, the archiso cow/airootfs mounts). Echoes
 # one /dev/<disk> per line.
@@ -3059,7 +3084,7 @@ fi
 # so an install that predates this keeps working exactly as it did.
 #
 # (No inline comments below — the list is one backslash-continued command.)
-pacstrap /mnt \
+fetch_retry pacstrap /mnt \
     base linux linux-firmware linux-headers foot \
     grub efibootmgr os-prober ntfs-3g \
     $FS_PKGS $SNAP_PKGS \
@@ -3076,7 +3101,7 @@ pacstrap /mnt \
 # Hard verify grub landed in the chroot
 if ! arch-chroot /mnt which grub-install &>/dev/null; then
     warn "grub-install not found in chroot — attempting recovery..."
-    arch-chroot /mnt pacman -S --noconfirm grub efibootmgr 2>&1 \
+    fetch_retry arch-chroot /mnt pacman -S --noconfirm grub efibootmgr 2>&1 \
         || die "Could not install grub into target — check network"
 fi
 
@@ -3991,7 +4016,7 @@ elif [ -n "$HAS_NVIDIA" ]; then
     # dispatches between them, and a game falling back to llvmpipe beats one
     # that will not start.
     [ "$WANT_STEAM" = 1 ] && LIB32_PKGS="lib32-nvidia-utils lib32-mesa lib32-vulkan-icd-loader"
-    arch-chroot /mnt pacman -S --noconfirm --needed \
+    fetch_retry arch-chroot /mnt pacman -S --noconfirm --needed \
         "$NVIDIA_PKG" nvidia-utils egl-wayland mesa $LIB32_PKGS 2>&1 \
         || die "NVIDIA driver install failed — the system would boot on
   nouveau and synui's renderer would never start"

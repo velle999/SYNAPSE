@@ -500,7 +500,13 @@ pkgver=0.1.0
 #   the pair must append to /mnt/etc/default/limine (3 checks, red on 129); with
 #   limine installed, it also checks restore loads /etc/default/limine second
 #   and that no limine package ships that file.
-pkgrel=130
+# 131: a failed download no longer ends the install. libalpm asks for a
+#   package's .sig only from the mirror that served the package, so one failed
+#   request ended pacstrap at package 21 of 321 (2026-12-21). fetch_retry runs
+#   pacstrap, the grub recovery and the NVIDIA driver install up to three times,
+#   waiting for the network between attempts; packages already in the target's
+#   cache are not downloaded again. tests/fetch_retry_test.sh (new).
+pkgrel=131
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')

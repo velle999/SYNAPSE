@@ -1,6 +1,10 @@
 pkgname=syn-firstboot
 pkgver=0.1.0
-pkgrel=5
+# 6: a failed install on the live image keeps its error on the screen and goes
+#   back to the installer's menu. It used to start the desktop straight away,
+#   which cleared the message; when the desktop could not start either, tty1
+#   came back at the menu and the install looked like it was looping.
+pkgrel=6
 pkgdesc="SynapseOS first boot setup wizard"
 arch=('any')
 license=('GPL-2.0-or-later')

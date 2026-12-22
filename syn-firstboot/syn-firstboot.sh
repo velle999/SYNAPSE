@@ -117,7 +117,13 @@ fi
 # it, and .bash_profile starts the desktop when we return, which is exactly
 # what two of the three answers want.
 if [ "$LIVE_ISO" = "1" ]; then
-    /usr/bin/syn-install --live || echo "syn-install failed"
+    # ⚠ A FAILURE WAITS FOR A KEY. Returning here starts the desktop, which
+    # clears tty1 and takes the only copy of the error with it.
+    until /usr/bin/syn-install --live; do
+        fail "The install did not finish. The reason is in the lines above."
+        prompt "Press ENTER to go back to the menu..."
+        read -r _ || exit 0
+    done
     exit 0
 fi
 
