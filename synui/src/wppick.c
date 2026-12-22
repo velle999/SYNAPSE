@@ -1011,14 +1011,76 @@ static void wppick_scan_we_root(syn_server_t *s, const char *root)
     closedir(d);
 }
 
+/* The Workshop tree of one Steam library folder. */
+static void wppick_scan_steam_library(syn_server_t *s, const char *lib)
+{
+    char root[512];
+    if (snprintf(root, sizeof(root), "%s/steamapps/workshop/content/431960", lib)
+            < (int)sizeof(root))
+        wppick_scan_we_root(s, root);
+}
+
+/*
+ * The Workshop tree of every Steam library folder, the main one first.
+ *
+ * Steam installs a game into whichever library folder it is told to, and "Move
+ * install folder" takes Wallpaper Engine's Workshop content along to the new
+ * one, leaving nothing behind in the main one. Looking only there emptied the
+ * picker of every subscription, with no error to show for it.
+ *
+ * libraryfolders.vdf is Steam's own list of them. It is nested
+ * `"key" "value"` / `"key" { ... }`, with \\ and \" escaped as in JSON, so the
+ * JSON token reader does for it. Keys and values are told apart by turn and not
+ * by spelling: a folder can be LABELLED "path". A folder on a drive that is not
+ * mounted stays listed, and its opendir simply fails.
+ */
+static void wppick_scan_steam(syn_server_t *s, const char *steam)
+{
+    wppick_scan_steam_library(s, steam);
+
+    static const char *const lists[] = {
+        "steamapps/libraryfolders.vdf",
+        "config/libraryfolders.vdf",
+    };
+    FILE *f = NULL;
+    for (size_t i = 0; !f && i < sizeof(lists) / sizeof(lists[0]); i++) {
+        char path[512];
+        if (snprintf(path, sizeof(path), "%s/%s", steam, lists[i])
+                < (int)sizeof(path))
+            f = fopen(path, "re");
+    }
+    if (!f) return;   /* No Steam, or one that has never been started */
+
+    char tok[512];
+    bool is_value = false, is_path = false;
+    int c;
+    while ((c = fgetc(f)) != EOF) {
+        if (c == '{' || c == '}') is_value = false;
+        if (c != '"') continue;
+
+        wp_json_token(f, tok, sizeof(tok));
+        if (!is_value) {
+            is_path = strcmp(tok, "path") == 0;
+            is_value = true;
+            continue;
+        }
+        is_value = false;
+        /* One that filled the buffer was cut, and names some other folder. */
+        if (is_path && strlen(tok) < sizeof(tok) - 1)
+            wppick_scan_steam_library(s, tok);
+    }
+    fclose(f);
+}
+
 /*
  * Every Wallpaper Engine wallpaper this machine has, from every root.
  *
- * Wallpaper Engine is Steam AppID 431960 and subscriptions land in the usual
- * Workshop content tree — but that is not the only place a wallpaper lives any
- * more. The `synapse-wallpapers` package installs ours into a SYSTEM tree, and
- * a video wallpaper needs no Steam and no assets directory to play, so an ISO
- * with no Steam on it still ships four working wallpapers.
+ * Wallpaper Engine is Steam AppID 431960 and subscriptions land in the Workshop
+ * content tree of whichever Steam library it is installed in — but that is not
+ * the only place a wallpaper lives any more. The `synapse-wallpapers` package
+ * installs ours into a SYSTEM tree, and a video wallpaper needs no Steam and no
+ * assets directory to play, so an ISO with no Steam on it still ships four
+ * working wallpapers.
  *
  * Scanning only the Workshop tree is what made them invisible: `opendir` on a
  * machine with no Steam fails, this returned, and the picker showed no
@@ -1028,9 +1090,10 @@ static void wppick_scan_we_root(syn_server_t *s, const char *root)
  * no way to choose one. synui-wpengine's wp_dir() learned about the system
  * tree when the package landed; this did not.
  *
- * SAME ROOTS, SAME ORDER as that function, because the two have to agree about
- * what an id means: the picker hands the engine a BARE id (see the `set` in
- * wppick_apply), and the engine resolves it against these roots in this order.
+ * SAME ROOTS, SAME ORDER as that function and the script's steam_libraries(),
+ * because the two have to agree about what an id means: the picker hands the
+ * script a BARE id (see the `set` in wppick_apply), and the script resolves it
+ * against these roots in this order.
  * A user's own subscription therefore shadows a system wallpaper of the same
  * id in both places rather than in only one of them.
  */
@@ -1039,12 +1102,11 @@ static void wppick_scan_workshop(syn_server_t *s)
     s->wppick.we_count = 0;
 
     const char *home = getenv("HOME");
-    char workshop[256];
+    char steam[256];
     if (home && *home &&
-        snprintf(workshop, sizeof(workshop),
-                 "%s/.local/share/Steam/steamapps/workshop/content/431960",
-                 home) < (int)sizeof(workshop))
-        wppick_scan_we_root(s, workshop);
+        snprintf(steam, sizeof(steam), "%s/.local/share/Steam", home)
+            < (int)sizeof(steam))
+        wppick_scan_steam(s, steam);
 
     /* Overridable by the same variable synui-wpengine honours, so a test rig
      * can point both halves at one scratch tree. */

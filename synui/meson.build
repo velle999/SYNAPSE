@@ -1445,6 +1445,16 @@ wppick_wallhaven_test = executable('wppick_wallhaven_test',
   build_by_default : false)
 test('wppick_wallhaven', wppick_wallhaven_test)
 
+# Wallpaper Engine moved to another Steam library folder: the picker's half.
+# The script's half is wpengine_libraries, below.
+wppick_libraries_test = executable('wppick_libraries_test',
+  ['tests/wppick_libraries_test.c', 'src/wppick.c', 'src/hit.c'],
+  include_directories : include_directories('src'),
+  dependencies : [scenefx, cairo, wlroots, wayland, pixman, xkbcommon],
+  c_args : ['-DWLR_USE_UNSTABLE'],
+  build_by_default : false)
+test('wppick_libraries', wppick_libraries_test)
+
 panel_pointer_test = executable('panel_pointer_test',
   ['tests/panel_pointer_test.c', 'src/power.c', 'src/hit.c'],
   include_directories : include_directories('src'),
@@ -2707,6 +2717,16 @@ test('wpengine_mangohud', wpengine_mangohud,
 # symlink goes out as written. Sourced and stubbed, like the two above.
 wpengine_preset_files = find_program('tests/wpengine_preset_files.sh')
 test('wpengine_preset_files', wpengine_preset_files,
+     timeout : 60)
+
+# `wpengine_libraries`: Steam's "Move install folder" takes Wallpaper Engine's
+# assets and Workshop content to another library folder, and synui-wpengine only
+# looked in ~/.local/share/Steam — so the saved wallpaper did not come back and
+# `list` was empty. It reads Steam's libraryfolders.vdf now, and hands the engine
+# a path, since the engine's own id lookup knows the main library only. Sourced
+# and stubbed, like the three above.
+wpengine_libraries = find_program('tests/wpengine_libraries.sh')
+test('wpengine_libraries', wpengine_libraries,
      timeout : 60)
 
 # `tux_screen`: Tuxagotchi is almost entirely a PICTURE — a pixel penguin that

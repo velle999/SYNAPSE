@@ -662,8 +662,8 @@ typedef struct {
 #define WPPICK_FOUND_MAX 64   /* images the browse scan will list */
 #define WPPICK_WE_MAX   256   /* Wallpaper Engine wallpapers the scan will list */
 #define WPPICK_ROWS      10   /* rows visible at once; the rest scroll */
-/* Where synapse-wallpapers installs OURS — the second root the picker scans and
- * the second one synui-wpengine's wp_dir() resolves an id against. Both honour
+/* Where synapse-wallpapers installs OURS — the root the picker scans after every
+ * Steam library, and synui-wpengine's wp_dir() likewise. Both honour
  * $SYNUI_WPENGINE_SYSROOT over it. Keep the two in step: the picker hands the
  * engine a bare id, so a root only one of them knows about is a row that cannot
  * be applied, or a wallpaper that cannot be chosen. */

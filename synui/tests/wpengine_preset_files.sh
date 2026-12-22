@@ -76,7 +76,7 @@ here="$(realpath "$W/800000002")"
 echo "synui-wpengine preset files"
 echo "  script: $SCRIPT"
 
-[ "$(printf '%s\n' "$args" | head -1)" = 800000001 ]
+[ "$(printf '%s\n' "$args" | head -1)" = "$W/800000001" ]
 check $? "the preset renders its base wallpaper"
 
 [ "$(value background_image)" = "$here/files/picture.jpg" ]

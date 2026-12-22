@@ -37,8 +37,40 @@
 set -uo pipefail
 
 STEAM="${STEAM_ROOT:-$HOME/.local/share/Steam}"
-WORKSHOP="$STEAM/steamapps/workshop/content/431960"
-ASSETS="$STEAM/steamapps/common/wallpaper_engine/assets"
+# Every Steam library folder, the main one first.
+#
+# Steam installs a game into whichever library folder it is told to, and "Move
+# install folder" takes Wallpaper Engine's assets AND its Workshop content along
+# to the new one, leaving nothing behind in the main one. libraryfolders.vdf is
+# Steam's own list of them, one `"path" "<dir>"` line per folder, with \ and "
+# backslash-escaped. A folder on a drive that is not mounted stays listed; every
+# reader below tests for the directory it wants, so that one is simply skipped.
+#
+# Same folders, same order as wppick_scan_steam() in wppick.c: the picker hands
+# this script a bare id, so a folder only one of them knows about is a row that
+# cannot be applied, or a wallpaper that cannot be chosen.
+steam_libraries() {
+    local list
+    printf '%s\n' "$STEAM"
+    for list in "$STEAM/steamapps/libraryfolders.vdf" \
+                "$STEAM/config/libraryfolders.vdf"; do
+        [ -r "$list" ] || continue
+        LC_ALL=C sed -n -e 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/' \
+                        -e 't found' -e 'd' \
+                        -e ': found' -e 's/\\\(.\)/\1/g' -e 'p' "$list"
+        return 0
+    done
+}
+WP_ROOTS=()
+ASSETS=
+while IFS= read -r lib; do
+    WP_ROOTS+=("$lib/steamapps/workshop/content/431960")
+    if [ -z "$ASSETS" ] && [ -d "$lib/steamapps/common/wallpaper_engine/assets" ]; then
+        ASSETS="$lib/steamapps/common/wallpaper_engine/assets"
+    fi
+done < <(steam_libraries)
+# Nowhere: name the usual place, for the message that says it is missing.
+: "${ASSETS:=$STEAM/steamapps/common/wallpaper_engine/assets}"
 # The read-only tree SynapseOS ships its OWN wallpapers in, searched after the
 # user's Workshop tree. This is what lets a wallpaper work on a box with no
 # Steam at all: the Workshop "content" directory is just a directory, nothing
@@ -46,7 +78,7 @@ ASSETS="$STEAM/steamapps/common/wallpaper_engine/assets"
 # an id. Steam's assets tree is only read by SCENE wallpapers — a video one
 # renders fine with an empty --assets-dir. Both verified, not assumed.
 SYSROOT="${SYNUI_WPENGINE_SYSROOT:-/usr/share/synapse/wallpapers/431960}"
-WP_ROOTS=("$WORKSHOP" "$SYSROOT")
+WP_ROOTS+=("$SYSROOT")
 # Prefer the packaged wrapper (it cds into /usr/lib and sets the NVIDIA env
 # itself); fall back to an uninstalled build tree for development.
 if [ -n "${SYNUI_WPENGINE_BIN:-}" ]; then
@@ -125,14 +157,14 @@ need_engine() {
 # re-configures, because a bare "?" said nothing about why it behaves
 # differently. An asset pack is called out for the same reason.
 meta() {
-    python3 - "$1" "$WORKSHOP" <<'PY' 2>/dev/null
+    python3 - "$1" "${WP_ROOTS[@]}" <<'PY' 2>/dev/null
 import json, os, sys
 
 def load(path):
     with open(os.path.join(path, "project.json"), encoding="utf-8-sig") as f:
         return json.load(f)
 
-d, root = sys.argv[1], sys.argv[2]
+d, roots = sys.argv[1], sys.argv[2:]
 try:
     j = load(d)
 except Exception:
@@ -145,7 +177,8 @@ if not t:
     if isinstance(j.get("preset"), dict) and j.get("dependency") is not None:
         dep = str(j["dependency"])
         try:
-            base = load(os.path.join(root, dep)).get("title", dep)
+            home = next(r for r in roots if os.path.isdir(os.path.join(r, dep)))
+            base = load(os.path.join(home, dep)).get("title", dep)
             t, title = "preset", "%s  [preset of %s]" % (title, base)
         except Exception:
             t, title = "preset!", "%s  [base %s not subscribed]" % (title, dep)
@@ -158,10 +191,10 @@ print("%s\t%s" % (t.lower(), title))
 PY
 }
 
-# Workshop id -> what the engine should actually be told to render: the id to
+# Workshop id -> what the engine should actually be told to render: the folder to
 # pass to --bg, then any override arguments, NUL-separated on stdout.
 #
-# For an ordinary wallpaper that is just the id back. For a PRESET it is the
+# For an ordinary wallpaper that is just its own folder. For a PRESET it is the
 # "dependency" wallpaper plus one --set-property per saved value. The engine
 # parses `name=value` into a flat map and setupPropertiesForProject() looks each
 # name up against the project's OWN properties, so names the base does not have
@@ -195,12 +228,12 @@ def load(i):
 def bg(i):
     """What to hand --bg for id `i`.
 
-    An id in the USER's Workshop tree stays an id, which is exactly what the
-    engine has always been given — no existing install changes behaviour.
-    Something found only in a system root has to become a path, because the
-    engine's own id lookup searches Steam and nowhere else.
+    Always the folder. The engine's own id lookup searches the main Steam
+    library under $HOME and nowhere else, so a bare id is only good for a
+    wallpaper that lives there -- and for one that does, the lookup answers with
+    this same path.
     """
-    return i if os.path.isdir(os.path.join(roots[0], i)) else (find(i) or i)
+    return find(i) or i
 
 try:
     j = load(wid)

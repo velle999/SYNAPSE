@@ -4215,7 +4215,17 @@ pkgver=0.1.0
 #   an X11 window takes the focus. Programs that read at paste time were never
 #   affected. tests/x11_clip_refocus.sh (new) is red on 658; it also checks that
 #   an unfocused X11 client still cannot read the clipboard.
-pkgrel=659
+# 660: WALLPAPER ENGINE IS FOUND IN ANY STEAM LIBRARY FOLDER. The picker and
+#   synui-wpengine both looked in ~/.local/share/Steam only. Steam's "Move
+#   install folder" takes the Workshop content and the assets to another library
+#   folder and leaves nothing behind, so moving Wallpaper Engine to another drive
+#   emptied the picker and the saved wallpaper did not come back at login. Both
+#   now read Steam's libraryfolders.vdf, main library first. The engine is always
+#   given a path: its own id lookup knows the main library only, and answers with
+#   that same path for a wallpaper that is there. STEAM_ROOT naming another
+#   library works for the same reason. tests/wpengine_libraries.sh and
+#   wppick_libraries_test.c (new) are red on 659.
+pkgrel=660
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
