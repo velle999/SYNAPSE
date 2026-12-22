@@ -185,6 +185,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  أيًّا كان اختيارك، يمكن تغييره لاحقًا: 'syn model download'،
   أو Super+C ▸ النظام ▸ نموذج الذكاء الاصطناعي على سطح المكتب."
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="قد لا يتسع هذا القرص لهذا الاختيار. قد تنفد المساحة أثناء التثبيت،
+  أو ينتهي دون مساحة لملفاتك. للاختيار من جديد أجب بـ n:
+  أكثر ما يوفر المساحة نموذج ذكاء اصطناعي أصغر، أو عدم تثبيت أي نموذج."
   ["Install this selection? [Y/n]:"]="أثبّت هذا الاختيار؟ [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="نختار من جديد — لم يُثبَّت شيء بعد."
   ["Step 4b — Installing SynapseOS"]="الخطوة 4b — تثبيت SynapseOS"
@@ -192,6 +197,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  يجري تفعيل [multilib] (مستودع 32 بت، يحتاجه Steam)..."
   ["Could not sync the multilib database — Steam may fail to install"]="تعذّرت مزامنة قاعدة multilib — قد يفشل تثبيت Steam"
   ["Could not enable [multilib]; Steam will be skipped."]="تعذّر تفعيل [multilib]؛ سيُتخطّى Steam."
+  ["  Adding the [cachyos] repository..."]="  تجري إضافة مستودع [cachyos]..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  يجري جلب حلقة مفاتيح CachyOS وقائمة المرايا..."
+  ["  Trusting the CachyOS master key..."]="  يجري منح الثقة لمفتاح CachyOS الرئيس..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="تعذّر جلب مفتاح CachyOS الرئيس من keyserver.ubuntu.com.
+  ومن دونه لا يمكن تثبيت حلقة المفاتيح الموقَّعة، فلا يُضاف [cachyos].
+  أضِفها لاحقًا بـ:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  المفتاح الرئيس كما هو متوقَّع — يجري منحه الثقة..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="أُضيف [cachyos] لكنه لا يسرد أي حزمة — تجري إزالته
+  مرة أخرى كي لا يعيق ترقية لاحقة."
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="حلقة مفاتيح CachyOS لا تحمل المفتاح الرئيس المتوقَّع.
+  رُفضت الثقة — ولم يُضَف المستودع."
   ["Some SynapseOS packages failed to install — verifying below"]="لم تُثبَّت بعض حزم SynapseOS — سيجري التحقق أدناه"
   ["No SynapseOS packages were selected. This will be an Arch system."]="لم تُختَر أي حزمة من SynapseOS. سيكون هذا نظام Arch."
   ["SynapseOS packages installed"]="ثُبِّتت حزم SynapseOS"
@@ -205,6 +225,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="كلمتا السر غير متطابقتين أو فارغتان — أعد المحاولة"
   ["Step 6 — Desktop Environment"]="الخطوة 6 — بيئة سطح المكتب"
   ["  Choose a desktop environment:"]="  اختر بيئة سطح مكتب:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="قد لا يتسع هذا القرص لسطح المكتب هذا مع بقية ما اخترته.
+  سيستمر التثبيت؛ حرّر بعض المساحة بعد أول إقلاع."
   ["  Installing KDE Plasma..."]="  يجري تثبيت KDE Plasma..."
   ["Some KDE packages failed to install"]="لم تُثبَّت بعض حزم KDE"
   ["KDE Plasma installed"]="ثُبِّت KDE Plasma"
@@ -268,21 +291,6 @@ declare -gA SYN_T=(
   ثبّتها لاحقًا بـ:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="تثبيت CachyOS Proton"
-  ["  Adding the [cachyos] repository..."]="  تجري إضافة مستودع [cachyos]..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  يجري جلب حلقة مفاتيح CachyOS وقائمة المرايا..."
-  ["  Trusting the CachyOS master key..."]="  يجري منح الثقة لمفتاح CachyOS الرئيس..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="تعذّر جلب مفتاح CachyOS الرئيس من keyserver.ubuntu.com.
-  ومن دونه لا يمكن تثبيت حلقة المفاتيح الموقَّعة، فلا يُضاف [cachyos].
-  أضِفها لاحقًا بـ:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  المفتاح الرئيس كما هو متوقَّع — يجري منحه الثقة..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="أُضيف [cachyos] لكنه لا يسرد أي حزمة — تجري إزالته
-  مرة أخرى كي لا يعيق ترقية لاحقة."
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="حلقة مفاتيح CachyOS لا تحمل المفتاح الرئيس المتوقَّع.
-  رُفضت الثقة — ولم يُضَف المستودع."
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  يجري تثبيت proton-cachyos-slr (تنزيل نحو 340 ميغابايت)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -557,11 +565,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  يجري تهيئة قسم EFI (%s م.ب)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  فُعِّل [cachyos] (%s حزمة متاحة)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  اكتُشف معالج NVIDIA رسومي — يجري تثبيت %s (يبني الوحدة، وسيستغرق وقتًا)...
 "
   ["  Installing video stack: %s %s...\\n"]="  يجري تثبيت طبقة العرض: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  فُعِّل [cachyos] (%s حزمة متاحة)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  اللغة: %s  (اختيرت عند الإقلاع)
 "
@@ -620,12 +628,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="‏syn-confine — صندوق العزل"
   ["fetch — the About OS readout"]="‏fetch — ملخص النظام"
   ["Arcade — overlay, pads, big screen"]="‏Arcade — طبقة العرض ويد التحكم والشاشة الكبيرة"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="أزرار الفأرة — إعادة تعيين فأرة الألعاب لكل لعبة"
   ["cliamp — the music player"]="‏cliamp — مشغّل الموسيقى"
   ["Player — playlists, shuffle and history, on mpv"]="‏Player — قوائم التشغيل والعشوائي والسجل، فوق mpv"
   ["Studio — photo darkroom and video"]="‏Studio — غرفة تحميض الصور والفيديو"
   ["GeForce NOW — cloud gaming in a browser"]="‏GeForce NOW — ألعاب سحابية داخل المتصفح"
   ["Remote desktop — reach this machine from another"]="سطح المكتب البعيد — الوصول إلى هذا الجهاز من جهاز آخر"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="أزرار الفأرة — إعادة تعيين فأرة الألعاب لكل لعبة"
   ["Arsenal — BlackArch browser"]="‏Arsenal — تصفّح BlackArch"
   ["Speech engine — dictation and voice (~900 MB)"]="محرك الكلام — الإملاء والصوت (~900 م.ب)"
   ["Chibi — voice companion"]="‏Chibi — رفيق صوتي"
@@ -681,6 +689,8 @@ declare -gA SYN_T=(
   ["Locale"]="المحليّة"
   ["%1   keys %2 / %3"]="‏%1   مفاتيح %2 / %3"
   ["Timezone"]="المنطقة الزمنية"
+  ["Space"]="المساحة"
+  ["about %1 GiB of %2 GiB"]="نحو %1 غيغابايت من %2 غيغابايت"
   ["%1 package(s) — WITHOUT %2"]="‏%1 حزمة — دون %2"
   ["%1 package(s)"]="‏%1 حزمة"
   ["Options"]="الخيارات"
@@ -766,6 +776,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="لم يُكتب شيء بعد. الزر التالي هو الذي يبدأ."
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="سيُحذف كل قسم على %1"
   ["SynapseOS will be installed into the free space on %1"]="سيُثبَّت SynapseOS في المساحة الحرة على %1"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="قد لا يتسع القرص لهذا الاختيار: يلزم نحو %1 غيغابايت والمتاح %2 غيغابايت. ارجع واختر نموذج ذكاء اصطناعي أصغر أو حزمًا أقل، أو استخدم قرصًا أكبر."
   ["SynapseOS is installed"]="تم تثبيت SynapseOS"
   ["The install stopped"]="توقّف التثبيت"
   ["Installing SynapseOS"]="جارٍ تثبيت SynapseOS"

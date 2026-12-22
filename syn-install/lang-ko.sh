@@ -187,6 +187,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  무엇을 고르든 나중에 바꿀 수 있습니다: 'syn model download',
   또는 데스크톱에서 Super+C ▸ 시스템 ▸ AI 모델."
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="이 선택은 디스크에 들어가지 않을 수 있습니다. 설치 중에 공간이
+  부족해지거나, 끝나도 파일을 둘 자리가 남지 않을 수 있습니다. 다시
+  고르려면 n 을 입력하세요. AI 모델을 작은 것으로 바꾸거나 빼는 것이 가장 효과적입니다."
   ["Install this selection? [Y/n]:"]="이 선택대로 설치할까요? [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="다시 고릅니다 — 아직 아무것도 설치하지 않았습니다."
   ["Step 4b — Installing SynapseOS"]="4b 단계 — SynapseOS 설치"
@@ -194,6 +199,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  [multilib] 을 켜는 중 (Steam 에 필요한 32 비트 저장소)..."
   ["Could not sync the multilib database — Steam may fail to install"]="multilib 데이터베이스를 동기화하지 못했습니다 — Steam 설치가 실패할 수 있습니다"
   ["Could not enable [multilib]; Steam will be skipped."]="[multilib] 을 켜지 못했습니다. Steam 은 건너뜁니다."
+  ["  Adding the [cachyos] repository..."]="  [cachyos] 저장소를 추가하는 중..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  CachyOS 의 키링과 미러 목록을 받는 중..."
+  ["  Trusting the CachyOS master key..."]="  CachyOS 마스터 키를 신뢰하는 중..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="keyserver.ubuntu.com 에서 CachyOS 마스터 키를 받지 못했습니다.
+  그것이 없으면 서명된 키링을 설치할 수 없어 [cachyos] 은
+  추가하지 않습니다. 나중에 추가하려면:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  마스터 키가 예상과 같습니다 — 신뢰합니다..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="[cachyos] 가 추가되었지만 패키지가 하나도 없습니다 — 나중의
+  업그레이드를 막지 않도록 다시 제거합니다."
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="CachyOS 키링에 예상한 마스터 키가 없습니다.
+  신뢰를 거부했습니다 — 저장소를 추가하지 않았습니다."
   ["Some SynapseOS packages failed to install — verifying below"]="일부 SynapseOS 패키지가 설치되지 않았습니다 — 아래에서 확인합니다"
   ["No SynapseOS packages were selected. This will be an Arch system."]="SynapseOS 패키지를 하나도 고르지 않았습니다. 이것은 Arch 시스템이 됩니다."
   ["SynapseOS packages installed"]="SynapseOS 패키지를 설치했습니다"
@@ -207,6 +227,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="비밀번호가 서로 다르거나 비어 있습니다 — 다시 해 주세요"
   ["Step 6 — Desktop Environment"]="6 단계 — 데스크톱 환경"
   ["  Choose a desktop environment:"]="  데스크톱 환경을 고르세요:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="이 데스크톱은 나머지 선택과 함께 디스크에 들어가지 않을 수 있습니다.
+  설치는 계속됩니다. 첫 부팅 후 공간을 확보하세요."
   ["  Installing KDE Plasma..."]="  KDE Plasma 를 설치하는 중..."
   ["Some KDE packages failed to install"]="일부 KDE 패키지가 설치되지 않았습니다"
   ["KDE Plasma installed"]="KDE Plasma 를 설치했습니다"
@@ -270,21 +293,6 @@ declare -gA SYN_T=(
   나중에 설치하려면:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="CachyOS Proton 설치 중"
-  ["  Adding the [cachyos] repository..."]="  [cachyos] 저장소를 추가하는 중..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  CachyOS 의 키링과 미러 목록을 받는 중..."
-  ["  Trusting the CachyOS master key..."]="  CachyOS 마스터 키를 신뢰하는 중..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="keyserver.ubuntu.com 에서 CachyOS 마스터 키를 받지 못했습니다.
-  그것이 없으면 서명된 키링을 설치할 수 없어 [cachyos] 은
-  추가하지 않습니다. 나중에 추가하려면:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  마스터 키가 예상과 같습니다 — 신뢰합니다..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="[cachyos] 가 추가되었지만 패키지가 하나도 없습니다 — 나중의
-  업그레이드를 막지 않도록 다시 제거합니다."
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="CachyOS 키링에 예상한 마스터 키가 없습니다.
-  신뢰를 거부했습니다 — 저장소를 추가하지 않았습니다."
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  proton-cachyos-slr 를 설치하는 중 (내려받기 약 340 MB)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -559,11 +567,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  EFI 파티션을 포맷하는 중 (%s MiB)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] 를 켰습니다 (쓸 수 있는 패키지 %s 개)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  NVIDIA GPU 를 찾았습니다 — %s 를 설치하는 중 (모듈을 빌드하므로 시간이 걸립니다)...
 "
   ["  Installing video stack: %s %s...\\n"]="  영상 구성 요소를 설치하는 중: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] 를 켰습니다 (쓸 수 있는 패키지 %s 개)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  언어: %s  (부팅할 때 고름)
 "
@@ -622,12 +630,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="syn-confine — 샌드박스"
   ["fetch — the About OS readout"]="fetch — 시스템 요약"
   ["Arcade — overlay, pads, big screen"]="Arcade — 오버레이, 패드, 큰 화면"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="마우스 버튼 — 게임마다 게이밍 마우스 다시 지정"
   ["cliamp — the music player"]="cliamp — 음악 재생기"
   ["Player — playlists, shuffle and history, on mpv"]="Player — 재생 목록, 무작위와 기록, mpv 기반"
   ["Studio — photo darkroom and video"]="Studio — 사진 암실과 영상"
   ["GeForce NOW — cloud gaming in a browser"]="GeForce NOW — 브라우저에서 하는 클라우드 게임"
   ["Remote desktop — reach this machine from another"]="원격 데스크톱 — 다른 컴퓨터에서 이 컴퓨터에 접속"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="마우스 버튼 — 게임마다 게이밍 마우스 다시 지정"
   ["Arsenal — BlackArch browser"]="Arsenal — BlackArch 둘러보기"
   ["Speech engine — dictation and voice (~900 MB)"]="음성 엔진 — 받아쓰기와 음성 (~900 MB)"
   ["Chibi — voice companion"]="Chibi — 음성 동반자"
@@ -683,6 +691,8 @@ declare -gA SYN_T=(
   ["Locale"]="로캘"
   ["%1   keys %2 / %3"]="%1   키 %2 / %3"
   ["Timezone"]="시간대"
+  ["Space"]="공간"
+  ["about %1 GiB of %2 GiB"]="약 %1 GiB / %2 GiB"
   ["%1 package(s) — WITHOUT %2"]="패키지 %1개 — %2 제외"
   ["%1 package(s)"]="패키지 %1개"
   ["Options"]="옵션"
@@ -768,6 +778,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="아직 아무것도 기록되지 않았습니다. 다음 단추가 시작하는 단추입니다."
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="%1의 모든 파티션이 삭제됩니다"
   ["SynapseOS will be installed into the free space on %1"]="SynapseOS는 %1의 빈 공간에 설치됩니다"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="이 선택은 들어가지 않을 수 있습니다. 약 %1 GiB가 필요한데 %2 GiB가 있습니다. 뒤로 가서 더 작은 AI 모델이나 더 적은 패키지를 고르거나 더 큰 디스크를 사용하세요."
   ["SynapseOS is installed"]="SynapseOS가 설치되었습니다"
   ["The install stopped"]="설치가 중단되었습니다"
   ["Installing SynapseOS"]="SynapseOS 설치 중"

@@ -182,6 +182,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  无论选哪个，以后都能改: 'syn model download'，
   或者在桌面上按 Super+C ▸ 系统 ▸ AI 模型。"
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="所选内容可能装不进这块磁盘。安装途中可能空间不足，
+  或者装完后没有空间存放您的文件。要重新选择，请回答 n：
+  换用更小的 AI 模型或不装模型最省空间。"
   ["Install this selection? [Y/n]:"]="要安装这些选择吗? [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="重新选择 — 目前还什么都没有装。"
   ["Step 4b — Installing SynapseOS"]="第 4b 步 — 正在安装 SynapseOS"
@@ -189,6 +194,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  正在启用 [multilib] (32 位仓库，Steam 需要它)..."
   ["Could not sync the multilib database — Steam may fail to install"]="无法同步 multilib 数据库 — Steam 可能装不上"
   ["Could not enable [multilib]; Steam will be skipped."]="无法启用 [multilib]；将跳过 Steam。"
+  ["  Adding the [cachyos] repository..."]="  正在添加 [cachyos] 仓库..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  正在获取 CachyOS 的密钥环和镜像列表..."
+  ["  Trusting the CachyOS master key..."]="  正在信任 CachyOS 的主密钥..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="无法从 keyserver.ubuntu.com 获取 CachyOS 的主密钥。
+  没有它就装不了已签名的密钥环，因此不添加 [cachyos]。
+  以后添加:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  主密钥与预期一致 — 正在信任它..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="[cachyos] 已添加但没有列出任何软件包 — 把它再移除，
+  以免以后升级时被它挡住。"
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="CachyOS 的密钥环里没有预期的主密钥。
+  拒绝信任 — 该仓库并未添加。"
   ["Some SynapseOS packages failed to install — verifying below"]="有些 SynapseOS 软件包没装上 — 下面会逐个核对"
   ["No SynapseOS packages were selected. This will be an Arch system."]="没有选择任何 SynapseOS 软件包。这将是一台 Arch 系统。"
   ["SynapseOS packages installed"]="SynapseOS 软件包已安装"
@@ -202,6 +222,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="两次密码不一致或为空 — 请再试一次"
   ["Step 6 — Desktop Environment"]="第 6 步 — 桌面环境"
   ["  Choose a desktop environment:"]="  请选择一个桌面环境:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="加上其他所选内容，这个桌面可能装不进这块磁盘。
+  安装会继续；请在首次启动后释放一些空间。"
   ["  Installing KDE Plasma..."]="  正在安装 KDE Plasma..."
   ["Some KDE packages failed to install"]="有些 KDE 软件包没装上"
   ["KDE Plasma installed"]="KDE Plasma 已安装"
@@ -264,21 +287,6 @@ declare -gA SYN_T=(
   'synui-game-run --gamescope' 用不了。以后安装:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="正在安装 CachyOS Proton"
-  ["  Adding the [cachyos] repository..."]="  正在添加 [cachyos] 仓库..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  正在获取 CachyOS 的密钥环和镜像列表..."
-  ["  Trusting the CachyOS master key..."]="  正在信任 CachyOS 的主密钥..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="无法从 keyserver.ubuntu.com 获取 CachyOS 的主密钥。
-  没有它就装不了已签名的密钥环，因此不添加 [cachyos]。
-  以后添加:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  主密钥与预期一致 — 正在信任它..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="[cachyos] 已添加但没有列出任何软件包 — 把它再移除，
-  以免以后升级时被它挡住。"
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="CachyOS 的密钥环里没有预期的主密钥。
-  拒绝信任 — 该仓库并未添加。"
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  正在安装 proton-cachyos-slr (下载约 340 MB)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -551,11 +559,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  正在格式化 EFI 分区 (%s MiB)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  已启用 [cachyos] (可用软件包 %s 个)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  检测到 NVIDIA GPU — 正在安装 %s (要编译模块，会花一些时间)...
 "
   ["  Installing video stack: %s %s...\\n"]="  正在安装显示相关组件: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  已启用 [cachyos] (可用软件包 %s 个)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  语言: %s  (开机时选择)
 "
@@ -614,12 +622,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="syn-confine — 沙箱"
   ["fetch — the About OS readout"]="fetch — 系统概览"
   ["Arcade — overlay, pads, big screen"]="Arcade — 覆盖层、手柄、大屏"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="鼠标按键 — 按游戏重新映射游戏鼠标"
   ["cliamp — the music player"]="cliamp — 音乐播放器"
   ["Player — playlists, shuffle and history, on mpv"]="Player — 播放列表、随机与历史，基于 mpv"
   ["Studio — photo darkroom and video"]="Studio — 照片暗房与视频"
   ["GeForce NOW — cloud gaming in a browser"]="GeForce NOW — 浏览器里的云游戏"
   ["Remote desktop — reach this machine from another"]="远程桌面 — 从另一台机器连接到这台"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="鼠标按键 — 按游戏重新映射游戏鼠标"
   ["Arsenal — BlackArch browser"]="Arsenal — BlackArch 浏览器"
   ["Speech engine — dictation and voice (~900 MB)"]="语音引擎 — 听写与朗读（~900 MB）"
   ["Chibi — voice companion"]="Chibi — 语音伙伴"
@@ -675,6 +683,8 @@ declare -gA SYN_T=(
   ["Locale"]="区域设置"
   ["%1   keys %2 / %3"]="%1   键盘 %2 / %3"
   ["Timezone"]="时区"
+  ["Space"]="空间"
+  ["about %1 GiB of %2 GiB"]="约 %1 GiB，共 %2 GiB"
   ["%1 package(s) — WITHOUT %2"]="%1 个软件包 — 不含 %2"
   ["%1 package(s)"]="%1 个软件包"
   ["Options"]="选项"
@@ -760,6 +770,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="到目前为止还没有写入任何东西。下一个按钮就是开始的那一个。"
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="%1 上的每一个分区都将被删除"
   ["SynapseOS will be installed into the free space on %1"]="SynapseOS 将安装到 %1 的空闲空间中"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="所选内容可能装不下：约需 %1 GiB，而可用 %2 GiB。请返回选择更小的 AI 模型或更少的软件包，或使用更大的磁盘。"
   ["SynapseOS is installed"]="SynapseOS 已安装"
   ["The install stopped"]="安装已停止"
   ["Installing SynapseOS"]="正在安装 SynapseOS"

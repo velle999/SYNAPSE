@@ -692,6 +692,54 @@ FloatingWindow {
         }
     }
 
+    // ── Does it fit ─────────────────────────────────────────────────────────
+    //
+    // `syn-install --space-needed` answers from the same table the text
+    // installer warns from. Asked each time the summary opens, because any page
+    // before it can change the answer. Empty strings mean the script could not
+    // tell, and then nothing is said.
+    property string spaceNeed: ""
+    property string spaceHave: ""
+    property bool   spaceShort: false
+
+    function spaceArgs() {
+        const L = ["disk=" + aDisk, "install_mode=" + aMode, "preset=" + aPreset,
+                   "ai_model=" + aModel, "desktop=" + aDesktop,
+                   "gpu_inference=" + (aGpuInference ? "yes" : "no")]
+        if (aPreset === "custom") {
+            for (let g = 0; g < packGroups.length; g++) {
+                const rows = packGroups[g].rows
+                for (let i = 0; i < rows.length; i++)
+                    L.push(rows[i].key + "=" + yn(pickOn(rows[i].key) || forcedOn(rows[i].key)))
+            }
+            L.push("want_bluetooth=" + yn(aBluetooth), "want_printing=" + yn(aPrinting),
+                   "want_wine=" + yn(aWine), "want_phone=" + yn(aPhone),
+                   "want_steam=" + yn(aSteam), "want_nix=" + yn(aNix))
+        }
+        return L
+    }
+
+    onPageChanged: {
+        if (page !== 5) return
+        spaceNeed = ""; spaceHave = ""; spaceShort = false
+        spaceProc.running = false
+        spaceProc.command = [root.bin, "--space-needed"].concat(spaceArgs())
+        spaceProc.running = true
+    }
+
+    Process {
+        id: spaceProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const f = this.text.trim().split("\t")
+                if (f.length < 3) return
+                root.spaceNeed = f[0]; root.spaceHave = f[1]
+                root.spaceShort = f[2] === "1"
+            }
+        }
+    }
+
     // ── Region records ──────────────────────────────────────────────────────
     //
     // Four lists, all of them printed by syn-install for the same reason the
@@ -1095,6 +1143,8 @@ FloatingWindow {
         R.push([root.t("Desktop"), aDesktop])
         R.push([root.t("Locale"), root.tf("%1   keys %2 / %3", aLocale, aKeymap, aXkb)])
         R.push([root.t("Timezone"), aTz])
+        if (spaceNeed) R.push([root.t("Space"),
+                               root.tf("about %1 GiB of %2 GiB", spaceNeed, spaceHave)])
         return R
     }
 
@@ -2595,6 +2645,17 @@ FloatingWindow {
                             }
                         }
                     }
+                }
+                Text {
+                    visible: root.spaceShort
+                    width: parent.width
+                    text: root.tf("This selection may not fit: it needs about %1 GiB and there are "
+                                + "%2 GiB. Go back and choose a smaller AI model or fewer packages, "
+                                + "or use a larger disk.", root.spaceNeed, root.spaceHave)
+                    color: root.cWarn
+                    font.pixelSize: 13
+                    font.bold: true
+                    wrapMode: Text.WordWrap
                 }
                 // Custom's answers, one full-width line each and wrapped rather
                 // than elided: they are the part of this page that is not

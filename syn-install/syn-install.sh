@@ -1986,6 +1986,158 @@ pam_faillock_configure() {  # pam_faillock_configure <system-auth> <faillock.con
         && grep -qE '^[[:space:]]*deny[[:space:]]*=' "$_pfc_conf"
 }
 
+# ── How much room a selection takes ───────────────────────
+#
+# MIN_DISK_BYTES is what the smallest install needs. A full one needs three
+# times that, and nothing said so: on 2026-12-22 the Full preset filled a 20 GB
+# disk, the installer reported success, and the new account could not create a
+# file in its own home.
+#
+# MiB installed, resolved with pacman against an empty system on 2026-12-22,
+# dependencies included. A row under ~25 MiB is not listed and counts as
+# nothing; SPACE_ROOM is far larger than all of them together. These are
+# estimates for a warning, never a reason to refuse.
+SPACE_CORE=3950      # base system + the core SynapseOS packages + mesa
+SPACE_FIXED=1900     # our package repo in /var/cache/synapseos, initramfs,
+                     # locales, logs, the filesystem's own tables
+SPACE_ROOM=2048      # left free: downloads in flight, then the user's files
+declare -A SPACE_MIB=(
+    [comp_voice]=930      [comp_chibi]=480      [comp_wpengine]=320
+    [comp_arcade]=280     [comp_remote]=50      [comp_vibe]=40
+    [comp_cliamp]=30
+    [sw_firefox]=310      [sw_chromium]=460     [sw_vivaldi]=470
+    [sw_thunderbird]=340  [sw_telegram]=200     [sw_signal]=350
+    [sw_keepassxc]=50     [sw_qbittorrent]=30   [sw_syncthing]=35
+    [sw_vlc]=65           [sw_obs]=420          [sw_audacity]=80
+    [sw_kdenlive]=750     [sw_handbrake]=60     [sw_libreoffice]=560
+    [sw_gimp]=330         [sw_inkscape]=350     [sw_krita]=320
+    [sw_blender]=2950     [sw_calibre]=650      [sw_code]=1110
+    [sw_neovim]=35        [sw_docker]=220       [sw_virtmanager]=130
+    [sw_gparted]=25       [sw_filezilla]=50     [sw_lutris]=220
+    [sw_dolphinemu]=50    [sw_ppsspp]=60        [sw_scummvm]=200
+    [sw_mame]=460         [sw_protontricks]=600 [sw_winetricks]=600
+    [sw_goverlay]=50      [sw_corectrl]=35
+    # Flatpaks: each brings a runtime of its own, which is most of it.
+    [sw_localsend]=1000   [sw_pinball]=800
+    [want_bluetooth]=5    [want_printing]=90    [want_phone]=170
+    [want_wine]=820       [want_steam]=3650     [want_nix]=40
+    [model_mistral-7b]=4170  [model_phi3]=2290  [model_tiny]=380
+    [desktop_kde]=4400    [desktop_gnome]=1100
+    [gpu_nvidia]=1130     [gpu_cuda]=6300
+)
+
+# space_needed_mib [key…] — MiB the current answers need on the root filesystem.
+#
+# Reads PICKED and the WANT_* answers; the arguments are extra SPACE_MIB keys
+# for what is not one of those (a desktop, a GPU driver).
+space_needed_mib() {
+    local total=$((SPACE_CORE + SPACE_FIXED + SPACE_ROOM)) k w
+    for k in "${!PICKED[@]}"; do
+        [ "${PICKED[$k]}" = 1 ] && total=$((total + ${SPACE_MIB[$k]:-0}))
+    done
+    for k in want_bluetooth want_printing want_phone want_wine want_steam want_nix; do
+        w="${k^^}"
+        [ "${!w:-0}" = 1 ] && total=$((total + SPACE_MIB[$k]))
+    done
+    [ "${WANT_MODEL:-0}" = 1 ] && total=$((total + ${SPACE_MIB[model_${MODEL_CHOICE:-none}]:-0}))
+    for k in "$@"; do total=$((total + ${SPACE_MIB[$k]:-0})); done
+    echo "$total"
+}
+
+# space_gpu_keys [gpu_inference answer] — the SPACE_MIB keys this machine's
+# graphics card adds. A virtual machine gets mesa whatever it passes through,
+# and GPU inference is on unless it is declined, both as in the driver step.
+space_gpu_keys() {
+    grep -qiE 'VirtualBox|VMware|QEMU|KVM|Xen|innotek' \
+        /sys/class/dmi/id/sys_vendor 2>/dev/null && return 0
+    local dev
+    for dev in /sys/bus/pci/devices/*; do
+        case "$(cat "$dev/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+        [ "$(cat "$dev/vendor" 2>/dev/null)" = 0x10de ] || continue
+        echo gpu_nvidia
+        case "${1:-yes}" in [Nn]*|false|0) ;; *) echo gpu_cuda ;; esac
+        return 0
+    done
+}
+
+# Whole GiB: what is needed rounds up, what there is rounds down.
+gib_up()   { echo $(( ($1 + 1023) / 1024 )); }
+gib_down() { echo $(( $1 / 1024 )); }
+
+# space_query KEY=VALUE… — the same estimate for a front end, BEFORE a disk is
+# touched. Takes the profile keys that change it and prints one TAB-separated
+# record, in GiB of disk rather than of filesystem:
+#
+#   needed  available  short
+#
+# short=1 means the selection does not fit. Nothing is printed when the size of
+# the target cannot be read. Same rule as --list-disks: the window renders this
+# and works nothing out for itself.
+space_query() {
+    local -A q=()
+    local arg k need have
+    for arg in "$@"; do q["${arg%%=*}"]="${arg#*=}"; done
+
+    # The three presets' own answers, as the Step 4 arms set them.
+    # tests/space_test.sh compares the two.
+    WANT_MODEL=1 WANT_BLUETOOTH=1 WANT_PRINTING=1 WANT_WINE=1 WANT_PHONE=1
+    WANT_STEAM=0 WANT_NIX=0
+    case "${q[preset]:-standard}" in
+        full)    sel_reset full; WANT_STEAM=1 WANT_NIX=1 ;;
+        minimal) sel_reset minimal
+                 WANT_MODEL=0 WANT_BLUETOOTH=0 WANT_PRINTING=0
+                 WANT_WINE=0 WANT_PHONE=0 ;;
+        *)       sel_reset standard ;;
+    esac
+    if [ "${q[preset]:-}" = custom ]; then
+        for k in "${!q[@]}"; do
+            case "$k" in
+                comp_*|sw_*) [ "${q[$k]}" = yes ] && PICKED[$k]=1 || PICKED[$k]=0 ;;
+                want_*)      [ "${q[$k]}" = yes ] && arg=1 || arg=0
+                             printf -v "${k^^}" '%s' "$arg" ;;
+            esac
+        done
+    fi
+    MODEL_CHOICE="${q[ai_model]:-mistral-7b}"
+
+    # shellcheck disable=SC2046  # keys, one word each
+    need=$(space_needed_mib "desktop_${q[desktop]:-synui}" \
+                            $(space_gpu_keys "${q[gpu_inference]:-yes}"))
+    # Up to 5% of the partition is the filesystem's reserve (ext4's default).
+    need=$((need * 100 / 95))
+    if [ "${q[install_mode]:-erase}" = alongside ]; then
+        have=$(largest_free_region "${q[disk]:-}" | awk '{print $3}')
+    else
+        have=$(disk_size_bytes "${q[disk]:-}")
+        [[ "$have" =~ ^[0-9]+$ ]] && have=$((have / 1024 / 1024))
+        need=$((need + 1024))        # the ESP this mode creates
+    fi
+    [[ "$have" =~ ^[0-9]+$ ]] || return 0
+    printf '%s\t%s\t%s\n' "$(gib_up "$need")" "$(gib_down "$have")" \
+        "$([ "$need" -gt "$have" ] && echo 1 || echo 0)"
+}
+
+# space_target_mib — what the mounted target can hold, less the reserve a
+# normal user cannot write into (df already leaves it out of `avail`).
+space_target_mib() {
+    df -BM --output=used,avail /mnt 2>/dev/null \
+        | awk 'NR==2 { gsub(/M/, ""); print $1 + $2 }'
+}
+
+# drop_pkg_cache — delete the packages this install has downloaded.
+#
+# pacman keeps every package it fetches, and on a new system that is 4 GB
+# nobody will reinstall from. After each large step and not only at the end:
+# otherwise the disk has to hold all the downloads AND everything unpacked from
+# them at once. Only package files, and only the target's.
+PKG_CACHE=/mnt/var/cache/pacman/pkg
+drop_pkg_cache() {
+    [ -d "$PKG_CACHE" ] || return 0
+    find "$PKG_CACHE" -mindepth 1 -maxdepth 1 \
+        \( -name '*.pkg.tar.*' -o -name 'download-*' \) \
+        -exec rm -rf -- {} + 2>/dev/null || true
+}
+
 # Test seam: sourcing this script with SYN_INSTALL_SOURCE_ONLY=1 defines the
 # pure decision functions above and stops HERE, before the root check, the
 # EXIT trap and the first blocking prompt. tests/layout_test.sh asserts the
@@ -2037,6 +2189,8 @@ USAGE
         # needs no privilege and a picker that demands root to LOOK is a picker
         # people run as root.
         --list-disks) list_disks; exit 0 ;;
+        # Takes the rest of the line: KEY=VALUE pairs, the profile's own names.
+        --space-needed) shift; space_query "$@"; exit 0 ;;
         # The region pickers, for the same reason and on the same terms: the
         # tables and the "does this name exist on this image" tests live in one
         # place, and the window renders what they say. Queries, so they are
@@ -3105,6 +3259,7 @@ if ! arch-chroot /mnt which grub-install &>/dev/null; then
         || die "Could not install grub into target — check network"
 fi
 
+drop_pkg_cache
 success "Base system installed"
 
 # ── Install SynapseOS packages ────────────────────────────
@@ -3400,7 +3555,20 @@ while :; do
     echo "    Steam    : $([ "$WANT_STEAM" = 1 ] && echo 'yes (+ mangohud/gamemode/gamescope + CachyOS Proton, enables multilib)' || echo no)"
     echo "    BlackArch: $([ "$WANT_BLACKARCH" = 1 ] && echo 'yes (repo + keyring only, no tools installed)' || echo no)"
     echo "    Nix      : $([ "$WANT_NIX" = 1 ] && echo 'yes (nix + Home Manager config, nothing built until "syn nix apply")' || echo no)"
+    # The desktop is asked next, so a profile's answer is read here and a typed
+    # one is checked again in Step 6.
+    # shellcheck disable=SC2046  # keys, one word each
+    SPACE_NEED=$(space_needed_mib "desktop_${ANSWERS[desktop]:-synui}" \
+                                  $(space_gpu_keys "${ANSWERS[gpu_inference]:-yes}"))
+    SPACE_HAVE=$(space_target_mib)
+    [ -n "$SPACE_HAVE" ] \
+        && echo "    Space    : about $(gib_up "$SPACE_NEED") GiB of $(gib_down "$SPACE_HAVE") GiB"
     echo ""
+    if [ -n "$SPACE_HAVE" ] && [ "$SPACE_NEED" -gt "$SPACE_HAVE" ]; then
+        warn "This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."
+    fi
     # ── Confirm the selection ─────────────────────────────
     #
     # Same rule as the disk plan: read it back, then ask. Nothing is installed
@@ -3777,6 +3945,7 @@ else
     success "SynapseOS packages verified: $(echo $SYN_CORE | wc -w) core, no apps selected"
 fi
 
+drop_pkg_cache
 success "SynapseOS packages installed"
 
 # ── Record what was picked, and what was not ──────────────
@@ -3854,6 +4023,16 @@ else
          -m kde=2,gnome=3,tty=4
 fi
 DE_CHOICE="$de_choice"
+
+# KDE and GNOME are not in the estimate the selection was confirmed against,
+# unless a profile named them.
+case "$DE_CHOICE" in 2) _de=kde ;; 3) _de=gnome ;; *) _de="" ;; esac
+if [ -n "$_de" ] && [ -z "${ANSWERS[desktop]:-}" ] && [ -n "${SPACE_HAVE:-}" ] \
+   && [ "$((SPACE_NEED + SPACE_MIB[desktop_$_de]))" -gt "$SPACE_HAVE" ]; then
+    warn "This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."
+fi
+unset _de
 
 case "$DE_CHOICE" in
     2)
@@ -4138,6 +4317,8 @@ else
     fi
 fi
 
+drop_pkg_cache
+
 # ── Steam ─────────────────────────────────────────────────
 #
 # The native multilib package, not Flatpak: it uses the system's own driver
@@ -4249,6 +4430,8 @@ if [ "$WANT_STEAM" = 1 ]; then
     fi
 fi
 
+drop_pkg_cache
+
 # ── BlackArch ─────────────────────────────────────────────
 #
 # Adds the REPOSITORY and its keyring. No tools are installed: [blackarch]
@@ -4357,6 +4540,8 @@ if [ -n "${SEL_SOFTWARE:-}" ]; then
     esac
     success "Software installed"
 fi
+
+drop_pkg_cache
 
 # ── Flatpak apps ──────────────────────────────────────────
 #
@@ -6505,6 +6690,8 @@ EOF
 fi
 
 success "Bootloader installed"
+
+drop_pkg_cache      # what the steps since the last one fetched
 
 # ── Done ──────────────────────────────────────────────────
 header

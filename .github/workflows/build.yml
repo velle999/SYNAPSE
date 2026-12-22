@@ -514,6 +514,11 @@ jobs:
         run: |
           ./syn-install/tests/fetch_retry_test.sh
 
+      # The size estimate, and that the downloads are cleared off the new disk.
+      - name: Installer disk space
+        run: |
+          ./syn-install/tests/space_test.sh
+
       # syn-crypt aims LUKS operations at a block device. Resolving that wrongly
       # is not cosmetic — luksRemoveKey on the wrong device damages a disk, and
       # resolving to something that does not exist breaks every command that

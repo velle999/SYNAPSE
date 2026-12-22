@@ -506,7 +506,17 @@ pkgver=0.1.0
 #   pacstrap, the grub recovery and the NVIDIA driver install up to three times,
 #   waiting for the network between attempts; packages already in the target's
 #   cache are not downloaded again. tests/fetch_retry_test.sh (new).
-pkgrel=131
+# 132: THE DOWNLOADS DO NOT STAY, AND A DISK TOO SMALL IS SAID. The Full preset
+#   filled a 20 GB disk (2026-12-22): 4.4 GB was /var/cache/pacman/pkg, which
+#   nothing cleared, and the new account could not write to its own home.
+#   drop_pkg_cache now empties the target's cache after each large step, so the
+#   peak drops too, and once more at the end. space_needed_mib estimates what
+#   the answers take (sizes resolved with pacman, table above the test seam):
+#   the text installer prints it with the selection and warns before "Install
+#   this selection?", and the window shows it on the summary page, before the
+#   disk is touched, through the new --space-needed query. A warning, never a
+#   refusal. tests/space_test.sh (new).
+pkgrel=132
 pkgdesc="SynapseOS disk installer"
 arch=('any')
 license=('GPL-2.0-or-later')

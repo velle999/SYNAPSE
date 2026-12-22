@@ -188,6 +188,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  Cokolwiek wybierzesz, można to później zmienić: 'syn model download',
   albo Super+C ▸ System ▸ Model SI na pulpicie."
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="Ten wybór może się nie zmieścić na tym dysku. Podczas instalacji może
+  zabraknąć miejsca albo nie zostanie go nic na własne pliki. Aby wybrać
+  ponownie, odpowiedz n: najwięcej daje mniejszy model AI lub jego brak."
   ["Install this selection? [Y/n]:"]="Zainstalować ten wybór? [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="Wybieramy jeszcze raz — nic jeszcze nie zostało zainstalowane."
   ["Step 4b — Installing SynapseOS"]="Krok 4b — Instalacja SynapseOS"
@@ -195,6 +200,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  Włączanie [multilib] (repozytorium 32-bitowe, potrzebne Steamowi)..."
   ["Could not sync the multilib database — Steam may fail to install"]="Nie udało się zsynchronizować bazy multilib — Steam może się nie zainstalować"
   ["Could not enable [multilib]; Steam will be skipped."]="Nie udało się włączyć [multilib]; Steam zostanie pominięty."
+  ["  Adding the [cachyos] repository..."]="  Dodawanie repozytorium [cachyos]..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  Pobieranie zbioru kluczy i listy serwerów CachyOS..."
+  ["  Trusting the CachyOS master key..."]="  Nadawanie zaufania kluczowi głównemu CachyOS..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="Nie udało się pobrać klucza głównego CachyOS z keyserver.ubuntu.com.
+  Bez niego nie da się zainstalować podpisanego zbioru kluczy, więc [cachyos]
+  nie został dodany. Dodaj go później:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  Klucz główny zgodny z oczekiwaniem — nadawanie zaufania..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="[cachyos] zostało dodane, ale nie zawiera żadnych pakietów — jest
+  usuwane z powrotem, żeby nie blokowało późniejszej aktualizacji."
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="Zbiór kluczy CachyOS nie zawiera oczekiwanego klucza głównego.
+  Odmowa zaufania — repozytorium NIE zostało dodane."
   ["Some SynapseOS packages failed to install — verifying below"]="Niektóre pakiety SynapseOS nie zainstalowały się — sprawdzenie poniżej"
   ["No SynapseOS packages were selected. This will be an Arch system."]="Nie wybrano żadnego pakietu SynapseOS. To będzie system Arch."
   ["SynapseOS packages installed"]="Pakiety SynapseOS zainstalowane"
@@ -208,6 +228,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="Hasła nie są zgodne albo są puste — spróbuj ponownie"
   ["Step 6 — Desktop Environment"]="Krok 6 — Środowisko graficzne"
   ["  Choose a desktop environment:"]="  Wybierz środowisko graficzne:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="To środowisko może się nie zmieścić na tym dysku razem z resztą wyboru.
+  Instalacja trwa dalej; zwolnij miejsce po pierwszym uruchomieniu."
   ["  Installing KDE Plasma..."]="  Instalowanie KDE Plasma..."
   ["Some KDE packages failed to install"]="Niektóre pakiety KDE nie zainstalowały się"
   ["KDE Plasma installed"]="KDE Plasma zainstalowane"
@@ -271,21 +294,6 @@ declare -gA SYN_T=(
   Zainstaluj je później:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="Instalowanie CachyOS Proton"
-  ["  Adding the [cachyos] repository..."]="  Dodawanie repozytorium [cachyos]..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  Pobieranie zbioru kluczy i listy serwerów CachyOS..."
-  ["  Trusting the CachyOS master key..."]="  Nadawanie zaufania kluczowi głównemu CachyOS..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="Nie udało się pobrać klucza głównego CachyOS z keyserver.ubuntu.com.
-  Bez niego nie da się zainstalować podpisanego zbioru kluczy, więc [cachyos]
-  nie został dodany. Dodaj go później:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  Klucz główny zgodny z oczekiwaniem — nadawanie zaufania..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="[cachyos] zostało dodane, ale nie zawiera żadnych pakietów — jest
-  usuwane z powrotem, żeby nie blokowało późniejszej aktualizacji."
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="Zbiór kluczy CachyOS nie zawiera oczekiwanego klucza głównego.
-  Odmowa zaufania — repozytorium NIE zostało dodane."
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  Instalowanie proton-cachyos-slr (~340 MB do pobrania)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -561,11 +569,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  Formatowanie partycji EFI (%s MiB)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] włączone (dostępnych pakietów: %s)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  Wykryto GPU NVIDIA — instalowanie %s (buduje moduł, chwilę to potrwa)...
 "
   ["  Installing video stack: %s %s...\\n"]="  Instalowanie warstwy graficznej: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] włączone (dostępnych pakietów: %s)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  Język: %s  (wybrany przy uruchomieniu)
 "
@@ -624,12 +632,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="syn-confine — piaskownica"
   ["fetch — the About OS readout"]="fetch — podsumowanie systemu"
   ["Arcade — overlay, pads, big screen"]="Arcade — nakładka, pady, duży ekran"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="Przyciski myszy — przypisz na nowo mysz do gier, dla każdej gry"
   ["cliamp — the music player"]="cliamp — odtwarzacz muzyki"
   ["Player — playlists, shuffle and history, on mpv"]="Player — playlisty, losowanie i historia, na mpv"
   ["Studio — photo darkroom and video"]="Studio — ciemnia fotograficzna i wideo"
   ["GeForce NOW — cloud gaming in a browser"]="GeForce NOW — granie w chmurze w przeglądarce"
   ["Remote desktop — reach this machine from another"]="Pulpit zdalny — dostęp do tej maszyny z innej"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="Przyciski myszy — przypisz na nowo mysz do gier, dla każdej gry"
   ["Arsenal — BlackArch browser"]="Arsenal — przeglądanie BlackArch"
   ["Speech engine — dictation and voice (~900 MB)"]="Silnik mowy — dyktowanie i głos (~900 MB)"
   ["Chibi — voice companion"]="Chibi — towarzysz głosowy"
@@ -685,6 +693,8 @@ declare -gA SYN_T=(
   ["Locale"]="Lokalizacja"
   ["%1   keys %2 / %3"]="%1   klawisze %2 / %3"
   ["Timezone"]="Strefa czasowa"
+  ["Space"]="Miejsce"
+  ["about %1 GiB of %2 GiB"]="około %1 GiB z %2 GiB"
   ["%1 package(s) — WITHOUT %2"]="%1 pakiet(ów) — BEZ %2"
   ["%1 package(s)"]="%1 pakiet(ów)"
   ["Options"]="Opcje"
@@ -770,6 +780,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="Nic jeszcze nie zostało zapisane. Następny przycisk jest tym, który zaczyna."
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="KAŻDA PARTYCJA NA %1 ZOSTANIE USUNIĘTA"
   ["SynapseOS will be installed into the free space on %1"]="SynapseOS zostanie zainstalowany w wolnym miejscu na %1"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="Ten wybór może się nie zmieścić: potrzeba około %1 GiB, a jest %2 GiB. Wróć i wybierz mniejszy model AI lub mniej pakietów albo użyj większego dysku."
   ["SynapseOS is installed"]="SynapseOS jest zainstalowany"
   ["The install stopped"]="Instalacja została przerwana"
   ["Installing SynapseOS"]="Instalowanie SynapseOS"

@@ -188,6 +188,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  Wat je ook kiest, het kan later veranderd worden: 'syn model download',
   of Super+C ▸ Systeem ▸ AI-model op het bureaublad."
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="Deze selectie past mogelijk niet op deze schijf. De installatie kan zonder
+  ruimte komen te zitten, of eindigen zonder plaats voor uw bestanden. Antwoord
+  n om opnieuw te kiezen: een kleiner AI-model, of geen, scheelt het meest."
   ["Install this selection? [Y/n]:"]="Deze selectie installeren? [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="Opnieuw kiezen — er is nog niets geïnstalleerd."
   ["Step 4b — Installing SynapseOS"]="Stap 4b — SynapseOS wordt geïnstalleerd"
@@ -195,6 +200,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  [multilib] wordt ingeschakeld (32-bits bron, nodig voor Steam)..."
   ["Could not sync the multilib database — Steam may fail to install"]="Kon de multilib-database niet synchroniseren — Steam wordt mogelijk niet geïnstalleerd"
   ["Could not enable [multilib]; Steam will be skipped."]="Kon [multilib] niet inschakelen; Steam wordt overgeslagen."
+  ["  Adding the [cachyos] repository..."]="  De repository [cachyos] wordt toegevoegd..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  De sleutelbos en spiegellijst van CachyOS worden opgehaald..."
+  ["  Trusting the CachyOS master key..."]="  De hoofdsleutel van CachyOS wordt vertrouwd..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="Kon de hoofdsleutel van CachyOS niet ophalen bij keyserver.ubuntu.com.
+  Zonder die sleutel kan de ondertekende sleutelbos niet geïnstalleerd worden, dus
+  [cachyos] wordt niet toegevoegd. Voeg het later toe met:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  Hoofdsleutel zoals verwacht — hij wordt vertrouwd..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="[cachyos] is toegevoegd maar bevat geen pakketten — hij wordt weer
+  verwijderd zodat hij een latere upgrade niet blokkeert."
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="De sleutelbos van CachyOS bevat niet de verwachte hoofdsleutel.
+  Hij wordt niet vertrouwd — de pakketbron is NIET toegevoegd."
   ["Some SynapseOS packages failed to install — verifying below"]="Sommige SynapseOS-pakketten konden niet geïnstalleerd worden — hieronder wordt het gecontroleerd"
   ["No SynapseOS packages were selected. This will be an Arch system."]="Er zijn geen SynapseOS-pakketten gekozen. Dit wordt een Arch-systeem."
   ["SynapseOS packages installed"]="SynapseOS-pakketten geïnstalleerd"
@@ -208,6 +228,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="De wachtwoorden komen niet overeen of zijn leeg — probeer opnieuw"
   ["Step 6 — Desktop Environment"]="Stap 6 — Bureaubladomgeving"
   ["  Choose a desktop environment:"]="  Kies een bureaubladomgeving:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="Deze desktop past mogelijk niet op deze schijf naast de rest van uw selectie.
+  De installatie gaat door; maak ruimte vrij na de eerste start."
   ["  Installing KDE Plasma..."]="  KDE Plasma wordt geïnstalleerd..."
   ["Some KDE packages failed to install"]="Sommige KDE-pakketten konden niet geïnstalleerd worden"
   ["KDE Plasma installed"]="KDE Plasma geïnstalleerd"
@@ -271,21 +294,6 @@ declare -gA SYN_T=(
   Installeer ze later met:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="CachyOS Proton wordt geïnstalleerd"
-  ["  Adding the [cachyos] repository..."]="  De repository [cachyos] wordt toegevoegd..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  De sleutelbos en spiegellijst van CachyOS worden opgehaald..."
-  ["  Trusting the CachyOS master key..."]="  De hoofdsleutel van CachyOS wordt vertrouwd..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="Kon de hoofdsleutel van CachyOS niet ophalen bij keyserver.ubuntu.com.
-  Zonder die sleutel kan de ondertekende sleutelbos niet geïnstalleerd worden, dus
-  [cachyos] wordt niet toegevoegd. Voeg het later toe met:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  Hoofdsleutel zoals verwacht — hij wordt vertrouwd..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="[cachyos] is toegevoegd maar bevat geen pakketten — hij wordt weer
-  verwijderd zodat hij een latere upgrade niet blokkeert."
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="De sleutelbos van CachyOS bevat niet de verwachte hoofdsleutel.
-  Hij wordt niet vertrouwd — de pakketbron is NIET toegevoegd."
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  proton-cachyos-slr wordt geïnstalleerd (~340 MB download)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -561,11 +569,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  De EFI-partitie wordt geformatteerd (%s MiB)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] ingeschakeld (%s pakketten beschikbaar)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  NVIDIA-GPU gevonden — %s wordt geïnstalleerd (bouwt de module, duurt even)...
 "
   ["  Installing video stack: %s %s...\\n"]="  Videolaag wordt geïnstalleerd: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] ingeschakeld (%s pakketten beschikbaar)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  Taal: %s  (bij het opstarten gekozen)
 "
@@ -624,12 +632,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="syn-confine — de sandbox"
   ["fetch — the About OS readout"]="fetch — het systeemoverzicht"
   ["Arcade — overlay, pads, big screen"]="Arcade — overlay, controllers, groot scherm"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="Muisknoppen — een gamingmuis opnieuw toewijzen, per spel"
   ["cliamp — the music player"]="cliamp — de muziekspeler"
   ["Player — playlists, shuffle and history, on mpv"]="Player — afspeellijsten, willekeurig en geschiedenis, op mpv"
   ["Studio — photo darkroom and video"]="Studio — fotodonkerekamer en video"
   ["GeForce NOW — cloud gaming in a browser"]="GeForce NOW — cloudgamen in een browser"
   ["Remote desktop — reach this machine from another"]="Extern bureaublad — deze machine vanaf een andere bereiken"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="Muisknoppen — een gamingmuis opnieuw toewijzen, per spel"
   ["Arsenal — BlackArch browser"]="Arsenal — door BlackArch bladeren"
   ["Speech engine — dictation and voice (~900 MB)"]="Spraakengine — dicteren en voorlezen (~900 MB)"
   ["Chibi — voice companion"]="Chibi — spraakmaatje"
@@ -685,6 +693,8 @@ declare -gA SYN_T=(
   ["Locale"]="Locale"
   ["%1   keys %2 / %3"]="%1   toetsen %2 / %3"
   ["Timezone"]="Tijdzone"
+  ["Space"]="Ruimte"
+  ["about %1 GiB of %2 GiB"]="ongeveer %1 GiB van %2 GiB"
   ["%1 package(s) — WITHOUT %2"]="%1 pakket(ten) — ZONDER %2"
   ["%1 package(s)"]="%1 pakket(ten)"
   ["Options"]="Opties"
@@ -770,6 +780,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="Er is nog niets geschreven. De volgende knop is degene die begint."
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="ELKE PARTITIE OP %1 WORDT VERWIJDERD"
   ["SynapseOS will be installed into the free space on %1"]="SynapseOS wordt in de vrije ruimte op %1 geïnstalleerd"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="Deze selectie past mogelijk niet: er is ongeveer %1 GiB nodig en er is %2 GiB. Ga terug en kies een kleiner AI-model of minder pakketten, of gebruik een grotere schijf."
   ["SynapseOS is installed"]="SynapseOS is geïnstalleerd"
   ["The install stopped"]="De installatie is gestopt"
   ["Installing SynapseOS"]="SynapseOS wordt geïnstalleerd"

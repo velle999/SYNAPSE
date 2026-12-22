@@ -187,6 +187,11 @@ declare -gA SYN_T=(
   ["  Whatever you pick, it can be changed later: 'syn model download',
   or Super+C ▸ System ▸ AI model on the desktop."]="  आप जो भी चुनें, बाद में बदला जा सकता है: 'syn model download',
   या डेस्कटॉप पर Super+C ▸ तंत्र ▸ AI मॉडल।"
+  ["This selection may not fit on this disk. The install can run out of
+  space, or finish with no room left for your files. To choose again,
+  answer n: a smaller AI model, or none, saves the most."]="यह चयन इस डिस्क पर शायद न समाए। इंस्टॉल के बीच जगह ख़त्म हो सकती है,
+  या अंत में आपकी फ़ाइलों के लिए जगह न बचे। दोबारा चुनने के लिए n लिखें:
+  छोटा AI मॉडल, या कोई नहीं, सबसे ज़्यादा जगह बचाता है।"
   ["Install this selection? [Y/n]:"]="यही चयन स्थापित करें? [Y/n]:"
   ["Choosing again — nothing has been installed yet."]="फिर से चुनते हैं — अभी तक कुछ भी स्थापित नहीं हुआ है।"
   ["Step 4b — Installing SynapseOS"]="चरण 4b — SynapseOS की स्थापना"
@@ -194,6 +199,21 @@ declare -gA SYN_T=(
   ["  Enabling [multilib] (32-bit repo, needed by Steam)..."]="  [multilib] चालू किया जा रहा है (32-बिट भंडार, Steam को चाहिए)..."
   ["Could not sync the multilib database — Steam may fail to install"]="multilib का डेटाबेस समकालिक नहीं हो सका — Steam शायद स्थापित न हो"
   ["Could not enable [multilib]; Steam will be skipped."]="[multilib] चालू नहीं हो सका; Steam छोड़ दिया जाएगा।"
+  ["  Adding the [cachyos] repository..."]="  [cachyos] रिपॉज़िटरी जोड़ी जा रही है..."
+  ["  Fetching the CachyOS keyring and mirrorlist..."]="  CachyOS की कुंजी-शृंखला और मिरर सूची लाई जा रही है..."
+  ["  Trusting the CachyOS master key..."]="  CachyOS की मुख्य कुंजी पर भरोसा किया जा रहा है..."
+  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
+  The signed keyring cannot be installed without it, so [cachyos] is not
+  added. Add it later with:  synpkg cachyos enable-repo"]="keyserver.ubuntu.com से CachyOS की मुख्य कुंजी नहीं मिल सकी।
+  उसके बिना हस्ताक्षरित कुंजी-शृंखला नहीं लगाई जा सकती, इसलिए [cachyos]
+  नहीं जोड़ा जा रहा है। बाद में जोड़िए:  synpkg cachyos enable-repo"
+  ["  Master key pinned as expected — trusting it..."]="  मुख्य कुंजी अपेक्षा के अनुरूप है — उस पर भरोसा किया जा रहा है..."
+  ["[cachyos] was added but lists no packages — removing it
+  again so it cannot block a later upgrade."]="[cachyos] जुड़ तो गया पर उसमें कोई पैकेज नहीं है — उसे वापस हटाया
+  जा रहा है ताकि आगे कोई उन्नयन न अटके।"
+  ["The CachyOS keyring does not carry the expected master key.
+  Refusing to trust it — the repository was NOT added."]="CachyOS की कुंजी-शृंखला में अपेक्षित मुख्य कुंजी नहीं है।
+  भरोसा करने से इनकार — भंडार जोड़ा नहीं गया।"
   ["Some SynapseOS packages failed to install — verifying below"]="कुछ SynapseOS पैकेज स्थापित नहीं हुए — नीचे जाँच हो रही है"
   ["No SynapseOS packages were selected. This will be an Arch system."]="कोई SynapseOS पैकेज नहीं चुना गया। यह एक Arch तंत्र होगा।"
   ["SynapseOS packages installed"]="SynapseOS के पैकेज स्थापित हो गए"
@@ -207,6 +227,9 @@ declare -gA SYN_T=(
   ["Passwords do not match or are empty — try again"]="कूटशब्द मेल नहीं खाते या खाली हैं — फिर से कोशिश कीजिए"
   ["Step 6 — Desktop Environment"]="चरण 6 — डेस्कटॉप वातावरण"
   ["  Choose a desktop environment:"]="  एक डेस्कटॉप वातावरण चुनिए:"
+  ["This desktop may not fit on this disk along with everything else you
+  chose. The install carries on; free some space after the first boot."]="बाक़ी चयन के साथ यह डेस्कटॉप इस डिस्क पर शायद न समाए।
+  इंस्टॉल जारी रहेगा; पहले बूट के बाद कुछ जगह ख़ाली कीजिए।"
   ["  Installing KDE Plasma..."]="  KDE Plasma स्थापित किया जा रहा है..."
   ["Some KDE packages failed to install"]="कुछ KDE पैकेज स्थापित नहीं हुए"
   ["KDE Plasma installed"]="KDE Plasma स्थापित हो गया"
@@ -270,21 +293,6 @@ declare -gA SYN_T=(
   बाद में लगाइए:
   sudo pacman -S mangohud lib32-mangohud gamemode lib32-gamemode gamescope"
   ["Installing CachyOS Proton"]="CachyOS Proton स्थापित किया जा रहा है"
-  ["  Adding the [cachyos] repository..."]="  [cachyos] रिपॉज़िटरी जोड़ी जा रही है..."
-  ["  Fetching the CachyOS keyring and mirrorlist..."]="  CachyOS की कुंजी-शृंखला और मिरर सूची लाई जा रही है..."
-  ["  Trusting the CachyOS master key..."]="  CachyOS की मुख्य कुंजी पर भरोसा किया जा रहा है..."
-  ["Could not fetch the CachyOS master key from keyserver.ubuntu.com.
-  The signed keyring cannot be installed without it, so [cachyos] is not
-  added. Add it later with:  synpkg cachyos enable-repo"]="keyserver.ubuntu.com से CachyOS की मुख्य कुंजी नहीं मिल सकी।
-  उसके बिना हस्ताक्षरित कुंजी-शृंखला नहीं लगाई जा सकती, इसलिए [cachyos]
-  नहीं जोड़ा जा रहा है। बाद में जोड़िए:  synpkg cachyos enable-repo"
-  ["  Master key pinned as expected — trusting it..."]="  मुख्य कुंजी अपेक्षा के अनुरूप है — उस पर भरोसा किया जा रहा है..."
-  ["[cachyos] was added but lists no packages — removing it
-  again so it cannot block a later upgrade."]="[cachyos] जुड़ तो गया पर उसमें कोई पैकेज नहीं है — उसे वापस हटाया
-  जा रहा है ताकि आगे कोई उन्नयन न अटके।"
-  ["The CachyOS keyring does not carry the expected master key.
-  Refusing to trust it — the repository was NOT added."]="CachyOS की कुंजी-शृंखला में अपेक्षित मुख्य कुंजी नहीं है।
-  भरोसा करने से इनकार — भंडार जोड़ा नहीं गया।"
   ["  Installing proton-cachyos-slr (~340 MB download)..."]="  proton-cachyos-slr स्थापित किया जा रहा है (लगभग 340 MB उतरेगा)..."
   ["CachyOS Proton installed — pick it per game in Steam under
   Properties → Compatibility, listed as 'proton-cachyos-… (steam linux runtime)'.
@@ -560,11 +568,11 @@ declare -gA SYN_T=(
 "
   ["  Formatting EFI partition (%s MiB)...\\n"]="  EFI विभाजन फ़ॉर्मैट किया जा रहा है (%s MiB)...
 "
+  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] चालू (%s पैकेज उपलब्ध)
+"
   ["  NVIDIA GPU detected — installing %s (builds the module, takes a while)...\\n"]="  NVIDIA GPU मिला — %s स्थापित किया जा रहा है (मॉड्यूल बनाता है, समय लगेगा)...
 "
   ["  Installing video stack: %s %s...\\n"]="  वीडियो का ढाँचा स्थापित किया जा रहा है: %s %s...
-"
-  ["  [cachyos] enabled (%s packages available)\\n"]="  [cachyos] चालू (%s पैकेज उपलब्ध)
 "
   ["  Language: %s  (chosen at boot)\\n"]="  भाषा: %s  (बूट के समय चुनी गई)
 "
@@ -623,12 +631,12 @@ declare -gA SYN_T=(
   ["syn-confine — the sandbox"]="syn-confine — सैंडबॉक्स"
   ["fetch — the About OS readout"]="fetch — सिस्टम का विवरण"
   ["Arcade — overlay, pads, big screen"]="Arcade — ओवरले, गेमपैड, बड़ी स्क्रीन"
+  ["Mouse Buttons — rebind a gaming mouse, per game"]="माउस बटन — गेमिंग माउस को हर गेम के लिए फिर से असाइन करें"
   ["cliamp — the music player"]="cliamp — संगीत प्लेयर"
   ["Player — playlists, shuffle and history, on mpv"]="Player — प्लेलिस्ट, फेरबदल और इतिहास, mpv पर"
   ["Studio — photo darkroom and video"]="Studio — फ़ोटो डार्करूम और वीडियो"
   ["GeForce NOW — cloud gaming in a browser"]="GeForce NOW — ब्राउज़र में क्लाउड गेमिंग"
   ["Remote desktop — reach this machine from another"]="रिमोट डेस्कटॉप — इस मशीन तक दूसरी मशीन से पहुँचें"
-  ["Mouse Buttons — rebind a gaming mouse, per game"]="माउस बटन — गेमिंग माउस को हर गेम के लिए फिर से असाइन करें"
   ["Arsenal — BlackArch browser"]="Arsenal — BlackArch ब्राउज़र"
   ["Speech engine — dictation and voice (~900 MB)"]="वाक् इंजन — डिक्टेशन और आवाज़ (~900 MB)"
   ["Chibi — voice companion"]="Chibi — आवाज़ का साथी"
@@ -684,6 +692,8 @@ declare -gA SYN_T=(
   ["Locale"]="लोकेल"
   ["%1   keys %2 / %3"]="%1   कुंजियाँ %2 / %3"
   ["Timezone"]="समय क्षेत्र"
+  ["Space"]="जगह"
+  ["about %1 GiB of %2 GiB"]="%2 GiB में से लगभग %1 GiB"
   ["%1 package(s) — WITHOUT %2"]="%1 पैकेज — %2 के बिना"
   ["%1 package(s)"]="%1 पैकेज"
   ["Options"]="विकल्प"
@@ -769,6 +779,7 @@ declare -gA SYN_T=(
   ["Nothing has been written yet. The next button is the one that starts."]="अभी तक कुछ नहीं लिखा गया है। अगला बटन ही वह है जो शुरू करता है।"
   ["EVERY PARTITION ON %1 WILL BE DELETED"]="%1 का हर विभाजन मिटा दिया जाएगा"
   ["SynapseOS will be installed into the free space on %1"]="SynapseOS %1 की खाली जगह में स्थापित किया जाएगा"
+  ["This selection may not fit: it needs about %1 GiB and there are %2 GiB. Go back and choose a smaller AI model or fewer packages, or use a larger disk."]="यह चयन शायद न समाए: लगभग %1 GiB चाहिए और %2 GiB है। पीछे जाकर छोटा AI मॉडल या कम पैकेज चुनिए, या बड़ी डिस्क इस्तेमाल कीजिए।"
   ["SynapseOS is installed"]="SynapseOS स्थापित हो गया"
   ["The install stopped"]="स्थापना रुक गई"
   ["Installing SynapseOS"]="SynapseOS स्थापित हो रहा है"
