@@ -4191,7 +4191,17 @@ pkgver=0.1.0
 #   tests/saver_snowflakes.sh (new): picks the mode from synuirc, grabs two
 #   frames, and needs the sky (not the black backstop), white crystal cores
 #   and motion between them; 655 fails it (no such mode, comes up as clock).
-pkgrel=656
+# 657: SEATD STARTS UNDER SYSTEMD 262.3. Arch's seatd.service sets
+#   ProtectSystem=strict and binds /run/seatd.sock. 262.2 left /run writable
+#   under strict; 262.3 mounts it read-only, so seatd exits with "Could not
+#   bind socket: Read-only file system" and synui, which Requires= it, never
+#   gets a seat: no greeter on an installed machine from its first reboot after
+#   the systemd upgrade, no desktop on the live image. A drop-in,
+#   seatd.service.d/synui-run.conf, sets ReadWritePaths=/run. seatd 0.9.3-1 is
+#   still Arch's current package (2026-12-21). Proven on the 1.0.3 image: seatd
+#   failed at every start without the drop-in; with it the socket exists and the
+#   live desktop comes up. tests/seatd_dropin.sh (new).
+pkgrel=657
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
@@ -4566,6 +4576,11 @@ package() {
         "$pkgdir/usr/lib/systemd/system/synui-pam-faillock.service"
     install -Dm644 systemd/greetd.service.d/synui-pam-faillock.conf \
         "$pkgdir/usr/lib/systemd/system/greetd.service.d/synui-pam-faillock.conf"
+
+    # seatd cannot create its socket under systemd 262.3 without this, and
+    # without the socket neither the greeter nor the desktop starts.
+    install -Dm644 systemd/seatd.service.d/synui-run.conf \
+        "$pkgdir/usr/lib/systemd/system/seatd.service.d/synui-run.conf"
     install -Dm644 config/synui.desktop \
         "$pkgdir/usr/share/wayland-sessions/synui.desktop"
 

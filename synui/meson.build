@@ -1946,6 +1946,10 @@ test('greeter_fprint', greeter_fp_t, timeout : 60)
 pam_faillock_t = find_program('tests/pam_faillock.sh')
 test('pam_faillock', pam_faillock_t, timeout : 120)
 
+# seatd needs /run writable to create its socket (systemd 262.3).
+seatd_dropin_t = find_program('tests/seatd_dropin.sh')
+test('seatd_dropin', seatd_dropin_t, timeout : 30)
+
 # ⛔ The LOCK's reader, which is a different helper and a different fault. The
 # verdict letter is the whole retry policy and it was wrong inside a switch
 # nothing reached: `waited` — did this attempt take longer than a person takes
