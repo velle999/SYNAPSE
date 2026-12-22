@@ -4201,7 +4201,13 @@ pkgver=0.1.0
 #   still Arch's current package (2026-12-21). Proven on the 1.0.3 image: seatd
 #   failed at every start without the drop-in; with it the socket exists and the
 #   live desktop comes up. tests/seatd_dropin.sh (new).
-pkgrel=657
+# 658: XWAYLAND IS A DEPENDENCY. wlroots0.20 only lists xorg-xwayland as an
+#   optdepend and nothing else in a default install asks for it, so an installed
+#   system had none: synui logged "failed to start Xwayland — X11 apps disabled"
+#   and no X11 app could open. The live image has it through gamescope and CI
+#   installs it by name, so neither showed the gap. Found on a 1.0.3 test
+#   install.
+pkgrel=658
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port
@@ -4324,6 +4330,10 @@ license=('GPL-2.0-or-later' 'MIT' 'Apache-2.0' 'CC-BY-SA-4.0')
 # is half the menu blank".
 depends=('breeze-icons' 'adwaita-icon-theme-legacy'
          'wlroots0.20' 'scenefx0.5' 'wayland' 'libxkbcommon' 'pixman' 'seatd' 'syntty' 'rofi' 'cairo'
+         # xorg-xwayland: wlr_xwayland_create() execs /usr/bin/Xwayland and gives
+         # up for the whole session when it is missing. wlroots0.20 has it as an
+         # optdepend only, so it has to be named here.
+         'xorg-xwayland'
          # dbus: synui_run() execs dbus-update-activation-environment before the
          # autostarts, without which D-Bus-activated GUI services get no display.
          # Always present transitively, named here because we exec its binary.
