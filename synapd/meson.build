@@ -180,6 +180,10 @@ selected_test = executable('selected_test',
   dependencies: dep_systemd.found() ? [dep_systemd] : [])
 test('selected', selected_test)
 
+# The unit's sandbox leaves the synapse_kmod sysfs files writable. Reads the
+# unit file only, so it runs where there is no systemd and no module.
+test('sandbox', find_program('tests/sandbox_test.sh'))
+
 # The system-sleep hook. Links nothing but libc — no llama, no threads — so a
 # wedged or unbuilt model stack cannot stop it running, and it must run: it is
 # what holds the suspend until the GPU is clear.

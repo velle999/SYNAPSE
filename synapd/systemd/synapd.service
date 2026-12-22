@@ -119,6 +119,12 @@ SystemCallErrorNumber=EPERM
 # The daemon's own state. ReadWritePaths is what it may touch under a
 # ProtectSystem=full root; the model dir stays read-only.
 ReadWritePaths=/var/lib/synapd/context /var/log/synapd /run/synapd
+# ProtectKernelTunables mounts /sys read-only from systemd 262.3 on; before that
+# it left /sys writable. synapd writes /sys/kernel/synapse/{ai_hints,status}.
+# The parent is named, not /sys/kernel/synapse: a module reload recreates that
+# directory, and an exception on it does not cover the new one. The synapd user
+# owns those two files and nothing else under /sys/kernel.
+ReadWritePaths=/sys/kernel
 ReadOnlyPaths=/var/lib/synapd/models
 
 [Install]

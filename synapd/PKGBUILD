@@ -147,7 +147,15 @@ pkgver=0.1.0
 #   9/9. Seven deprecation warnings, none an error: llama_decode,
 #   llama_batch_get_one, llama_batch_init and llama_batch_free, which b13572
 #   replaces with llama_process and the llama_batch_ext_* calls.
-pkgrel=59
+# 60: SYNAPD REACHES THE KERNEL MODULE UNDER SYSTEMD 262.3. The unit sets
+#   ProtectKernelTunables=true. Up to 262.2 that left /sys writable; 262.3
+#   mounts it read-only, so opening /sys/kernel/synapse/ai_hints fails with
+#   "Read-only file system", synapd runs userspace-only and retries every 30 s.
+#   ReadWritePaths=/sys/kernel gives it back. ⚠ NOT /sys/kernel/synapse: that
+#   works at start and is lost at the first module reload, which recreates the
+#   directory outside the exception. Both were run on the 1.0.3 image with an
+#   rmmod/modprobe under a live synapd. tests/sandbox_test.sh (new).
+pkgrel=60
 pkgdesc="SynapseOS AI inference daemon — persistent llama.cpp backend"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"
