@@ -83,6 +83,27 @@ void view_set_activated(syn_view_t *v, int activated)
         wlr_xdg_toplevel_set_activated(v->xdg_surface->toplevel, activated);
 }
 
+/* Announce the clipboard to X11 again, now that an X11 window has focus.
+ *
+ * wlroots refuses every X11 clipboard read while no X11 window is focused. A
+ * client that asks when you paste never notices. Wine asks ONCE, at the moment
+ * the clipboard changes, and keeps the answer: copy in a Wayland window and
+ * that moment is always one where Wine is unfocused, so it was refused, and
+ * Ctrl+V in any Windows app pasted nothing (or the previous copy) from then on.
+ *
+ * Setting the seat again makes the XWM re-take CLIPBOARD and PRIMARY, which X
+ * reports to every XFixes listener as a new owner, so Wine asks again and this
+ * time is answered. A selection an X11 client owns is left alone: the XWM
+ * returns early for a source that came from Xwayland.
+ *
+ * On every focus change into X11 and not only after a copy: a Wine started
+ * from a terminal asks while the terminal still has focus. */
+void xwayland_reoffer_selection(syn_server_t *s)
+{
+    if (s->xwayland && s->xwayland_up)
+        wlr_xwayland_set_seat(s->xwayland, s->seat);
+}
+
 void view_set_maximized(syn_view_t *v, int maximized)
 {
     if (v->is_xwayland)

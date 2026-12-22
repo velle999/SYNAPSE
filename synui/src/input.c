@@ -245,6 +245,10 @@ void focus_view(syn_server_t *s, syn_view_t *view, struct wlr_surface *surface)
         foreign_toplevel_update_state(prev);
     }
     view_set_activated(view, 1);
+    /* After the activation, never before: the offer is only accepted while the
+     * XWM has a focused surface. */
+    if (prev != view && view->is_xwayland)
+        xwayland_reoffer_selection(s);
     view_update_decorations(view);
     foreign_toplevel_update_state(view);
 

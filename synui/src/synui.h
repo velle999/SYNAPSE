@@ -8070,6 +8070,7 @@ const char *view_title(syn_view_t *v);
 pid_t       view_pid(syn_view_t *v);
 void        view_close(syn_view_t *v);
 void        view_set_activated(syn_view_t *v, int activated);
+void        xwayland_reoffer_selection(syn_server_t *s);
 void        view_set_maximized(syn_view_t *v, int maximized);
 void        view_set_fullscreen(syn_view_t *v, int fullscreen);
 void        view_set_minimized(syn_view_t *v, int minimized);

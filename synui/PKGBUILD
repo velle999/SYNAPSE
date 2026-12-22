@@ -4207,7 +4207,15 @@ pkgver=0.1.0
 #   and no X11 app could open. The live image has it through gamescope and CI
 #   installs it by name, so neither showed the gap. Found on a 1.0.3 test
 #   install.
-pkgrel=658
+# 659: A COPY MADE IN A WAYLAND WINDOW PASTES INTO A WINDOWS APP. wlroots refuses
+#   every X11 clipboard read while no X11 window is focused, and Wine reads only
+#   at the moment the clipboard changes. Copying in a Wayland window is always a
+#   moment when Wine is unfocused, so its one read was refused and Ctrl+V did
+#   nothing. focus_view() now has the XWM announce the selection again each time
+#   an X11 window takes the focus. Programs that read at paste time were never
+#   affected. tests/x11_clip_refocus.sh (new) is red on 658; it also checks that
+#   an unfocused X11 client still cannot read the clipboard.
+pkgrel=659
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

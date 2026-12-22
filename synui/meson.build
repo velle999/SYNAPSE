@@ -1601,6 +1601,24 @@ stubborn_client = executable('stubborn_client',
   dependencies : [wayland_client],
   build_by_default : false)
 
+# Copy in a Wayland window, focus a Wine app, paste. The listener reads the
+# clipboard only when it changes, as Wine does; stubborn_client is just a
+# Wayland window to take the focus away.
+xfixes = dependency('xfixes', required : false)
+if x11.found() and xfixes.found()
+  x11_clip_listener = executable('x11_clip_listener',
+    'tests/x11_clip_listener.c',
+    dependencies : [x11, xfixes],
+    build_by_default : true)
+
+  x11_clip_refocus = find_program('tests/x11_clip_refocus.sh')
+  test('x11_clip_refocus', x11_clip_refocus,
+       args    : [synui_exe.full_path(), x11_clip_listener.full_path(),
+                  stubborn_client.full_path(), synctl_exe.full_path()],
+       depends : [synui_exe, x11_clip_listener, stubborn_client, synctl_exe],
+       timeout : 120)
+endif
+
 # A window that asks for the keys synui would take as binds
 # (keyboard-shortcuts-inhibit-v1) — what Moonlight does in fullscreen and
 # gtk-vnc does for its keyboard grab. The server half comes with wlroots; the
