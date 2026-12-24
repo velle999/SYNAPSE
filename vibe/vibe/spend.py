@@ -53,7 +53,7 @@ DEFAULT_DAY_USD = 25.00
 # ── Anthropic's prices, USD per million tokens ──────────────────────────────
 #
 # (input, output, cache read). From platform.claude.com/docs/en/about-claude/
-# pricing, checked 2026-12-14. Cache WRITES are priced from input: 1.25x for
+# pricing, checked 2026-12-24. Cache WRITES are priced from input: 1.25x for
 # the 5-minute cache, 2x for the 1-hour one. Matched by the longest prefix, so
 # a dated id (claude-opus-4-5-20251101) finds its family.
 ANTHROPIC_PRICES = {
@@ -63,12 +63,14 @@ ANTHROPIC_PRICES = {
     "claude-mythos-5-1": (10.00, 50.00, 0.25),
     "claude-fable-5":    (10.00, 50.00, 1.00),
     "claude-mythos-5":   (10.00, 50.00, 1.00),
+    "claude-opus-5-6":   (4.00, 20.00, 0.20),
     "claude-opus-5-5":   (4.00, 20.00, 0.20),
     "claude-opus-5":     (5.00, 25.00, 0.50),
     "claude-opus-4-8":   (5.00, 25.00, 0.50),
     "claude-opus-4-7":   (5.00, 25.00, 0.50),
     "claude-opus-4-6":   (5.00, 25.00, 0.50),
     "claude-opus-4-5":   (5.00, 25.00, 0.50),
+    "claude-sonnet-5-6": (2.00, 10.00, 0.10),
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-sonnet-5":   (2.00, 10.00, 0.20),
     "claude-sonnet-4-6": (3.00, 15.00, 0.30),

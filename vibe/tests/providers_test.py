@@ -154,6 +154,16 @@ check("Opus 5.5: 1M in + 1M out is $24 from the table",
       basis == "table" and abs(usd - 24.0) < 1e-9, usd)
 usd, _ = spend.cost_of("anthropic", "claude-opus-5-5", U(cache_read=1_000_000))
 check("Opus 5.5 cache reads are $0.20 per million", abs(usd - 0.20) < 1e-9, usd)
+# 5.6 is a longer id than "claude-opus-5", which prices it 25% high when the
+# table has no row of its own for it — and its cache reads 2.5 times over.
+usd, basis = spend.cost_of("anthropic", "claude-opus-5-6",
+                           U(1_000_000, 1_000_000, cache_read=1_000_000))
+check("Opus 5.6 has its own row: $4 in, $20 out, $0.20 cache reads",
+      basis == "table" and abs(usd - 24.20) < 1e-9, usd)
+usd, basis = spend.cost_of("anthropic", "claude-sonnet-5-6",
+                           U(1_000_000, 1_000_000, cache_read=1_000_000))
+check("Sonnet 5.6 has its own row: $2 in, $10 out, $0.10 cache reads",
+      basis == "table" and abs(usd - 12.10) < 1e-9, usd)
 usd, _ = spend.cost_of("anthropic", "claude-opus-5", U(cache_write=1_000_000,
                                                         cache_write_1h=1_000_000))
 check("cache writes: 1.25x input for 5 minutes, 2x for an hour",

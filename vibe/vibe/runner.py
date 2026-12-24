@@ -132,6 +132,15 @@ def _on_term(signum, frame):
     raise Stopped()
 
 
+def _ended(status: str, error: str = "") -> str:
+    """How a run ended, in the words its report and its toast both use."""
+    if status == "stopped":
+        return ("stopped" if error == STOPPED_BY_PERSON
+                else "stopped by E-STOP" if "E-STOP" in error
+                else "stopped by its spending limit")
+    return {"skipped": "not run"}.get(status, status)
+
+
 def _report(routine: str, job: str, status: str, error: str = "",
             kind: str = "Routine") -> None:
     """A routine's ending — or a webhook's (`kind`) — sent to the chat app as
@@ -151,10 +160,7 @@ def _report(routine: str, job: str, status: str, error: str = "",
             return
         if not channel.configured():
             return
-        head = {"done": "done", "skipped": "not run", "failed": "failed",
-                "stopped": "stopped" if error == STOPPED_BY_PERSON
-                           else "stopped by E-STOP" if "E-STOP" in error
-                           else "stopped by its spending limit"}.get(status, status)
+        head = _ended(status, error)
         if refused and status == "done":
             head = f"done, but {jobs.not_allowed(refused)}"
         why = channel.say(f"{kind} {routine} — {head}\n\n" + channel.reply_for(job),
@@ -442,10 +448,7 @@ def run(task: str, *, routine: str = "", provider: str = "", model: str = "",
         _report(reporter[0], job, status, error, kind=reporter[1])
 
     if notify and not game_running():
-        head = {"done": "done", "stopped": "stopped by its spending limit",
-                "failed": "failed"}[status]
-        if error == STOPPED_BY_PERSON:
-            head = "stopped"
+        head = _ended(status, error)
         if refused and status == "done":
             head = f"done, but {jobs.not_allowed(len(refused))}"
         title = f"vibe {label} {head}" + (f" — ${cost:.2f}" if cost >= 0.005 else "")

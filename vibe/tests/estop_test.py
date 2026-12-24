@@ -314,6 +314,9 @@ ON_REQUEST["fn"] = None
 j = jobs.get("sig-run")
 check("a run stopped while held records that E-STOP stopped it",
       j["status"] == "stopped" and j["error"] == halt.STOPPED, dict(j))
+toasts = (SCRATCH / "notify-send.log").read_text()
+check("…and the toast says E-STOP stopped it, not its spending limit",
+      "stopped by E-STOP" in toasts and "spending limit" not in toasts, toasts[-300:])
 halt.release()
 
 # ─────────────────────────────────────────────────────────────────────────────

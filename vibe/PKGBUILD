@@ -603,7 +603,15 @@ pkgver=0.1.0
 #   the `which` and `who` commands. (4) The prompt names the home directory
 #   (a "Documents/…" write went to an invented /home/friend). crew_test +33,
 #   assistant_test +16, window_test +14.
-pkgrel=67
+# 68: (1) A run E-STOP ended put up a toast saying "stopped by its spending
+#   limit": the toast had its own copy of the wording and knew only a person's
+#   stop, where the chat report knew E-STOP too. One runner._ended() for both.
+#   (2) Opus 5.6 and Sonnet 5.6 had no row in the price table and were priced
+#   by the longest prefix, Opus 5's $5/$25 with $0.50 cache reads and Sonnet
+#   5's $0.20 cache reads. They are $4/$20/$0.20 and $2/$10/$0.10. The other
+#   rows match the page on 2026-12-24. estop_test +1, providers_test +2, all
+#   three failing on 67.
+pkgrel=68
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
