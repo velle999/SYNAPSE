@@ -93,14 +93,44 @@ def log_path(name: str) -> Path:
     return log_dir() / f"{name}.log"
 
 
-def load() -> dict:
+def _read() -> dict:
+    """mcp.json as it is, or MCPConfigError when it does not read. A file that
+    is not there, is empty, or names no servers yet is one with none."""
+    p = config_path()
     try:
-        c = json.loads(config_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"mcpServers": {}}
-    if not isinstance(c, dict) or not isinstance(c.get("mcpServers"), dict):
-        return {"mcpServers": {}}
+        text = p.read_text(encoding="utf-8")
+        c = json.loads(text) if text.strip() else {}
+    except FileNotFoundError:
+        c = {}
+    except json.JSONDecodeError as e:
+        raise MCPConfigError(f"{p} does not read: line {e.lineno}, column "
+                             f"{e.colno}: {e.msg}") from None
+    except (OSError, ValueError) as e:
+        raise MCPConfigError(f"{p} does not read: "
+                             f"{getattr(e, 'strerror', None) or e}") from None
+    if not isinstance(c, dict) or not isinstance(c.setdefault("mcpServers", {}), dict):
+        raise MCPConfigError(f"{p} does not read: \"mcpServers\" is an object, "
+                             f"a server's name to its settings")
     return c
+
+
+def load() -> dict:
+    """The file for a turn: one that does not read has no servers in it.
+    ⛔ NEVER SAVE WHAT THIS RETURNS — that writes "no servers" over a file with
+    one typo in it. A change starts from _read()."""
+    try:
+        return _read()
+    except MCPConfigError:
+        return {"mcpServers": {}}
+
+
+def problem() -> str:
+    """Why mcp.json does not read, or ""."""
+    try:
+        _read()
+    except MCPConfigError as e:
+        return str(e)
+    return ""
 
 
 def save(c: dict) -> None:
@@ -185,7 +215,7 @@ def check_entry(entry: dict) -> dict:
 def put(name: str, entry: dict) -> dict:
     check_name(name)
     e = check_entry(entry)
-    c = load()
+    c = _read()
     c["mcpServers"][name] = e
     save(c)
     return e
@@ -193,7 +223,7 @@ def put(name: str, entry: dict) -> dict:
 
 def update(name: str, fn) -> dict:
     """Change one server's entry with `fn(entry)`; MCPConfigError if none."""
-    c = load()
+    c = _read()
     e = c["mcpServers"].get(name)
     if not isinstance(e, dict):
         raise MCPConfigError(f"no server called {name} — `vibe mcp` lists them")
@@ -204,7 +234,7 @@ def update(name: str, fn) -> dict:
 
 
 def remove(name: str) -> bool:
-    c = load()
+    c = _read()
     if c["mcpServers"].pop(name, None) is None:
         return False
     save(c)

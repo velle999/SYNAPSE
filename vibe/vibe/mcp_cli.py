@@ -70,6 +70,9 @@ def _signin(name: str, e: dict) -> str:
 
 
 def _list() -> int:
+    why = mcp_host.problem()
+    if why:
+        raise MCPConfigError(f"{why}. No server in it is used until it does.")
     rows = mcp_host.servers()
     if not rows:
         print("no MCP servers — `vibe mcp add NAME -- COMMAND ARGS`, "
@@ -289,7 +292,8 @@ def _import(argv: list[str], replace: bool) -> int:
 def _need(name: str) -> dict:
     e = mcp_host.servers().get(name)
     if e is None:
-        raise MCPConfigError(f"no server called {name} — `vibe mcp` lists them")
+        raise MCPConfigError(mcp_host.problem() or
+                             f"no server called {name} — `vibe mcp` lists them")
     return e
 
 

@@ -611,7 +611,15 @@ pkgver=0.1.0
 #   5's $0.20 cache reads. They are $4/$20/$0.20 and $2/$10/$0.10. The other
 #   rows match the page on 2026-12-24. estop_test +1, providers_test +2, all
 #   three failing on 67.
-pkgrel=68
+# 69: a typo in mcp.json no longer costs every server in it. The file is meant
+#   to be edited by hand, and one that did not parse was read as "no servers":
+#   `vibe mcp` said there were none, and the next add, import or --replace
+#   wrote that over it, keys included. A change now starts from a strict read
+#   and is refused, naming the line; `vibe mcp` names it too; a turn still goes
+#   on without the servers. An mcp.json with no mcpServers yet keeps what else
+#   it holds. tests/mcp_config_test.py (new, needs no python-mcp): 12, 10 of
+#   them failing on 68.
+pkgrel=69
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
