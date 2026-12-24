@@ -34,7 +34,9 @@ set -uo pipefail
 SCRIPT="${SYNUI_WPENGINE_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/systemd/synui-wpengine.sh}"
 [ -r "$SCRIPT" ] || { echo "no script at $SCRIPT"; exit 1; }
 
-T="$(mktemp -d)"
+# Without the exit a full /tmp leaves T empty, and the rm below is `rm -rf /run`:
+# every socket of the session that ran the test.
+T="$(mktemp -d)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
 pass=0 fail=0
