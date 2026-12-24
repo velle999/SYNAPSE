@@ -128,7 +128,16 @@ pkgver=0.1.0
 # swap, an LVM group or RAID array on the drive (udisksctl has no verb for
 # either), and a drive udisks reports CanPowerOff=false for — most internal
 # disks, which would otherwise be unmounted only to fail at the last step.
-pkgrel=27
+#
+# ── 0.1.0-28: the test suite does not fail at random on a busy machine ─────
+#
+# makepkg runs this suite, so a false FAIL in it is an update that does not
+# build. 119 assertions were `… | grep -q PATTERN` under pipefail: grep leaves at
+# the first match, whatever is still writing is killed by SIGPIPE, and the
+# pipeline reports 141 for output that matched. Run 8 copies at once, 8 of 24
+# runs of 27 were red, a different true assertion each time. They read to the
+# end now (seen(), as syntty's suite does). The program is unchanged.
+pkgrel=28
 pkgdesc="SynapseOS disk utility: drives, partitions, health, mounting and formatting"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

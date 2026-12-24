@@ -67,6 +67,18 @@ says() { local out; out=$("$@" 2>&1); printf '%s\n' "$out"; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
+# ⚠ `cmd | seen PATTERN`, NEVER `cmd | grep -q PATTERN`. grep -q leaves at the
+# first match; whatever is still writing into the pipe is killed by SIGPIPE, and
+# under pipefail that 141 is a FAIL for output that matched. says() does not
+# save it: its own printf writes a line at a time, so a three-line answer is
+# enough. Measured on a loaded machine: 8 wrong in 4800, and with 119 of them
+# here, a red run every so often that named a different true assertion each time.
+# `seen` reads to the end first, and greps a file, so nothing is ever signalled.
+seen() {  # seen [grep-flags] PATTERN   — reads the haystack on stdin
+    cat > "$T/.seen"
+    grep "$@" "$T/.seen" >/dev/null
+}
+
 echo "syn-disks tests — $SD"
 
 # ── the binary answers ──────────────────────────────────────────────────────
@@ -79,7 +91,7 @@ echo "syn-disks tests — $SD"
 # reaches the pipe buffer before grep can act — and fails EVERY time under
 # ASan, which is slow enough to lose the race. Three assertions here read FAIL
 # on the sanitiser build alone, which is the most misleading place to have one.
-says "$SD" --version | grep -q '^syn-disks '
+says "$SD" --version | seen '^syn-disks '
 check "--version prints a version" $?
 
 # A here-string, not `says … | grep -q`. says took the PROGRAM out of the pipe,
@@ -92,7 +104,7 @@ check "--help prints usage" $?
 "$SD" not-a-command >/dev/null 2>&1
 [ $? -eq 2 ] && ok "unknown command exits 2" || bad "unknown command exits 2"
 
-says "$SD" --help | grep -q 'no override'
+says "$SD" --help | seen 'no override'
 check "--help states the format restriction" $?
 
 # ── gui --format, the file manager's entry point ────────────────────────────
@@ -115,7 +127,7 @@ out=$(env -u WAYLAND_DISPLAY -u DISPLAY "$SD" gui --format /dev/definitely-not-a
     && ok "gui --format on a non-device is refused" \
     || bad "gui --format on a non-device is refused"
 
-says "$SD" --help | grep -q 'gui --format'
+says "$SD" --help | seen 'gui --format'
 check "--help documents gui --format" $?
 
 # ── the fixture ─────────────────────────────────────────────────────────────
@@ -237,20 +249,20 @@ export SYN_DISKS_LSBLK="definitely-not-a-real-command"
 
 out=$("$SD" --rec list)
 
-echo "$out" | grep -q '/dev/nvme1n1' && echo "$out" | grep -q '/dev/sdz'
+echo "$out" | seen '/dev/nvme1n1' && echo "$out" | seen '/dev/sdz'
 check "list finds the disks" $?
 
-echo "$out" | grep -qE 'loop0|zram0|md0'
+echo "$out" | seen -E 'loop0|zram0|md0'
 [ $? -ne 0 ] && ok "list hides loop, zram and md" || bad "list hides loop, zram and md"
 
-echo "$out" | grep -q 'dm-0'
+echo "$out" | seen 'dm-0'
 [ $? -ne 0 ] && ok "list hides dm-0 (a volume, not a drive)" \
              || bad "list hides dm-0 (a volume, not a drive)"
 
-echo "$out" | grep -q '/dev/nvme1n1.*system'
+echo "$out" | seen '/dev/nvme1n1.*system'
 check "list marks the disk holding /" $?
 
-echo "$out" | grep '/dev/sdz' | grep -q 'system'
+echo "$out" | grep '/dev/sdz' | seen 'system'
 [ $? -ne 0 ] && ok "list does not mark an unrelated disk" \
              || bad "list does not mark an unrelated disk"
 
@@ -260,15 +272,15 @@ check "list counts partitions without lsblk" $?
 
 # ── the flag that lies ──────────────────────────────────────────────────────
 
-"$SD" --rec list | grep '/dev/sdy' | grep -q 'usb-stick'
+"$SD" --rec list | grep '/dev/sdy' | seen 'usb-stick'
 check "a removable device is not called a hard disk (rotational=1)" $?
 
-"$SD" --rec list | grep '/dev/sdz	' | grep -q 'hdd'
+"$SD" --rec list | grep '/dev/sdz	' | seen 'hdd'
 check "a non-removable rotational disk still reads as hdd" $?
 
 # A partition has no queue/ of its own. Read there, "is it spinning" answers
 # no by default and every partition of a spinning disk reported as an SSD.
-"$SD" --no-color info sdz1 | grep -q 'kind *hdd'
+"$SD" --no-color info sdz1 | seen 'kind *hdd'
 check "a partition inherits its drive's kind" $?
 
 # ── partition ordering ──────────────────────────────────────────────────────
@@ -276,14 +288,14 @@ check "a partition inherits its drive's kind" $?
 # A string sort files sdz10 between sdz1 and sdz2. A partition table shown in
 # the wrong order is one somebody will act on by position.
 "$SD" --rec parts sdz | tail -n +2 | cut -f1 | tr '\n' ' ' \
-    | grep -q '/dev/sdz1 /dev/sdz2 /dev/sdz9 /dev/sdz10'
+    | seen '/dev/sdz1 /dev/sdz2 /dev/sdz9 /dev/sdz10'
 check "partitions are ordered by number, not by name" $?
 
 # ── the nested volume ───────────────────────────────────────────────────────
 
 parts=$("$SD" --rec parts nvme1n1)
 
-echo "$parts" | grep -q '/dev/dm-0'
+echo "$parts" | seen '/dev/dm-0'
 check "parts shows the volume unlocked inside a partition" $?
 
 echo "$parts" | grep '/dev/dm-0' | awk -F'\t' '{exit ($8 == "1") ? 0 : 1}'
@@ -307,14 +319,14 @@ for target in nvme1n1p2 nvme1n1p1 nvme1n1 dm-0; do
                  || bad "format refuses $target (system disk)"
 done
 
-says "$SD" format nvme1n1p2 --fs=ext4 --yes | grep -q 'running system'
+says "$SD" format nvme1n1p2 --fs=ext4 --yes | seen 'running system'
 check "the refusal says why" $?
 
 # The container itself reports nothing mounted — only the volume inside it
 # does. A check that looked at the target alone would wave this through.
-"$SD" --no-color info nvme1n1p2 | grep -q 'mounted at *not mounted'
+"$SD" --no-color info nvme1n1p2 | seen 'mounted at *not mounted'
 check "the LUKS container itself reports no mounts" $?
-"$SD" --no-color info nvme1n1p2 | grep -q 'holds this system *yes'
+"$SD" --no-color info nvme1n1p2 | seen 'holds this system *yes'
 check "...and is still known to hold the system" $?
 
 "$SD" format sdz1 --fs=ext4 --yes >/dev/null 2>&1
@@ -326,7 +338,7 @@ check "...and is still known to hold the system" $?
 [ $? -eq 1 ] && ok "format refuses a disk with a mounted partition" \
              || bad "format refuses a disk with a mounted partition"
 
-says "$SD" format sdz --fs=ext4 --yes | grep -q '/mnt/data'
+says "$SD" format sdz --fs=ext4 --yes | seen '/mnt/data'
 check "...and names what is mounted" $?
 
 # ── format: the gate ────────────────────────────────────────────────────────
@@ -335,7 +347,7 @@ check "...and names what is mounted" $?
 [ $? -eq 2 ] && ok "format without --yes exits 2 and does nothing" \
              || bad "format without --yes exits 2 and does nothing"
 
-says "$SD" format sdz2 --fs=ext4 | grep -q 'would run'
+says "$SD" format sdz2 --fs=ext4 | seen 'would run'
 check "...and describes what it would have done" $?
 
 "$SD" format sdz2 --fs=reiserfs -n >/dev/null 2>&1
@@ -354,7 +366,7 @@ for label in 'a;rm -rf /' '$(reboot)' 'x`id`' 'tab	inside' 'aaaaaaaaaaaaaaaaaaaa
 done
 ok "format refuses labels with shell characters, tabs, or over 32 bytes"
 
-says "$SD" format sdz2 --fs=ext4 --label='My Stick' -n | grep -q "'My Stick'"
+says "$SD" format sdz2 --fs=ext4 --label='My Stick' -n | seen "'My Stick'"
 check "a label with a space is quoted in the command it shows" $?
 
 # ── format: what IS allowed ─────────────────────────────────────────────────
@@ -366,7 +378,7 @@ check "a label with a space is quoted in the command it shows" $?
 [ $? -eq 0 ] && ok "format ALLOWS an unmounted partition on a non-system disk" \
              || bad "format ALLOWS an unmounted partition on a non-system disk"
 
-"$SD" format sdz2 --fs=ext4 -n | grep -q 'mkfs.ext4.*sdz2'
+"$SD" format sdz2 --fs=ext4 -n | seen 'mkfs.ext4.*sdz2'
 check "...and would run mkfs on exactly that device" $?
 
 "$SD" format sdy --fs=vfat -n >/dev/null 2>&1
@@ -389,7 +401,7 @@ check "...and would run mkfs on exactly that device" $?
 [ $? -eq 1 ] && ok "format refuses a write-protected device" \
              || bad "format refuses a write-protected device"
 
-says "$SD" --no-color format sdv --fs=ext4 -n | grep -q 'read-only'
+says "$SD" --no-color format sdv --fs=ext4 -n | seen 'read-only'
 check "...and says the kernel has it marked read-only" $?
 
 # The way out is a physical switch, so the code names it rather than offering
@@ -397,10 +409,10 @@ check "...and says the kernel has it marked read-only" $?
 # ⚠ Captured first: under pipefail `cmd | grep` reports the REFUSAL's status,
 # which is 1 for every assertion in this file that tests one.
 r=$("$SD" --rec format sdv --fs=ext4 -n 2>/dev/null)
-echo "$r" | grep -q '^fix	readonly$'
+echo "$r" | seen '^fix	readonly$'
 check "...with a fix code a window can act on" $?
 
-says "$SD" --no-color format sdv --fs=ext4 -n | grep -q 'write-protect switch'
+says "$SD" --no-color format sdv --fs=ext4 -n | seen 'write-protect switch'
 check "...and the human hint points at the switch on the body" $?
 
 # The rest of what format inherited by asking rather than copying — swap and
@@ -454,7 +466,7 @@ mkfail format sdw --fs=ext4 -n >/dev/null 2>&1
 
 echo 0 > "$S/sdw/ro"
 r=$(mkfail --rec format sdw --fs=ext4 --yes 2>/dev/null)
-echo "$r" | grep -q 'now%20marked%20it%20read-only'
+echo "$r" | seen 'now%20marked%20it%20read-only'
 check "a device that refuses every write is asked again afterwards" $?
 
 # `latched`, NOT `readonly`, and the distinction is the whole point of having
@@ -470,7 +482,7 @@ check "...with a fix code of its own, not the switch-on-the-body one" $?
 # ...and the two never collapse into each other. The pre-write refusal keeps
 # saying `readonly`, or the distinction exists only in the source.
 r=$("$SD" --rec format sdv --fs=ext4 -n 2>/dev/null)
-echo "$r" | grep -q '^fix	readonly$'
+echo "$r" | seen '^fix	readonly$'
 check "...while the flag found BEFORE a write still says readonly" $?
 
 # ⚠ The one that the screenshot was: whatever else the detail holds, it may not
@@ -485,7 +497,7 @@ esac
 
 # Nothing is dropped: a tool that puts its reason somewhere else must still be
 # quoted in full, so the banner is still in there — just not first.
-echo "$r" | grep -q 'mke2fs%201.47.4'
+echo "$r" | seen 'mke2fs%201.47.4'
 check "...and the tool's whole output is still there behind it" $?
 
 # ...once. The line that leads is MOVED, not copied: every failure reported
@@ -506,11 +518,11 @@ EOF
 chmod +x "$MKB/mkfs.ext4"
 echo 0 > "$S/sdw/ro"
 r=$(mkfail --rec format sdw --fs=ext4 --yes 2>/dev/null)
-echo "$r" | grep -q 'read-only' \
+echo "$r" | seen 'read-only' \
     && bad "a failure invents a write-protect switch that is not set" \
     || ok "a failure with no read-only flag says nothing about a switch"
 
-echo "$r" | grep -q 'No%20space%20left' \
+echo "$r" | seen 'No%20space%20left' \
     && ok "...and still reports what the tool said" \
     || bad "...and still reports what the tool said"
 
@@ -525,23 +537,25 @@ exit 1
 EOF
 chmod +x "$MKB/mkfs.ext4"
 echo 0 > "$S/sdw/ro"
-says mkfail --no-color format sdw --fs=ext4 --yes | head -1 \
-    | grep -q 'could not format'
+# The first line, cut from captured text: `| head -1` leaves early too, and the
+# SIGPIPE it hands back is the same false FAIL grep -q's is.
+r=$(says mkfail --no-color format sdw --fs=ext4 --yes)
+seen 'could not format' <<<"${r%%$'\n'*}"
 check "the terminal names the failure before quoting the tool" $?
 
 echo 0 > "$S/sdw/ro"
-says mkfail --no-color format sdw --fs=ext4 --yes | grep -q 'switched itself'
+says mkfail --no-color format sdw --fs=ext4 --yes | seen 'switched itself'
 check "...and says the drive did this to itself, not that a switch is set" $?
 
 # ⚠ It must NOT reach for the switch here. The stick this came from has none,
 # and being told to check one is a dead end dressed up as a way out.
 echo 0 > "$S/sdw/ro"
-says mkfail --no-color format sdw --fs=ext4 --yes | grep -q 'switch on the body' \
+says mkfail --no-color format sdw --fs=ext4 --yes | seen 'switch on the body' \
     && bad "a latched drive still sends its owner looking for a switch" \
     || ok "...and does not send its owner looking for a switch that is not there"
 
 echo 0 > "$S/sdw/ro"
-says mkfail --no-color format sdw --fs=ext4 --yes | grep -q 'Input/output error'
+says mkfail --no-color format sdw --fs=ext4 --yes | seen 'Input/output error'
 check "...and still quotes what the tool said" $?
 
 # ── the new filesystem belongs to the person who formatted it ───────────────
@@ -573,13 +587,13 @@ else
     RT="$T/runtime"; mkdir -p "$RT"
     owns() { XDG_RUNTIME_DIR="$RT" SYN_DISKS_NO_PKEXEC=1 "$SD" "$@"; }
 
-    says owns format sdz2 --fs=ext4 -n | grep -q -- "-E root_owner=$OWN_UID:$OWN_GID"
+    says owns format sdz2 --fs=ext4 -n | seen -- "-E root_owner=$OWN_UID:$OWN_GID"
     check "ext4 is created owned by the user, not by root" $?
 
-    says owns format sdz2 --fs=btrfs -n | grep -qE -- "--rootdir $RT/syn-disks-rootdir\.[0-9]+"
+    says owns format sdz2 --fs=btrfs -n | seen -E -- "--rootdir $RT/syn-disks-rootdir\.[0-9]+"
     check "btrfs is created owned by the user, not by root" $?
 
-    says owns format sdz2 --fs=xfs -n | grep -qE -- "-p $RT/syn-disks-proto\.[0-9]+"
+    says owns format sdz2 --fs=xfs -n | seen -E -- "-p $RT/syn-disks-proto\.[0-9]+"
     check "xfs is created owned by the user, not by root" $?
 
     # ⚠ The scratch paths carry the PID. Two sticks formatted at once is two of
@@ -592,7 +606,7 @@ else
         || bad "two formats at once do not share a scratch file"
 
     for f in vfat exfat ntfs; do
-        says owns format sdz2 --fs=$f -n | grep -qE 'root_owner|--rootdir|-p /' \
+        says owns format sdz2 --fs=$f -n | seen -E 'root_owner|--rootdir|-p /' \
             && bad "$f is left alone (it stores no ownership)"
     done
     ok "vfat, exfat and ntfs are left alone — they store no ownership"
@@ -677,7 +691,7 @@ EOF
     r=$(env -u XDG_RUNTIME_DIR SYN_DISKS_NO_PKEXEC=1 "$SD" format sdz2 --fs=xfs -n 2>&1)
     [ $? -eq 0 ] && ok "with no runtime dir the format still goes ahead" \
                  || bad "with no runtime dir the format still goes ahead"
-    echo "$r" | grep -q -- '-p ' \
+    echo "$r" | seen -- '-p ' \
         && bad "...naming no protofile it cannot write" \
         || ok "...naming no protofile it cannot write"
 fi
@@ -818,16 +832,16 @@ ok "a module counts however the kernel compressed it"
 # so they are told apart rather than merged into "unavailable".
 printf 'nodev\tproc\n' > "$KFS/procfs"
 SYN_DISKS_FILESYSTEMS="$KFS/procfs" SYN_DISKS_MODULES="$KFS/no-such-tree" \
-    says "$SD" format sdz2 --fs=exfat -n | grep -q 'reboot'
+    says "$SD" format sdz2 --fs=exfat -n | seen 'reboot'
 check "a missing module TREE says so, and says to reboot" $?
 
 SYN_DISKS_FILESYSTEMS="$KFS/procfs" SYN_DISKS_MODULES="$KFS/empty" \
-    says "$SD" format sdz2 --fs=exfat -n | grep -q 'cannot mount'
+    says "$SD" format sdz2 --fs=exfat -n | seen 'cannot mount'
 check "a kernel simply without the driver says that instead" $?
 
 # about is the pane somebody reads when wondering why a mount failed.
 SYN_DISKS_FILESYSTEMS="$KFS/procfs" SYN_DISKS_MODULES="$KFS/empty" \
-    says "$SD" --rec about | grep -q '^mount%20exfat	no'
+    says "$SD" --rec about | seen '^mount%20exfat	no'
 check "about reports what this kernel can mount, not just what it can create" $?
 
 # ── partitioning ────────────────────────────────────────────────────────────
@@ -884,7 +898,7 @@ saysp() { local out; out=$(sdp "$@" 2>&1); printf '%s\n' "$out"; }
 t=$(sdp --rec table sdz)
 
 echo "$t" | tail -n +2 | cut -f1,5 | tr '\n' ' ' \
-    | grep -q '/dev/sdz1	partition 	free /dev/sdz2	partition 	free /dev/sdz9	partition /dev/sdz10	partition 	free'
+    | seen '/dev/sdz1	partition 	free /dev/sdz2	partition 	free /dev/sdz9	partition /dev/sdz10	partition 	free'
 check "table reports partitions and gaps in on-disk order" $?
 
 # Derived, because nothing stores it: the disk is 1000215216 sectors and the
@@ -894,7 +908,7 @@ check "the three gaps in the fixture are all found" $?
 
 # sdz9 ends at 900002048 and sdz10 starts there. A gap between two adjacent
 # partitions would mean the arithmetic is off by a partition.
-echo "$t" | awk -F'\t' '$5 == "free" && $4 < 1048576' | grep -q .
+echo "$t" | awk -F'\t' '$5 == "free" && $4 < 1048576' | seen .
 [ $? -ne 0 ] && ok "no gap smaller than a megabyte is reported" \
              || bad "no gap smaller than a megabyte is reported"
 
@@ -917,13 +931,13 @@ check "every row of the human table puts its size in the same column" $?
 # button out from it; if it disagreed with the binary the button would be
 # enabled for something that is then refused — or, worse, the other way round.
 
-echo "$t" | grep '/dev/sdz1	' | cut -f9 | grep -q 'mounted'
+echo "$t" | grep '/dev/sdz1	' | cut -f9 | seen 'mounted'
 check "table marks a mounted partition as protected" $?
 
 echo "$t" | grep '/dev/sdz2	' | awk -F'\t' '{exit ($9 == "") ? 0 : 1}'
 check "...and leaves an idle one unprotected" $?
 
-sdp --rec table nvme1n1 | grep '/dev/nvme1n1p2' | cut -f9 | grep -q 'running%20system'
+sdp --rec table nvme1n1 | grep '/dev/nvme1n1p2' | cut -f9 | seen 'running%20system'
 check "the LUKS partition under / is protected in the table too" $?
 
 # The reason a front-end must not re-derive this: the SAME sentence comes back
@@ -948,10 +962,10 @@ sdp rmpart sdz1 --yes >/dev/null 2>&1
 [ $? -eq 1 ] && ok "rmpart refuses a mounted partition" \
              || bad "rmpart refuses a mounted partition"
 
-saysp rmpart sdz1 --yes | grep -q '/mnt/data'
+saysp rmpart sdz1 --yes | seen '/mnt/data'
 check "...and names where it is mounted" $?
 
-saysp rmpart sdz --yes | grep -q 'whole drive'
+saysp rmpart sdz --yes | seen 'whole drive'
 check "rmpart on a whole drive says so rather than deleting something" $?
 
 # The suite would be worthless if everything were refused.
@@ -959,7 +973,7 @@ sdp rmpart sdz2 -n >/dev/null 2>&1
 [ $? -eq 0 ] && ok "rmpart ALLOWS an idle partition on a non-system disk" \
              || bad "rmpart ALLOWS an idle partition on a non-system disk"
 
-saysp rmpart sdz2 -n | grep -q 'sfdisk-fake --delete /dev/sdz 2'
+saysp rmpart sdz2 -n | seen 'sfdisk-fake --delete /dev/sdz 2'
 check "...and would delete that partition, by number, from its disk" $?
 
 sdp rmpart sdz2 >/dev/null 2>&1
@@ -980,7 +994,7 @@ SYN_DISKS_SWAPS="$T/swaps" sdp rmpart sdz2 --yes >/dev/null 2>&1
 [ $? -eq 1 ] && ok "rmpart refuses a partition holding live swap" \
              || bad "rmpart refuses a partition holding live swap"
 
-SYN_DISKS_SWAPS="$T/swaps" saysp rmpart sdz2 --yes | grep -q 'swapoff'
+SYN_DISKS_SWAPS="$T/swaps" saysp rmpart sdz2 --yes | seen 'swapoff'
 check "...and says how to free it" $?
 
 # A swap FILE is not a swap device, and reading it as one would protect
@@ -1010,7 +1024,7 @@ SYN_DISKS_FSTAB="$T/fstab" sdp rmpart sdz2 --yes >/dev/null 2>&1
 [ $? -eq 1 ] && ok "rmpart refuses a partition fstab expects, matched by UUID" \
              || bad "rmpart refuses a partition fstab expects, matched by UUID"
 
-SYN_DISKS_FSTAB="$T/fstab" saysp rmpart sdz2 --yes | grep -q '/srv'
+SYN_DISKS_FSTAB="$T/fstab" saysp rmpart sdz2 --yes | seen '/srv'
 check "...and says where the next boot expects it" $?
 
 # The rule is skipped for a RESIZE, and only for a resize: growing a partition
@@ -1032,7 +1046,7 @@ SYN_DISKS_SWAPS="$T/swaps" "$SD" format sdz2 --fs=ext4 -n >/dev/null 2>&1
              || bad "format refuses a partition holding live swap"
 
 r=$(SYN_DISKS_SWAPS="$T/swaps" "$SD" --rec format sdz2 --fs=ext4 -n 2>/dev/null)
-echo "$r" | grep -q '^fix	swapoff$'
+echo "$r" | seen '^fix	swapoff$'
 check "...and offers the same way out rmpart does" $?
 
 # Through sdp, because a modern fstab names nothing by path and the UUID it
@@ -1062,7 +1076,7 @@ t=$(sdp --rec table sdx)
 echo "$t" | tail -n +2 | awk -F'\t' '{exit ($5 == "whole" && $6 == "exfat") ? 0 : 1}'
 check "a filesystem written over the whole drive is reported as such" $?
 
-echo "$t" | grep -q '	free	'
+echo "$t" | seen '	free	'
 [ $? -ne 0 ] && ok "...and is NOT reported as free space" \
              || bad "...and is NOT reported as free space"
 
@@ -1082,23 +1096,23 @@ check "a genuinely blank drive is still all free space" $?
 # named was a command line, to somebody holding a mouse.
 
 r=$(sdp --rec mkpart sdx -n 2>/dev/null)
-echo "$r" | grep -q '^refused	'
+echo "$r" | seen '^refused	'
 check "mkpart on a drive with no partition table refuses in records" $?
 
-echo "$r" | grep -q '^fix	mktable$'
+echo "$r" | seen '^fix	mktable$'
 check "...naming mktable as the way out" $?
 
-echo "$r" | grep -q '^device	/dev/sdx$'
+echo "$r" | seen '^device	/dev/sdx$'
 check "...and the drive it is about" $?
 
-saysp --no-color mkpart sdx -n | grep -q 'syn-disks mktable /dev/sdx'
+saysp --no-color mkpart sdx -n | seen 'syn-disks mktable /dev/sdx'
 check "...while a terminal still gets the command to run" $?
 
 # A drive that cannot be written at all is told so BEFORE it is sent off to
 # make a partition table it also could not write. GUARD_ADD checks nothing but
 # this, and it has to come first or the way out leads to a second refusal.
 r=$(sdp --rec mkpart sdv -n 2>/dev/null)
-echo "$r" | grep -q '^fix	readonly$'
+echo "$r" | seen '^fix	readonly$'
 check "a write-protected drive says so rather than sending you to mktable" $?
 
 # ── mkpart: the case the two-tier design exists for ─────────────────────────
@@ -1135,7 +1149,7 @@ sdp mktable nvme1n1 --yes >/dev/null 2>&1
 # with no numbers in them, against a suite that passes 217/217 here in English
 # and in Japanese. The value is cheap to print and it is the whole diagnosis.
 want_field() {  # want_field <label> <expected> <output>
-    if printf '%s' "$3" | grep -q "$2"; then
+    if printf '%s' "$3" | seen "$2"; then
         ok "$1"
     else
         bad "$1"
@@ -1164,7 +1178,7 @@ sdp mkpart sdz --size=500G -n >/dev/null 2>&1
 [ $? -eq 1 ] && ok "mkpart refuses a size larger than the free space" \
              || bad "mkpart refuses a size larger than the free space"
 
-saysp mkpart sdz --size=500G -n | grep -q 'largest free space'
+saysp mkpart sdz --size=500G -n | seen 'largest free space'
 check "...and says how much there actually is" $?
 
 for size in 'not-a-size' '-5G' '10ZB' '4 4G' ''; do
@@ -1195,7 +1209,7 @@ sdp resize sdz2 --size=50G --yes >/dev/null 2>&1
 [ $? -eq 1 ] && ok "resize refuses to SHRINK a partition" \
              || bad "resize refuses to SHRINK a partition"
 
-saysp resize sdz2 --size=50G --yes | grep -q 'filesystem inside'
+saysp resize sdz2 --size=50G --yes | seen 'filesystem inside'
 check "...and says why, rather than offering a flag" $?
 
 sdp resize sdz2 --size=300G -n >/dev/null 2>&1
@@ -1208,7 +1222,7 @@ sdp resize sdz2 --size=150G -n >/dev/null 2>&1
 
 # The start is restated rather than left to sfdisk's merge behaviour: a
 # partition that grew from the wrong start is one that moved.
-saysp resize sdz2 --size=150G -n | grep -q 'start=500043008'
+saysp resize sdz2 --size=150G -n | seen 'start=500043008'
 check "...from exactly where it already starts" $?
 
 sdp resize sdz1 --size=300G --yes >/dev/null 2>&1
@@ -1232,10 +1246,10 @@ gapA=$(sdp --rec table sdz | awk -F'\t' '$5 == "free" { print $3; exit }')
 # Gap A is the ~20MB scrap, and it is the one mkpart would never pick on its
 # own. 500002816 rather than 500002048 because the start is still rounded UP to
 # a megabyte — naming a gap does not opt out of alignment.
-saysp mkpart sdz --start="$gapA" -n | grep -q 'start=500002816'
+saysp mkpart sdz --start="$gapA" -n | seen 'start=500002816'
 check "--start puts the partition in the gap that was named, not the largest" $?
 
-saysp mkpart sdz --start="$gapA" -n | grep -q 'size=38912'
+saysp mkpart sdz --start="$gapA" -n | seen 'size=38912'
 check "...and fills exactly that gap, rounded down to stay inside it" $?
 
 # An offset in no gap at all is refused rather than rounded to the nearest one:
@@ -1247,7 +1261,7 @@ sdp mkpart sdz --start=0 -n >/dev/null 2>&1
 [ $? -eq 1 ] && ok "--start with no free space at that offset is refused" \
              || bad "--start with no free space at that offset is refused"
 
-saysp mkpart sdz --start=0 -n | grep -q 'syn-disks table'
+saysp mkpart sdz --start=0 -n | seen 'syn-disks table'
 check "...and says to re-read the layout" $?
 
 # ── copypart ────────────────────────────────────────────────────────────────
@@ -1288,10 +1302,10 @@ sdc copypart sdz9 sdz10 -n >/dev/null 2>&1
 # The HUMAN dry run, and not only --rec: `=` is percent-encoded in records, so
 # a grep for 'if=/dev/sdz9' against --rec silently never matches. The command
 # is printed verbatim here.
-saysc copypart sdz9 sdz10 -n | grep -q 'if=/dev/sdz9 of=/dev/sdz10'
+saysc copypart sdz9 sdz10 -n | seen 'if=/dev/sdz9 of=/dev/sdz10'
 check "...and describes the copy in the direction it was asked for" $?
 
-saysc copypart sdz9 sdz10 -n | grep -q 'conv=fsync'
+saysc copypart sdz9 sdz10 -n | seen 'conv=fsync'
 check "...with the flush that makes 'done' mean the data is on the disk" $?
 
 # A copy of a MOUNTED filesystem is a copy of one mid-write: it mounts, and it
@@ -1301,7 +1315,7 @@ sdc copypart sdz1 sdz9 -n >/dev/null 2>&1
              || bad "copypart refuses a MOUNTED source"
 
 r=$(sdc --rec copypart sdz1 sdz10 -n 2>/dev/null)
-echo "$r" | grep -q '^fix	unmount$'
+echo "$r" | seen '^fix	unmount$'
 check "...and offers the same way out every other refusal does" $?
 
 sdc copypart sdz9 sdz1 -n >/dev/null 2>&1
@@ -1318,11 +1332,11 @@ sdc copypart sdz2 sdz9 -n >/dev/null 2>&1
 [ $? -eq 1 ] && ok "copypart refuses a destination smaller than the source" \
              || bad "copypart refuses a destination smaller than the source"
 
-saysc copypart sdz2 sdz9 -n | grep -q '1.0 MiB'
+saysc copypart sdz2 sdz9 -n | seen '1.0 MiB'
 check "...naming both sizes, so the shortfall is visible" $?
 
 r=$(sdc --rec copypart sdz2 sdz9 -n 2>/dev/null)
-echo "$r" | grep -q '^refused	'
+echo "$r" | seen '^refused	'
 check "...and reports it as records under --rec, not on stderr alone" $?
 
 # Copying a partition over ITSELF zeroes it. The comparison is on kernel names
@@ -1345,20 +1359,20 @@ sdc copypart sdz9 sdz -n >/dev/null 2>&1
 # then wiping the original is exactly what replacing a disk looks like. It is
 # here so that a machine booting the wrong one of two identical filesystems is
 # not a mystery afterwards.
-saysc copypart sdz9 sdz10 -n | grep -q 'UUID'
+saysc copypart sdz9 sdz10 -n | seen 'UUID'
 check "a copy warns that it carries the source's filesystem UUID" $?
 
 r=$(sdc --rec copypart sdz9 sdz10 -n 2>/dev/null)
-echo "$r" | grep -q '^warn	'
+echo "$r" | seen '^warn	'
 check "...as a warn record, which leaves a front-end's button live" $?
 
-echo "$r" | grep -q '^blocked	'
+echo "$r" | seen '^blocked	'
 [ $? -ne 0 ] && ok "...and not as a blocked one" \
              || bad "...and not as a blocked one"
 
 # A destination with room to spare is allowed, and told the truth: the
 # filesystem inside the copy still ends where the source's did.
-saysc copypart sdz9 sdz2 -n | grep -q 'still end where'
+saysc copypart sdz9 sdz2 -n | seen 'still end where'
 check "a larger destination is allowed, and says the filesystem does not grow" $?
 
 # fstab is an objection to DESTROYING something and no objection at all to
@@ -1403,7 +1417,7 @@ check "a copy that worked reports ok" $?
 [ ! -s "$T/wipe.log" ] && ok "...and its destination is NOT wiped" \
                        || bad "...and its destination is NOT wiped"
 
-saysc copypart sdz9 sdz10 --yes | grep -q '/dev/sdz10 now holds a copy of /dev/sdz9'
+saysc copypart sdz9 sdz10 --yes | seen '/dev/sdz10 now holds a copy of /dev/sdz9'
 check "...and says so in words, not with dd's record counts" $?
 
 cat > "$T/bin/dd-readfail" <<'EOF'
@@ -1449,13 +1463,13 @@ case "$d" in
         ok "...leading with how far it got and which end failed" ;;
     *)  bad "...leading with how far it got and which end failed (got: ${d%%%0A*})" ;;
 esac
-echo "$d" | grep -q '/dev/sdz10%20has%20been%20wiped'
+echo "$d" | seen '/dev/sdz10%20has%20been%20wiped'
 check "...and saying the destination was wiped" $?
 
 # Under the sentence, dd's own words — its REASON first, not its byte count,
 # and each of its lines exactly once. Every failure this program reported used
 # to repeat its own last line.
-echo "$d" | grep -q "%0Add%3A%20error%20reading%20%27/dev/sdz9%27"
+echo "$d" | seen "%0Add%3A%20error%20reading%20%27/dev/sdz9%27"
 check "...then dd's reason, ahead of its byte count" $?
 n=$(echo "$d" | grep -o '524288%20bytes' | wc -l)
 [ "$n" -eq 1 ] && ok "...and no line of dd's output is said twice" \
@@ -1465,12 +1479,12 @@ echo "$r" | awk -F'\t' 'NR > 1 && $4 == "rescue" { f = 1 } END { exit !f }'
 check "...with a fix code pointing at rescue mode" $?
 # Captured first: under pipefail the copy's own exit 1 would be the pipe's.
 r=$(sdf --no-color copypart sdz9 sdz10 --yes 2>&1)
-echo "$r" | grep -q 'syn-disks copypart sdz9 sdz10 --rescue --yes'
+echo "$r" | seen 'syn-disks copypart sdz9 sdz10 --rescue --yes'
 check "...and the command for it, on a terminal" $?
 
 # A destination that will not take the copy is not a source to rescue.
 r=$(DDF=dd-writefail sdc --rec copypart sdz9 sdz10 --yes 2>/dev/null)
-echo "$r" | grep -q 'because%20/dev/sdz10%20could%20not%20be%20written'
+echo "$r" | seen 'because%20/dev/sdz10%20could%20not%20be%20written'
 check "a copy the DESTINATION refused says so" $?
 echo "$r" | awk -F'\t' 'NR > 1 && $4 == "rescue" { f = 1 } END { exit f }'
 check "...and does not offer rescue mode for it" $?
@@ -1478,9 +1492,9 @@ check "...and does not offer rescue mode for it" $?
 # The wipe itself can fail — a stick that latched read-only refuses it too —
 # and then the half-copy is still there, and the report must not say otherwise.
 r=$(WPF=wipefs-broken sdf --rec copypart sdz9 sdz10 --yes 2>/dev/null)
-echo "$r" | grep -q '/dev/sdz10%20could%20not%20be%20wiped%20and%20still%20holds'
+echo "$r" | seen '/dev/sdz10%20could%20not%20be%20wiped%20and%20still%20holds'
 check "a wipe that fails says the half-copy is still there" $?
-echo "$r" | grep -q 'because%20/dev/sdz9%20could%20not%20be%20read'
+echo "$r" | seen 'because%20/dev/sdz9%20could%20not%20be%20read'
 check "...and still blames the source, not wipefs's complaint about the destination" $?
 
 # Authorisation dismissed: nothing ran, so nothing was copied or wiped.
@@ -1493,7 +1507,7 @@ chmod +x "$T/bin/pkexec-dismissed"
 r=$(PATH="$T/bin:$PATH" SYN_DISKS_LSBLK=lsblk-fake SYN_DISKS_DD=dd-fake \
     SYN_DISKS_WIPEFS=wipefs-fake SYN_DISKS_PKEXEC=pkexec-dismissed \
     "$SD" --rec copypart sdz9 sdz10 --yes 2>/dev/null)
-echo "$r" | grep -q 'Nothing%20was%20copied'
+echo "$r" | seen 'Nothing%20was%20copied'
 check "a dismissed authorisation says nothing was copied" $?
 [ ! -s "$T/wipe.log" ] && ok "...and wipes nothing" || bad "...and wipes nothing"
 
@@ -1530,13 +1544,13 @@ chmod +x "$T/bin/ddrescue-fake"
 sdr() { SYN_DISKS_DDRESCUE=ddrescue-fake sdc "$@"; }
 
 r=$(sdr --no-color copypart sdz9 sdz10 --rescue -n 2>&1)
-echo "$r" | grep -q 'ddrescue-fake /dev/sdz9 '"$MAP"
+echo "$r" | seen 'ddrescue-fake /dev/sdz9 '"$MAP"
 check "rescue mode describes a ddrescue of the source, with its mapfile" $?
-echo "$r" | grep -q 'as much of the 1.0 MiB on /dev/sdz9 as can be read'
+echo "$r" | seen 'as much of the 1.0 MiB on /dev/sdz9 as can be read'
 check "...and says it copies as much as can be read" $?
 
 r=$(SYN_DISKS_DDRESCUE=ddrescue-not-installed sdc --rec copypart sdz9 sdz10 --rescue -n 2>/dev/null)
-echo "$r" | grep -q '^blocked	ddrescue-not-installed%20is%20not%20installed$'
+echo "$r" | seen '^blocked	ddrescue-not-installed%20is%20not%20installed$'
 check "...and is blocked, not attempted, with no ddrescue" $?
 
 : > "$T/ddr.log"; : > "$T/wipe.log"
@@ -1546,11 +1560,11 @@ r=$(sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
               || bad "a rescue that lost something exits 4 (got $rc)"
 echo "$r" | awk -F'\t' 'NR > 1 && $1 == "/dev/sdz10" && $2 == "partial" { f = 1 } END { exit !f }'
 check "...and reports partial, not ok and not failed" $?
-echo "$r" | grep -q 'with%20128.0%20KiB%20of%20its%201.0%20MiB%20missing'
+echo "$r" | seen 'with%20128.0%20KiB%20of%20its%201.0%20MiB%20missing'
 check "...saying exactly how much is missing" $?
 grep -q 'ddrescue: -f --fill-mode=?\*/- -- /dev/zero /dev/sdz10 ' "$T/ddr.log"
 check "...after filling what it could not read with zeros" $?
-grep -v -- '--fill-mode' "$T/ddr.log" | grep -q '(map existed)'
+grep -v -- '--fill-mode' "$T/ddr.log" | seen '(map existed)'
 [ $? -ne 0 ] && ok "...with an earlier rescue's mapfile cleared first, not continued" \
              || bad "...with an earlier rescue's mapfile cleared first, not continued"
 [ ! -e "$MAP" ] && ok "...and its own mapfile removed afterwards" \
@@ -1561,7 +1575,7 @@ grep -v -- '--fill-mode' "$T/ddr.log" | grep -q '(map existed)'
 r=$(DDR_BAD=+ sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null)
 [ $? -eq 0 ] && ok "a rescue that read everything exits 0" \
              || bad "a rescue that read everything exits 0"
-echo "$r" | grep -q 'complete%20copy'
+echo "$r" | seen 'complete%20copy'
 check "...and says the copy is complete" $?
 
 # The source dropping off the bus is how a dying stick usually ends a rescue.
@@ -1570,7 +1584,7 @@ check "...and says the copy is complete" $?
 r=$(DDR_RC=1 sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
 [ $rc -eq 4 ] && ok "a rescue that stopped early keeps what it read (exit 4)" \
               || bad "a rescue that stopped early keeps what it read (exit 4, got $rc)"
-echo "$r" | grep -q 'stopped%20before%20it%20finished%2C%20after%20reading%20896.0%20KiB'
+echo "$r" | seen 'stopped%20before%20it%20finished%2C%20after%20reading%20896.0%20KiB'
 check "...and says how much it read before it stopped" $?
 [ ! -s "$T/wipe.log" ] && ok "...without wiping it" || bad "...without wiping it"
 
@@ -1581,7 +1595,7 @@ r=$(DDR_NOMAP=1 sdr --rec copypart sdz9 sdz10 --rescue --yes 2>/dev/null); rc=$?
               || bad "a rescue that never started fails (got $rc)"
 grep -q '^wipe: -a -q -- /dev/sdz10$' "$T/wipe.log"
 check "...and wipes the destination" $?
-echo "$r" | grep -q "Can%27t%20open%20input%20file"
+echo "$r" | seen "Can%27t%20open%20input%20file"
 check "...quoting ddrescue's reason" $?
 unset XDG_RUNTIME_DIR
 
@@ -1625,13 +1639,13 @@ check "...and the script arrives on stdin, where a shell cannot reach it" $?
 
 r=$("$SD" --rec format sdz1 --fs=ext4 -n 2>/dev/null)
 
-echo "$r" | grep -q '^refused	'
+echo "$r" | seen '^refused	'
 check "a refusal under --rec is reported on STDOUT as records" $?
 
-echo "$r" | grep -q '^fix	unmount$'
+echo "$r" | seen '^fix	unmount$'
 check "...with the way out as a field a front-end can switch on" $?
 
-echo "$r" | grep -q '^device	/dev/sdz1$'
+echo "$r" | seen '^device	/dev/sdz1$'
 check "...naming the device it refused" $?
 
 # The `fix` code is set beside the sentence at each return, never derived from
@@ -1642,23 +1656,23 @@ check "...naming the device it refused" $?
 # of these read FAIL while the program was doing exactly the right thing, which
 # is the same trap says() was written for at the top of this file.
 r=$("$SD" --rec format nvme1n1p2 --fs=ext4 -n 2>/dev/null)
-echo "$r" | grep -q '^fix	none$'
+echo "$r" | seen '^fix	none$'
 check "a refusal with no way out says so, rather than offering one" $?
 
 r=$(SYN_DISKS_SWAPS="$T/swaps" sdp --rec rmpart sdz2 --yes 2>/dev/null)
-echo "$r" | grep -q '^fix	swapoff$'
+echo "$r" | seen '^fix	swapoff$'
 check "live swap reports its own way out" $?
 
 r=$(SYN_DISKS_FSTAB="$T/fstab" sdp --rec rmpart sdz2 --yes 2>/dev/null)
-echo "$r" | grep -q '^fix	fstab$'
+echo "$r" | seen '^fix	fstab$'
 check "an fstab entry reports its own way out" $?
 
 # The human form must NOT turn into records — somebody reading a terminal wants
 # the sentence and the hint, not a two-column table.
-says "$SD" --no-color format sdz1 --fs=ext4 -n | grep -q 'Unmount it first'
+says "$SD" --no-color format sdz1 --fs=ext4 -n | seen 'Unmount it first'
 check "the human refusal still prints the hint on its second line" $?
 
-says "$SD" --no-color format sdz1 --fs=ext4 -n | grep -q '^field'
+says "$SD" --no-color format sdz1 --fs=ext4 -n | seen '^field'
 [ $? -ne 0 ] && ok "...and does not print records at a person" \
              || bad "...and does not print records at a person"
 
@@ -1681,13 +1695,13 @@ check "a tab in a mount point does not add a row" $?
 echo "$nasty" | awk -F'\t' 'NR>1 && NF != 12 { bad = 1 } END { exit bad ? 1 : 0 }'
 check "every record has exactly 12 fields" $?
 
-echo "$nasty" | grep -q '%09'
+echo "$nasty" | seen '%09'
 check "the tab survives, encoded" $?
 
 # /proc/self/mounts writes a space as \040. Decoded wrongly, the mount point is
 # truncated at the space — which is not a missing answer but a wrong one that
 # happens to name a real directory.
-echo "$nasty" | grep -q '/mnt/with%20space'
+echo "$nasty" | seen '/mnt/with%20space'
 check "an octal-escaped space in a mount point is decoded" $?
 
 # ── delegation, without touching anything ───────────────────────────────────
@@ -1789,7 +1803,7 @@ check "...unmounting the volume inside LUKS, locking it, unmounting the rest, th
 r=$(ej --rec eject sdt2 2>/dev/null)
 echo "$r" | awk -F'\t' 'NR > 1 && $1 == "/dev/sdt" && $2 == "ok" { f = 1 } END { exit !f }'
 check "...and reports ok against the drive, asked by one of its partitions" $?
-echo "$r" | grep -q '/dev/sdt%20is%20safe%20to%20unplug'
+echo "$r" | seen '/dev/sdt%20is%20safe%20to%20unplug'
 check "...saying it is safe to unplug" $?
 
 # The first step that fails stops everything after it. A drive powered off
@@ -1801,9 +1815,9 @@ r=$(FAIL_ON="unmount -b /dev/sdt2" ej --rec eject sdt 2>/dev/null); rc=$?
 grep -q '^power-off' "$T/ej.log"
 [ $? -ne 0 ] && ok "...and the drive is NOT powered off" \
              || bad "...and the drive is NOT powered off"
-echo "$r" | grep -q '/dev/sdt2%20could%20not%20be%20unmounted%2C%20so%20/dev/sdt%20was%20not%20powered%20off'
+echo "$r" | seen '/dev/sdt2%20could%20not%20be%20unmounted%2C%20so%20/dev/sdt%20was%20not%20powered%20off'
 check "...naming what is still mounted" $?
-echo "$r" | grep -q 'target%20is%20busy'
+echo "$r" | seen 'target%20is%20busy'
 check "...with udisks' reason behind it" $?
 
 # Refused before anything is touched.
@@ -1812,7 +1826,7 @@ r=$(CPO=false ej --rec eject sdt 2>/dev/null); rc=$?
 [ $rc -eq 1 ] && [ ! -s "$T/ej.log" ] \
     && ok "a drive udisks cannot power off is refused before anything is unmounted" \
     || bad "a drive udisks cannot power off is refused before anything is unmounted"
-echo "$r" | grep -q 'cannot%20be%20powered%20off'
+echo "$r" | seen 'cannot%20be%20powered%20off'
 check "...and says why" $?
 
 : > "$T/ej.log"
@@ -1822,7 +1836,7 @@ r=$(ej --rec eject sds 2>/dev/null); rc=$?
     || bad "an LVM group live on the drive is refused, not half taken down"
 echo "$r" | awk -F'\t' 'NR > 1 && $4 == "lock" { f = 1 } END { exit !f }'
 check "...with the lock fix code" $?
-echo "$r" | grep -q '/dev/mapper/vg0-data'
+echo "$r" | seen '/dev/mapper/vg0-data'
 check "...naming the volume by its mapper name" $?
 
 : > "$T/ej.log"
@@ -1879,19 +1893,19 @@ chmod +x "$T/bin/smartctl"
 export PATH="$T/bin:$PATH"
 
 s=$(says "$SD" --rec smart sdy)
-echo "$s" | grep -q '^health	FAILING$'
+echo "$s" | seen '^health	FAILING$'
 check "a failing SATA drive is reported as failing" $?
 
 # The raw value is the LAST field, not a fixed offset: WHEN_FAILED is "-" on a
 # healthy drive and "FAILING_NOW" on this one, so counting from the left lands
 # on the wrong column exactly when the answer matters.
-echo "$s" | grep -q '^reallocated%20sectors	2144$'
+echo "$s" | seen '^reallocated%20sectors	2144$'
 check "the raw attribute value survives a shifted WHEN_FAILED column" $?
 
-echo "$s" | grep -q '^temperature	30%20%C2%B0C$'
+echo "$s" | seen '^temperature	30%20%C2%B0C$'
 check "a temperature with parenthesised detail is trimmed to the number" $?
 
-echo "$s" | grep -q 'about%203.8%20years'
+echo "$s" | seen 'about%203.8%20years'
 check "power-on hours are also given in years" $?
 
 "$SD" smart sdy >/dev/null 2>&1
@@ -1901,20 +1915,20 @@ check "power-on hours are also given in years" $?
 # perfectly good report attached, and treating that as an error hides the one
 # result worth seeing. The fake above exits 8 for exactly this reason.
 n=$("$SD" --rec smart nvme1n1)
-echo "$n" | grep -q '^health	healthy$'
+echo "$n" | seen '^health	healthy$'
 check "an NVMe drive with no overall-health line is read from Critical Warning" $?
 
-echo "$n" | grep -q '^wear%20used	3%25$'
+echo "$n" | seen '^wear%20used	3%25$'
 check "NVMe wear is reported" $?
 
-says "$SD" --rec smart sdz | grep -q '^retry	elevate$'
+says "$SD" --rec smart sdz | seen '^retry	elevate$'
 check "a permission failure asks to be retried with authorisation" $?
 
 "$SD" smart sdz >/dev/null 2>&1
 [ $? -eq 3 ] && ok "unavailable health exits 3, not 0" \
              || bad "unavailable health exits 3, not 0"
 
-says env SYN_DISKS_SMARTCTL=no-such-smartctl "$SD" --rec smart sdz | grep -q 'not%20installed'
+says env SYN_DISKS_SMARTCTL=no-such-smartctl "$SD" --rec smart sdz | seen 'not%20installed'
 check "a missing smartmontools says so rather than guessing" $?
 
 # ── info, and the walk down to hardware ─────────────────────────────────────
@@ -1923,25 +1937,25 @@ check "a missing smartmontools says so rather than guessing" $?
 # regular expression, so \/ is an undefined escape: GNU grep 3.8 and later print
 # "warning: stray \\ before /" for each one, twice per run, into the stderr of
 # every build that runs this suite. It matched anyway, which is why it survived.
-"$SD" --no-color info dm-0 | grep -q 'physical disk */dev/nvme1n1'
+"$SD" --no-color info dm-0 | seen 'physical disk */dev/nvme1n1'
 check "info walks a volume down to the disk underneath it" $?
 
-"$SD" --no-color info sdz2 | grep -q 'holds this system *no'
+"$SD" --no-color info sdz2 | seen 'holds this system *no'
 check "info says when a device does NOT hold the system" $?
 
 "$SD" parts sdz2 >/dev/null 2>&1
 [ $? -eq 1 ] && ok "asking for the partitions of a partition is refused" \
              || bad "asking for the partitions of a partition is refused"
 
-says "$SD" parts sdz2 | grep -q 'is a partition of /dev/sdz'
+says "$SD" parts sdz2 | seen 'is a partition of /dev/sdz'
 check "...and says which disk it is on" $?
 
 # ── about ───────────────────────────────────────────────────────────────────
 
-"$SD" --rec about | grep -q 'Support'
+"$SD" --rec about | seen 'Support'
 check "about carries the donate link" $?
 
-"$SD" --rec about | grep -q 'system%20disk	protected'
+"$SD" --rec about | seen 'system%20disk	protected'
 check "about states that the system disk is protected" $?
 
 # ── the window follows the desktop font ─────────────────────────────────────
@@ -2026,13 +2040,13 @@ if [ -f "$QML" ]; then
     # compositor, and the offscreen platform has no window manager to ask.
     # Exercised for real by calling closed() against a headless copy: with busy
     # set the window stays and says so, and with it clear the app still exits.
-    grep -A 6 'onClosed: {' "$QML" | grep -q 'root.busy' \
+    grep -A 6 'onClosed: {' "$QML" | seen 'root.busy' \
         && ok "a close request is refused while a disk is being written to" \
         || bad "the window still quits on a close request mid-operation"
 
     # ...and it must still close normally. A window that cannot be closed at all
     # is a worse bug than the one being fixed.
-    grep -A 6 'onClosed: {' "$QML" | grep -q 'Qt.quit()' \
+    grep -A 6 'onClosed: {' "$QML" | seen 'Qt.quit()' \
         && ok "...and closes as usual when nothing is in flight" \
         || bad "the close handler never quits — the window cannot be closed"
 
