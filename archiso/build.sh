@@ -664,10 +664,15 @@ AVAIL_GB=$(df -BG "${SCRIPT_DIR}" | awk 'NR==2{print $4}' | tr -d G)
 ok "Disk space: ${AVAIL_GB}GB available"
 
 if [[ "$WITH_GPU" == "auto" ]]; then
-    if lspci 2>/dev/null | grep -qi "nvidia"; then
+    # Read whole, then searched. lspci's list is a little over one 4 KB write,
+    # so `lspci | grep -q` could stop reading at the match, fail lspci with
+    # SIGPIPE and, under pipefail, answer "no NVIDIA": 30 of 17,093 runs on a
+    # busy machine. The AMD branch then matched the CPU's own bridges.
+    _pci="$(lspci 2>/dev/null || true)"
+    if grep -qi "nvidia" <<<"$_pci"; then
         WITH_GPU="cuda"
         log "Detected NVIDIA GPU — building llama.cpp with CUDA"
-    elif lspci 2>/dev/null | grep -qiE "amd|radeon|advanced micro devices"; then
+    elif grep -qiE "amd|radeon|advanced micro devices" <<<"$_pci"; then
         # Vulkan, not ROCm: one build covers every AMD card (GCN/RDNA/APU) with
         # no per-arch compile and only the mesa RADV ICD at runtime.
         WITH_GPU="vulkan"

@@ -290,7 +290,9 @@ fi
 after=$(denied_now)
 if [ -n "$after" ] && [ "${after:-0}" != "${before:-0}" ]; then
     ok "the denied counter moved (${before:-0} -> ${after})"
-elif journalctl -u synguard -n 50 --no-pager 2>/dev/null | grep -q 'REFUSED [1-9]'; then
+elif grep -q 'REFUSED [1-9]' <<<"$(journalctl -u synguard -n 50 --no-pager 2>/dev/null)"; then
+    # Not `journalctl | grep -q`: grep stops at the match, journalctl dies of
+    # SIGPIPE, and pipefail calls the match a miss (20 of 20 runs).
     # ⚠ The counter is the attribution, and there are two ways synguard can
     # give it. `denied=` comes from sg_bpf_counters(); the on-change line says
     # "REFUSED n". Reading only the first is how this check reported 0 -> 0
