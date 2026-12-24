@@ -133,16 +133,29 @@ def set_price(provider: str, model: str, pin: float, pout: float) -> str:
         return f"not a model id: {model}"
     if pin < 0 or pout < 0:
         return "a price cannot be negative"
-    table = user_prices()
-    table[(name, model)] = (pin, pout)
-    lines = ["# vibe spend price — provider model in out (USD per million tokens)"]
-    for (p, m), (i, o) in sorted(table.items()):
-        lines.append(f"{p} {m} {i:g} {o:g}")
+    # ⛔ THIS LINE ONLY. The file is hand-editable: its comments, and a line
+    # with a typo in it, are the person's, and were lost when this wrote back
+    # the lines that parsed.
+    mine = f"{name} {model} {pin:g} {pout:g}"
+    path = prices_path()
     try:
-        prices_path().parent.mkdir(parents=True, exist_ok=True)
-        prices_path().write_text("\n".join(lines) + "\n", encoding="utf-8")
-    except OSError as e:
-        return f"cannot write {prices_path()}: {e}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            old = path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            old = ["# vibe spend price — provider model in out (USD per million tokens)"]
+        lines, put = [], False
+        for ln in old:
+            if ln.split()[:2] != [name, model]:
+                lines.append(ln)
+            elif not put:
+                lines.append(mine)
+                put = True
+        if not put:
+            lines.append(mine)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return f"cannot write {path}: {e}"
     return ""
 
 

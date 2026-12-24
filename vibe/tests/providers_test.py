@@ -195,6 +195,22 @@ check("a hand-edited line that does not parse is skipped, not fatal",
       ("groq", "openai/gpt-oss-120b") in spend.user_prices()
       and ("groq", "x") not in spend.user_prices())
 
+# Setting one price changes that one line. It used to write back only the lines
+# that parsed, so a typo and every comment in the file went with it.
+_kept = spend.prices_path().read_text()
+spend.prices_path().write_text("# checked in March\ngroq x notanumber 1\n"
+                               "groq a/b 0.10 0.20\n\nkimi k2 0.6 2.5  # promo\n")
+check("set_price on a hand-edited file", spend.set_price("groq", "a/b", 0.3, 0.4) == ""
+      and spend.set_price("groq", "c/d", 1, 2) == "")
+txt = spend.prices_path().read_text()
+check("…changes its own line and adds a new one",
+      "groq a/b 0.3 0.4\n" in txt and "0.10 0.20" not in txt and txt.endswith("groq c/d 1 2\n")
+      and txt.count("groq a/b") == 1, txt)
+check("…and keeps the comments and the lines that do not parse",
+      txt.startswith("# checked in March\ngroq x notanumber 1\n")
+      and "kimi k2 0.6 2.5  # promo\n" in txt, txt)
+spend.prices_path().write_text(_kept)
+
 
 print("4. the ledger and the limits")
 reset_ledger()

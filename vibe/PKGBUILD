@@ -619,7 +619,11 @@ pkgver=0.1.0
 #   on without the servers. An mcp.json with no mcpServers yet keeps what else
 #   it holds. tests/mcp_config_test.py (new, needs no python-mcp): 12, 10 of
 #   them failing on 68.
-pkgrel=69
+# 70: the price file is hand-editable too, and `vibe spend price` wrote back
+#   only the lines that parsed: comments went, and so did a price with a typo
+#   in it, which then counted as unpriced with nothing to show why. It changes
+#   its own line now and keeps the rest. providers_test +3, 1 failing on 69.
+pkgrel=70
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"
