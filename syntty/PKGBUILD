@@ -707,13 +707,38 @@
 # mutations caught: homing again (4 fail), keeping the wrap (1). 52: 414 ok,
 # meson test 2/2, ASan build 2/2.
 
+# ── 0.1.0-53: moving the mouse as a held window closes does not crash it ─────
+#
+# The other half of 39. A coredump on 12-21 at 21:52, `syntty --hold -e
+# syn-update apply`, SIGSEGV in ptr_motion's call to cursor_update: the key that
+# closed the window had taken the grid away, the mouse was moving, and the next
+# motion was already in the batch libwayland was dispatching. mouse_reporting()
+# read the mouse mode of a grid that was gone. ptr_enter had the same hole. Both
+# now return when no tab is left, as the key, button, wheel and paste paths do.
+# Two crashes of 09-18, on 38, have the same two frames under that dispatch and
+# are probably this one; their cores are gone. (09-30 is 39's: its offset.)
+#
+# 39's test could not see it: it runs in cage, which has no cursor-shape
+# protocol, and without that cursor_update returns before the line that crashed.
+# tests/late_input.py is a compositor of its own that offers it and puts one
+# more event in the same write as the closing key, a case per handler.
+#
+# It also showed that the FIRST time the pointer entered a window no shape was
+# asked for: the request was forced by inverting a flag that starts out equal to
+# the inverse, so it matched and was skipped, and the I-beam only appeared on
+# the second visit. The flag now says whether the compositor has been told.
+#
+# Test: 8 new. 52: motion, drag and enter die with signal 11 and the I-beam is
+# not asked for; key, button, wheel and configure pass. 53: 422 ok, meson test
+# 2/2, and the 8 clean under ASan + UBSan.
+
 pkgname=syntty
 # pkgver stays 0.1.0 and releases move pkgrel. build-all.sh writes
 # "$name-0.1.0.tar.gz" and transforms paths to "$name-0.1.0/" for every
 # component, so bumping pkgver leaves makepkg looking for a tarball nothing
 # creates.
 pkgver=0.1.0
-pkgrel=52
+pkgrel=53
 pkgdesc="SynapseOS terminal — a Wayland terminal that links no GL"
 arch=('x86_64')
 url="https://github.com/velle999/SYNAPSE"

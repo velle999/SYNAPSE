@@ -253,6 +253,7 @@ struct win {
 	struct wp_cursor_shape_device_v1  *shape_dev;
 	uint32_t enter_serial;
 	bool     cursor_is_text;
+	bool     cursor_known;   /* the compositor is showing cursor_is_text */
 
 	struct wl_surface    *surface;
 	struct xdg_surface   *xdg_surface;
@@ -1750,10 +1751,11 @@ static bool is_modifier_sym(xkb_keysym_t k)
 /* ⚠ INPUT CAN OUTLIVE THE LAST TAB. Closing it sets w->g, w->vt and w->pty to
  * NULL, but the loop only sees w->closed after the whole batch of events it read
  * has been dispatched. The release of the key that closed a held window is
- * usually in that batch already, and so can be a click, a wheel notch or the end
- * of a paste. Every input path that reads the active tab asks this first:
- * syntty ≤38 died of SIGSEGV in st_vt_kbd_flags(NULL) whenever Space closed a
- * held `syn-update apply` window. */
+ * usually in that batch already, and so can be a click, a wheel notch, the end
+ * of a paste, or the pointer moving. Every input path that reads the active tab
+ * asks this first: syntty ≤38 died of SIGSEGV in st_vt_kbd_flags(NULL) whenever
+ * Space closed a held `syn-update apply` window, and ≤52 in mouse_reporting()
+ * when the mouse was moving as it did. tests/late_input.py sends each of them. */
 static bool no_terminal(const win_t *w)
 {
 	return w->ntabs == 0;
@@ -2600,9 +2602,10 @@ static void cursor_update(win_t *w)
 	if (!w->shape_dev || !w->enter_serial)
 		return;
 	bool text = !mouse_reporting(w);
-	if (text == w->cursor_is_text)
+	if (w->cursor_known && text == w->cursor_is_text)
 		return;
 	w->cursor_is_text = text;
+	w->cursor_known   = true;
 	wp_cursor_shape_device_v1_set_shape(
 		w->shape_dev, w->enter_serial,
 		text ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT
@@ -2615,9 +2618,11 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
 	(void)p; (void)surf;
 	win_t *w = data;
 	w->enter_serial = serial;
+	if (no_terminal(w))
+		return;
 	/* Force the request: the compositor forgot our shape when the pointer
 	 * left, and whatever it is showing now belongs to another window. */
-	w->cursor_is_text = !w->cursor_is_text;
+	w->cursor_known = false;
 	cursor_update(w);
 	pointer_cell(w, sx, sy);
 }
@@ -2640,6 +2645,8 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t time,
 {
 	(void)p; (void)time;
 	win_t *w = data;
+	if (no_terminal(w))
+		return;
 	int was_col = w->ptr_col, was_row = w->ptr_row;
 	pointer_cell(w, sx, sy);
 	cursor_update(w);

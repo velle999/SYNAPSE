@@ -2899,6 +2899,26 @@ else
     fi
 fi
 
+# ── input that arrives after the last tab closed ────────────────────────────
+#
+# The key that closes a held window takes the grid away, and whatever libwayland
+# had read behind it is still dispatched. tests/late_input.py is a compositor of
+# its own that puts one more event in the same write as that key, a case per
+# handler; see its header for why the headless cage below cannot do this (it
+# offers no cursor-shape protocol, and the build that crashed passes there).
+# Every case must end in the command's own status, not a signal.
+if command -v python3 >/dev/null 2>&1; then
+    late=$(env -u DISPLAY XDG_CACHE_HOME="$FC" \
+           python3 "$(dirname "$0")/late_input.py" "$ST" 2>&1)
+    for c in key cursor motion drag enter button wheel configure; do
+        r=$(sed -n "s/^$c: //p" <<<"$late")
+        [ "$r" = 7 ] && ok "a held window closing survives a late event: $c" \
+                     || bad "a held window closing survives a late event: $c (${r:-no answer: $late})"
+    done
+else
+    echo "  skip  input after the last tab closed (no python3)"
+fi
+
 # ── the window ──────────────────────────────────────────────────────────────
 #
 # ⚠ THE ONE SECTION THAT NEEDS A COMPOSITOR, and it brings its own: a HEADLESS
