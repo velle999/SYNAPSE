@@ -98,6 +98,15 @@ check("every paid provider says where its cost comes from",
 check("the StarNet set is all here",
       {"openrouter", "anthropic", "openai", "claude_code", "gemini", "grok",
        "kimi", "mistral", "deepseek", "groq", "ollama"} <= set(names))
+check("Claude's default is Opus 5.6, until a model is chosen",
+      providers.PROVIDERS["anthropic"].model == "claude-opus-5-6"
+      and cfg.env_set("VIBE_ANTHROPIC_MODEL", "claude-sonnet-5-6") == ""
+      and providers.model("anthropic") == "claude-sonnet-5-6"
+      and cfg.env_set("VIBE_ANTHROPIC_MODEL", "") == ""
+      and providers.model("anthropic") == "claude-opus-5-6", providers.model("anthropic"))
+# By prefix it would find an older family's row, and bill at that one's rate.
+check("…and the default has a price row of its own",
+      providers.PROVIDERS["anthropic"].model in spend.ANTHROPIC_PRICES)
 check("aliases resolve: claude-code, xai, moonshot",
       (providers.resolve("claude-code"), providers.resolve("xai"),
        providers.resolve("moonshot")) == ("claude_code", "grok", "kimi"))

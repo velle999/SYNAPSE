@@ -623,7 +623,14 @@ pkgver=0.1.0
 #   only the lines that parsed: comments went, and so did a price with a typo
 #   in it, which then counted as unpriced with nothing to show why. It changes
 #   its own line now and keeps the rest. providers_test +3, 1 failing on 69.
-pkgrel=70
+# 71: the Anthropic default is claude-opus-5-6, was claude-opus-5: newer, and
+#   $4/$20 per million tokens against $5/$25. A model chosen with `vibe model`
+#   or VIBE_ANTHROPIC_MODEL is kept. The request needed no change: thinking is
+#   adaptive already, and nothing it rejects is sent. Two things differ: it
+#   needs an organization that allows 30-day data retention, and its longer
+#   notes between tool calls come as thinking blocks, which the window does not
+#   show. providers_test +2, 1 failing on 70.
+pkgrel=71
 pkgdesc="Vibe — local AI coding assistant (agentic read/write/edit/bash loop) wired to SynapseOS's synapd"
 arch=('any')
 url="https://github.com/velle999/vibe"

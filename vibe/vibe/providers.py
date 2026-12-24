@@ -61,7 +61,7 @@ _ALL = (
     Provider("ollama", "Ollama", "local", ctx=32768),
     Provider("llama_cpp", "llama.cpp", "local", ctx=32768),
     Provider("anthropic", "Anthropic (Claude)", "anthropic",
-             key_env="ANTHROPIC_API_KEY", model="claude-opus-5",
+             key_env="ANTHROPIC_API_KEY", model="claude-opus-5-6",
              ctx=200000, cost="table"),
     # ⚠ THE FIGURE IS LIST PRICE, AND ON A PLAN IT IS NOT A BILL. Claude
     # Code reports total_cost_usd for every request whatever the sign-in is;
