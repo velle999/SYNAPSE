@@ -539,6 +539,11 @@ int  sg_ai_parse_response(const char *resp, sg_ai_result_t *out);
 sg_verdict_t sg_ai_bound_verdict(sg_verdict_t rule, sg_verdict_t ai,
                                  int ai_enforce);
 
+/* 1 when unenforced AI advice about this (process name, verdict, concern) has
+ * not been given in the last minute; the repeats are logged at debug. */
+int sg_ai_advice_is_new(const char *comm, sg_verdict_t verdict,
+                        sg_concern_t concern, time_t now);
+
 /* Action engine */
 void action_deny(synguard_state_t *s, const sg_event_t *e, const char *reason);
 void action_alert(synguard_state_t *s, const sg_alert_t *alert);

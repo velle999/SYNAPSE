@@ -67,7 +67,12 @@ tar czf "$tmp" \
 
 # A tarball that carries the extraction dir is worse than no tarball: the build
 # still succeeds, it just compiles the wrong code. Fail loudly instead.
-if tar tzf "$tmp" | grep -qE "^$top/src/$top/|^$top/src/$top\.tar\.gz$"; then
+#
+# ⚠ THE LIST IS READ WHOLE, THEN SEARCHED. `tar tzf | grep -q` under pipefail
+# missed exactly the tarball it looks for: grep stops at the match, tar dies of
+# SIGPIPE, and the pipeline is false. tools/tests/mktarball_guard_test.sh.
+list=$(tar tzf "$tmp")
+if grep -qE "^$top/src/$top/|^$top/src/$top\.tar\.gz$" <<<"$list"; then
     echo "mktarball: refusing to write — tarball contains its own extraction dir" >&2
     exit 1
 fi

@@ -1055,6 +1055,44 @@ sg_verdict_t sg_ai_bound_verdict(sg_verdict_t rule, sg_verdict_t ai,
     return VERDICT_ALERT;
 }
 
+/* Should this piece of unenforced advice be a journal warning, or is it the one
+ * already given? One line a minute per process name, verdict and concern.
+ *
+ * The alert the same event raises is aggregated (action_engine.c), and its
+ * "ALERT ×N" line carries the count. This line went out once per event beside
+ * it: two ISO builds, which call sudo hundreds of times, wrote 1,391 copies of
+ * one sentence on the 2026-12-21 boot. A full table forgets its oldest entry,
+ * so it errs towards repeating itself, never towards silence. Reader thread
+ * only, like everything that acts on a verdict. */
+#define SG_ADVICE_SLOTS   16
+#define SG_ADVICE_WINDOW  60      /* seconds, as ALERT_AGG_WINDOW */
+
+int sg_ai_advice_is_new(const char *comm, sg_verdict_t verdict,
+                        sg_concern_t concern, time_t now)
+{
+    static struct {
+        char         comm[16];
+        sg_verdict_t verdict;
+        sg_concern_t concern;
+        time_t       said;        /* 0 = empty */
+    } tab[SG_ADVICE_SLOTS];
+    int slot = 0;
+
+    for (int i = 0; i < SG_ADVICE_SLOTS; i++) {
+        if (tab[i].said && now - tab[i].said < SG_ADVICE_WINDOW &&
+            tab[i].verdict == verdict && tab[i].concern == concern &&
+            strncmp(tab[i].comm, comm, sizeof(tab[i].comm) - 1) == 0)
+            return 0;
+        if (tab[i].said < tab[slot].said)
+            slot = i;
+    }
+    snprintf(tab[slot].comm, sizeof(tab[slot].comm), "%s", comm);
+    tab[slot].verdict = verdict;
+    tab[slot].concern = concern;
+    tab[slot].said    = now;
+    return 1;
+}
+
 /* Split out so the inline path and the worker-completion path cannot drift:
  * one place decides what an AI verdict is allowed to do, one place acts. */
 static sg_verdict_t apply_ai_verdict(synguard_state_t *s, const sg_event_t *e,
@@ -1065,7 +1103,8 @@ static sg_verdict_t apply_ai_verdict(synguard_state_t *s, const sg_event_t *e,
                                          s->config.ai_enforce);
 
     if (verdict == VERDICT_ESCALATE && ai->verdict >= VERDICT_DENY && v != ai->verdict)
-        sg_log(LOG_WARNING,
+        sg_log(sg_ai_advice_is_new(e->comm, ai->verdict, ai->concern, time(NULL))
+                   ? LOG_WARNING : LOG_DEBUG,
                "AI recommended %s for pid=%u (%s) — clamped to alert "
                "(--ai-enforce not set), concern=%s",
                verdict_name(ai->verdict), e->pid, e->comm,

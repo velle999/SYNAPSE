@@ -458,6 +458,36 @@ static void test_policy(void)
     }
 }
 
+/* Advice nobody acts on is worth saying once a minute, not once per sudo. What
+ * it may never do is let one process's noise hide another's advice. */
+static void test_advice(void)
+{
+    printf("advice: said once a minute per process, verdict and concern\n");
+    const time_t t = 1000000;
+    const sg_verdict_t D = VERDICT_DENY, Q = VERDICT_QUARANTINE;
+    const sg_concern_t P = CONCERN_PRIVILEGE, X = CONCERN_UNEXPECTED;
+
+    CHECK(sg_ai_advice_is_new("sudo", D, P, t), "the first is said at once");
+    int said = 0;
+    for (int i = 0; i < 600; i++)
+        said += sg_ai_advice_is_new("sudo", D, P, t + i % 60);
+    CHECK(said == 0, "600 repeats inside the minute are not (%d were)", said);
+    CHECK(sg_ai_advice_is_new("cat",  D, P, t + 1), "another process is new");
+    CHECK(sg_ai_advice_is_new("sudo", Q, P, t + 1), "another verdict is new");
+    CHECK(sg_ai_advice_is_new("sudo", D, X, t + 1), "another concern is new");
+    CHECK(sg_ai_advice_is_new("sudo", D, P, t + 60), "a minute later it is said again");
+    CHECK(!sg_ai_advice_is_new("sudo", D, P, t + 61), "...and then not repeated");
+
+    /* More names than there are slots: every one of them is still said. */
+    said = 0;
+    for (int i = 0; i < 100; i++) {
+        char comm[16];
+        snprintf(comm, sizeof(comm), "p%d", i);
+        said += sg_ai_advice_is_new(comm, D, P, t + 200);
+    }
+    CHECK(said == 100, "100 different processes at once are all said (%d were)", said);
+}
+
 /* ── 4. End to end, against a compromised model ─────────────────────────── */
 #pragma pack(push, 1)
 typedef struct {
@@ -579,6 +609,7 @@ int main(void)
     test_prompt();
     test_parser();
     test_policy();
+    test_advice();
     test_end_to_end();
     test_words();
 

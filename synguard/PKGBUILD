@@ -231,7 +231,20 @@ pkgver=0.1.0
 #   no alert or escalate (FAIL on 54, ok on 55), with a shell out of /tmp still
 #   escalating as the control. Census 11 -> 10 escalate; every meson suite and
 #   run-vm-bpf-tests.sh green.
-pkgrel=55
+#
+# 56: THE AI'S UNENFORCED ADVICE IS SAID ONCE A MINUTE.
+#   "AI recommended DENY for pid=N (sudo) — clamped to alert" went out once per
+#   event, beside an alert that has been aggregated since the aggregator landed.
+#   Two ISO builds call sudo hundreds of times: 1,411 of these lines on the
+#   2026-12-21 boot, 1,391 of them the same sentence about sudo. One a minute
+#   per process name, verdict and concern is a warning now; the rest are debug,
+#   and the alert's own "ALERT ×N" line still carries the count. No rule, verdict
+#   or alert changes. tests/ai_inject_test.c: 600 repeats give one line, while
+#   another process, verdict or concern is said at once, table full or not.
+#   Also: the tarball script's check for its own extraction dir could not fail
+#   (`tar | grep -q` under pipefail let a bad one through 100 times of 100); it
+#   reads the list whole now. tools/tests/mktarball_guard_test.sh.
+pkgrel=56
 pkgdesc="SynapseOS AI-driven security monitor and threat classifier"
 arch=('x86_64')
 license=('GPL-2.0-or-later')
