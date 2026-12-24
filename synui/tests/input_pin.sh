@@ -64,7 +64,9 @@ export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 export SYNUI_CONFIG="$TMP/synuirc"
 export SYNUI_WINDOWS="$TMP/windows.conf"
 : > "$SYNUI_WINDOWS"
-printf 'power_blank_timeout = 0\npower_dim_timeout = 0\n' > "$SYNUI_CONFIG"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\npower_blank_timeout = 0\npower_dim_timeout = 0\n' > "$SYNUI_CONFIG"
 
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
 export WLR_HEADLESS_OUTPUTS=1

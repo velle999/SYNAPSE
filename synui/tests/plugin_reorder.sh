@@ -99,7 +99,9 @@ done
 python3 -c "from PIL import Image
 Image.new('RGB', (64, 64), (128, 128, 128)).save('$TMP/wp.png')" 2>/dev/null \
     || { echo "SKIP: python3 PIL not installed."; exit 77; }
-printf 'wallpaper = %s\n' "$TMP/wp.png" > "$CFG/synuirc"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\nwallpaper = %s\n' "$TMP/wp.png" > "$CFG/synuirc"
 
 # ── synui-plugins, wrapped so every call it makes is countable ──────────────
 mkdir -p "$TMP/bin"

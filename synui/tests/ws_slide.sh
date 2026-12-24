@@ -165,7 +165,9 @@ all_zero() {
 # from a field that is simply always set — this establishes that the off path
 # never displaces anything, so any non-zero offset in phase 2 is the animation
 # and nothing else.
-printf 'anim_workspace = off\nanim_workspace_ms = 600\n' > "$SYNUI_CONFIG"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\nanim_workspace = off\nanim_workspace_ms = 600\n' > "$SYNUI_CONFIG"
 start_synui
 setup_desks
 
@@ -182,7 +184,7 @@ kill_clients
 stop_synui
 
 # ── 2. anim_workspace = slide: it IS observed displaced ──────────────────
-printf 'anim_workspace = slide\nanim_workspace_ms = 600\n' > "$SYNUI_CONFIG"
+printf 'welcome_at_startup = off\nanim_workspace = slide\nanim_workspace_ms = 600\n' > "$SYNUI_CONFIG"
 start_synui
 setup_desks
 

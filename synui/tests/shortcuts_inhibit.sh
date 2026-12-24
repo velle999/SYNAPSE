@@ -69,8 +69,15 @@ export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 export SYNUI_CONFIG="$TMP/synuirc"
 export SYNUI_WINDOWS="$TMP/windows.conf"
 : > "$SYNUI_WINDOWS"
+# ⛔ NO WELCOME GUIDE. A fresh HOME is a first login, so synui starts the guide
+# (quickshell welcome.qml), which takes the keyboard when it maps: the plain
+# window below gets `enter`, then `leave`, and never the key typed at it. Alone
+# this test is past that point before the guide is up; on a loaded machine it
+# sometimes is not. Measured 2026-12-24 under ASan: held for 4 s before the
+# first key, 5 of 5 red with the guide and 0 of 5 with this line.
+#
 # A bind whose only effect is a file: whether it ran is a test -e away.
-printf 'power_blank_timeout = 0\npower_dim_timeout = 0\nbind = super+y spawn touch %s\n' \
+printf 'welcome_at_startup = off\npower_blank_timeout = 0\npower_dim_timeout = 0\nbind = super+y spawn touch %s\n' \
     "$BOUND" > "$SYNUI_CONFIG"
 
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1

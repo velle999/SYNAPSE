@@ -58,7 +58,9 @@ unset SYNUI_SOCKET WAYLAND_DISPLAY
 TMP=$(mktemp -d /tmp/synui-saverkeys.XXXXXX) || exit 1
 chmod 700 "$TMP"
 LOG="$TMP/synui.log"
-: > "$TMP/synuirc"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\n' > "$TMP/synuirc"
 
 # A picture for the "Lock image" row to find. HOME is $TMP, so this is the only
 # wallpaper directory that exists here — /usr/share/backgrounds is scanned too

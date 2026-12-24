@@ -67,7 +67,9 @@ export SYNUI_CONFIG="$TMP/synuirc"
 export SYNUI_WINDOWS="$TMP/windows.conf"
 # animation_ms = 0 or a stack read lands mid-fade — the same reason every other
 # layout test sets it.
-printf 'animation_ms = 0\n' > "$SYNUI_CONFIG"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\nanimation_ms = 0\n' > "$SYNUI_CONFIG"
 : > "$SYNUI_WINDOWS"
 
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1

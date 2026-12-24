@@ -72,7 +72,9 @@ fi
 TMP=$(mktemp -d /tmp/synui-float.XXXXXX) || exit 1
 chmod 700 "$TMP"
 LOG="$TMP/synui.log"
-: > "$TMP/synuirc"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\n' > "$TMP/synuirc"
 
 export XDG_RUNTIME_DIR="$TMP" HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 export SYNUI_CONFIG="$TMP/synuirc"

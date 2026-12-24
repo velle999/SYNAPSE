@@ -4225,7 +4225,19 @@ pkgver=0.1.0
 #   that same path for a wallpaper that is there. STEAM_ROOT naming another
 #   library works for the same reason. tests/wpengine_libraries.sh and
 #   wppick_libraries_test.c (new) are red on 659.
-pkgrel=660
+# 661: the tarball script's check for its own extraction dir could not
+#   fail. `tar tzf | grep -q` under pipefail: grep stops at the match, tar dies
+#   of SIGPIPE and the pipeline is false, so a tarball that did carry the old
+#   build's sources was written (100 of 100). The --exclude list is what
+#   has kept that from happening; this is the check behind it. The list is now
+#   read whole and then searched. tools/tests/mktarball_guard_test.sh (new)
+#   runs the real script on a poisoned archive. Nothing in the program changed.
+#   Tests: ten rigs on a fresh HOME turn the welcome guide off — it opened over
+#   shortcuts_inhibit's window and took the focus (red 5 of 5 with the first
+#   shot held 4 s, 0 of 5 without the guide); lsan.supp names the 56 bytes
+#   nvidia-utils 620 keeps from every nvmlInit, which were all 22 reports of
+#   the sanitizer pass.
+pkgrel=661
 pkgdesc="SynapseOS Wayland Compositor"
 arch=('x86_64')
 # GPL-2.0-or-later is synui's own code. MIT covers quickshell-antiquity/, a port

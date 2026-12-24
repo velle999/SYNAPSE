@@ -51,7 +51,9 @@ fi
 TMP=$(mktemp -d /tmp/synui-imgview.XXXXXX) || exit 1
 chmod 700 "$TMP"
 LOG="$TMP/synui.log"
-: > "$TMP/synuirc"
+# No welcome guide: a fresh HOME is a first login, and the guide takes the
+# keyboard and the pointer whenever it maps mid-run (see shortcuts_inhibit.sh).
+printf 'welcome_at_startup = off\n' > "$TMP/synuirc"
 
 # THREE images, in a folder of their own. Three because the walk is a ring:
 # with two, a step forward and a step back land on the same file and "next"

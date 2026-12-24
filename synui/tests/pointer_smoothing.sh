@@ -84,7 +84,9 @@ synctl() { SYNUI_SOCKET="$CTLSOCK" "$SYNCTL" "$@" 2>/dev/null; }
 
 # Boot a compositor with the given synuirc body and leave it running.
 boot() {
-    printf '%s\n' "$1" > "$TMP/synuirc"
+    # No welcome guide: it takes the pointer whenever it maps mid-run (see
+    # shortcuts_inhibit.sh).
+    printf 'welcome_at_startup = off\n%s\n' "$1" > "$TMP/synuirc"
     "$SYNUI" -d >"$LOG" 2>&1 &
     SYNUI_PID=$!
 

@@ -68,3 +68,12 @@ leak:fx_framebuffer_get_or_create_custom
 # with nothing attributable left to match on.
 leak:libEGL_nvidia
 leak:gbm_create_device
+
+# NVIDIA's NVML (libnvidia-ml), from driver 620.85.02: 56 bytes in 1 allocation,
+# calloc'd inside nvmlInit and still held after nvmlShutdown. Not synui's: a
+# program that only dlopens the library, calls the pair and dlcloses it reports
+# the same block, and still ONE block after five init/shutdown pairs, so it does
+# not grow. gpu_finish() has unloaded the library by the time LSan looks, so its
+# frames read "<unknown module>" and the first name to match on is our caller.
+# nvml_open() itself allocates nothing — everything under it is NVML's.
+leak:nvml_open
