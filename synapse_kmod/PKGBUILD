@@ -181,7 +181,15 @@ pkgver=0.1.0
 #   ignores and warned about on every kernel update.
 #   tests/run-vm-tests.sh, all five modes: 7.3.5-cachyos 8 FAIL (main) before,
 #   0 after; 7.3.6-arch 1 FAIL before (the new one-event/ret-0 case), 0 after.
-pkgrel=36
+# 37: the tarball script's two checks — for its own extraction dir and for
+#   build artifacts, which DKMS would reuse on the target — could not fail.
+#   `tar tzf | grep -q` under pipefail: grep stops at the match, tar dies of
+#   SIGPIPE and the pipeline is false, so a tarball that did carry them was
+#   written (98 of 100). The --exclude list is what has kept that from
+#   happening; these are the checks behind it. The list is now read whole and
+#   then searched. tools/tests/mktarball_guard_test.sh (new). The module's
+#   source is unchanged.
+pkgrel=37
 pkgdesc="SynapseOS kernel module — AI_CTX syscalls, kprobes, AI scheduler bridge"
 arch=('x86_64')
 license=('GPL-2.0-only')
